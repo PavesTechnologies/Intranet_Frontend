@@ -30,6 +30,7 @@ import {
   ChevronRight,
   Users,
   Wallet,
+  Layers3,
 } from "lucide-react";
 
 import PageHeader from "../../../components/ui/PageHeader";
@@ -41,7 +42,8 @@ import { showStatusToast } from "../../../components/toastfy/toast";
 import {
   fetchBillingConfigurationById,
   fetchBillingSnapshotsByConfiguration,
-  acquireBillingData,
+  createIncrementalBatch,
+  generateIdempotencyKey,
   mapBillingSnapshotResponse,
   formatBillingPeriod,
 } from "../services/billingDataAcquisitionService";
@@ -49,11 +51,8 @@ import { formatCurrency, formatDisplayDate } from "../utils/format";
 import {
   buildPeriodSchedule,
   attachSnapshotsToPeriods,
-  toDateOnly,
   PERIOD_STATE,
 } from "../utils/billingSchedule";
-
-const QUEUE_PATH = "/account-receivable/billing-data-acquisition/workspace";
 
 /* ───────────────────────── status model ───────────────────────── */
 
@@ -81,6 +80,11 @@ const STATUS_STYLE = {
 
 function snapshotStatusOf(snapshot) {
   return String(snapshot?.status || snapshot?.snapshotStatus || "").toUpperCase();
+}
+
+/** Batches of a period that still count — cancelled ones are not billable. */
+function liveBatchCount(period) {
+  return (period.snapshots || []).filter((s) => snapshotStatusOf(s) !== "CANCELLED").length;
 }
 
 /** The snapshot that represents a period — the newest non-cancelled one. */
@@ -238,6 +242,11 @@ function PeriodRail({ periods, selectedKey, onSelect, currency, filter, onFilter
                     </span>
                     <span className="mt-1 flex flex-wrap items-center gap-1">
                       <StatusPill status={status} />
+                      {/* More than one batch means this period was topped up after a
+                          late submission — worth seeing without opening the period. */}
+                      {liveBatchCount(period) > 1 && (
+                        <Chip tone="indigo">{liveBatchCount(period)} batches</Chip>
+                      )}
                       {period.state === PERIOD_STATE.OPEN && <Chip tone="sky">In progress</Chip>}
                       {period.isPartial && <Chip tone="amber">Partial</Chip>}
                     </span>
@@ -344,6 +353,8 @@ export default function PeriodBillingWorkspace() {
   const [loadError, setLoadError] = useState(null);
 
   const [selectedKey, setSelectedKey] = useState(null);
+  // Which batch of the selected period is being shown; null = the newest.
+  const [selectedBatchId, setSelectedBatchId] = useState(null);
   const [railFilter, setRailFilter] = useState("BILLABLE");
   const [acquiringKey, setAcquiringKey] = useState(null);
   const [detail, setDetail] = useState(null); // mapped snapshot of the selected period
@@ -353,6 +364,10 @@ export default function PeriodBillingWorkspace() {
   // Synchronous guard: a state flag alone lets a fast double click through.
   const acquiringRef = useRef(false);
   const snapshotRequestRef = useRef(0);
+  // One idempotency key per period, held until that acquisition definitively
+  // succeeds or definitively fails. A retry after an unknown outcome (network
+  // drop, 5xx) reuses the key so the backend can't create a duplicate batch.
+  const idempotencyKeysRef = useRef(new Map());
 
   /* ── configuration ──
      The route param is the billingConfigurationId the acquisition console
@@ -440,8 +455,36 @@ export default function PeriodBillingWorkspace() {
   }, [periods, selectedKey]);
 
   const selected = useMemo(() => periods.find((p) => p.key === selectedKey) || null, [periods, selectedKey]);
-  const selectedSnapshot = selected ? primarySnapshotOf(selected) : null;
-  const selectedStatus = selected ? periodStatusOf(selected) : null;
+
+  // A period holds one batch per acquisition: the first pull, plus one for each
+  // later top-up (a resource who submitted their timesheet after the period was
+  // first acquired). Oldest first, so batch 1 is the original pull.
+  const batches = useMemo(() => {
+    if (!selected) return [];
+    return (selected.snapshots || []).filter((s) => snapshotStatusOf(s) !== "CANCELLED");
+  }, [selected]);
+
+  const selectedSnapshot = useMemo(() => {
+    if (!selected) return null;
+    if (selectedBatchId) {
+      const chosen = batches.find((s) => String(s.snapshotId || s.id) === String(selectedBatchId));
+      if (chosen) return chosen;
+    }
+    return primarySnapshotOf(selected);
+  }, [selected, batches, selectedBatchId]);
+
+  // The pill reflects the batch on screen, not just the newest one, so an older
+  // invoiced batch still reads "Invoiced" while viewing it.
+  const selectedStatus = useMemo(() => {
+    if (!selected) return null;
+    if (!selectedSnapshot) return periodStatusOf(selected);
+    return periodStatusOf({ ...selected, snapshots: [selectedSnapshot] });
+  }, [selected, selectedSnapshot]);
+
+  // Moving to another period drops the batch selection back to the newest.
+  useEffect(() => {
+    setSelectedBatchId(null);
+  }, [selectedKey]);
 
   /* ── detail of the selected period ── */
   useEffect(() => {
@@ -461,32 +504,66 @@ export default function PeriodBillingWorkspace() {
     setLoadingDetail(false);
   }, [selectedSnapshot, config, selected?.startDate, selected?.endDate]);
 
-  /* ── acquire ── */
-  const handleAcquire = async (period) => {
+  /* ── acquire ──
+     One call covers both cases. The backend claims each timesheet as it is
+     acquired, so a second acquisition of the same period picks up only the
+     records that were not claimed the first time — the late submission — and
+     writes them as a new batch. Nothing is ever double-billed, and acquiring
+     with nothing new creates no batch at all (success=false, noNewItems). */
+  const handleAcquire = async (period, { topUp = false } = {}) => {
     if (acquiringRef.current || !config || !period) return;
     acquiringRef.current = true;
     setAcquiringKey(period.key);
-    try {
-      const results = await acquireBillingData(config, period.startDate, period.endDate);
-      const ok =
-        results?.success &&
-        !["ACQUISITION_FAILED", "CONFIGURATION_REQUIRED"].includes(String(results.billingStatus || "").toUpperCase());
 
-      if (ok) {
+    // Reuse any key left over from a retry-after-unknown-outcome on this period.
+    let idempotencyKey = idempotencyKeysRef.current.get(period.key);
+    if (!idempotencyKey) {
+      idempotencyKey = generateIdempotencyKey();
+      idempotencyKeysRef.current.set(period.key, idempotencyKey);
+    }
+
+    const periodLabel = formatBillingPeriod(period.startDate, period.endDate);
+
+    try {
+      const result = await createIncrementalBatch(config.billingConfigurationId, {
+        billingPeriodStart: period.startDate,
+        billingPeriodEnd: period.endDate,
+        idempotencyKey,
+      });
+
+      // A definite answer either way retires the key; the next action starts fresh.
+      idempotencyKeysRef.current.delete(period.key);
+
+      if (result.success) {
+        const newId = result.snapshot?.snapshotId || result.snapshot?.id || null;
+        if (newId) setSelectedBatchId(String(newId));
         showStatusToast(
-          results?.isExisting
-            ? "Existing billing snapshot loaded for this period."
-            : `Timesheets acquired for ${formatBillingPeriod(period.startDate, period.endDate)}.`,
+          topUp
+            ? `New batch created for ${periodLabel} with the records added since the last acquisition.`
+            : `Timesheets acquired for ${periodLabel}.`,
           "success"
         );
-      } else {
+      } else if (result.noNewItems) {
         showStatusToast(
-          results?.message || results?.labor?.error || "Timesheets could not be acquired for this period.",
-          "error"
+          topUp
+            ? "No new approved timesheets or expenses since the last acquisition — nothing to add."
+            : "No approved, billable timesheets or eligible expenses were found for this period.",
+          "info"
         );
+      } else {
+        showStatusToast(result.message || "Timesheets could not be acquired for this period.", "error");
       }
     } catch (err) {
-      showStatusToast(err?.message || "Timesheets could not be acquired for this period.", "error");
+      if (err?.outcomeUnknown) {
+        // The batch may or may not exist. Keep the key so a retry is a no-op if it does.
+        showStatusToast(
+          `${err.message} The acquisition may still have completed — refresh before trying again.`,
+          "warning"
+        );
+      } else {
+        idempotencyKeysRef.current.delete(period.key);
+        showStatusToast(err?.message || "Timesheets could not be acquired for this period.", "error");
+      }
     } finally {
       acquiringRef.current = false;
       setAcquiringKey(null);
@@ -677,6 +754,28 @@ export default function PeriodBillingWorkspace() {
                           Preview
                         </Button>
                       )}
+                      {/* Late timesheet top-up: a period that has already been acquired
+                          can be acquired again, which pulls only the records submitted
+                          since and files them as a new batch. Offered for any started
+                          period that has at least one batch — the backend decides
+                          whether there is anything new to take. */}
+                      {selectedSnapshot && selected.state !== PERIOD_STATE.FUTURE && (
+                        <Button
+                          variant="outline"
+                          size="small"
+                          className="text-xs font-semibold"
+                          onClick={() => handleAcquire(selected, { topUp: true })}
+                          disabled={acquiringKey === selected.key}
+                          title="Pull any timesheets or expenses approved since this period was last acquired"
+                        >
+                          {acquiringKey === selected.key ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <RefreshCw className="h-3.5 w-3.5" />
+                          )}
+                          {acquiringKey === selected.key ? "Checking TMS..." : "Acquire again"}
+                        </Button>
+                      )}
                       {nextAction && (
                         <Button variant="primary" size="small" className="text-xs font-semibold" onClick={() => handleNextAction(nextAction)}>
                           <nextAction.Icon className="h-3.5 w-3.5" />
@@ -702,6 +801,57 @@ export default function PeriodBillingWorkspace() {
                     </div>
                   </div>
                 </div>
+
+                {/* Batches — only once a period has more than one. Each batch is its
+                    own snapshot and bills as its own invoice, so they are selected
+                    rather than merged. */}
+                {batches.length > 1 && (
+                  <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+                    <div className="flex items-center gap-2">
+                      <Layers3 className="h-4 w-4 text-indigo-600" />
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                        Batches ({batches.length})
+                      </h3>
+                      <span className="text-[11px] text-slate-400">
+                        Later batches hold records approved after the period was first acquired.
+                      </span>
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {batches.map((batch, index) => {
+                        const batchId = String(batch.snapshotId || batch.id || index);
+                        const isActive = String(selectedSnapshot?.snapshotId || selectedSnapshot?.id) === batchId;
+                        const batchStatus = periodStatusOf({ ...selected, snapshots: [batch] });
+                        return (
+                          <button
+                            key={batchId}
+                            type="button"
+                            onClick={() => setSelectedBatchId(batchId)}
+                            aria-pressed={isActive}
+                            className={`rounded-lg border px-3 py-2 text-left transition-colors ${
+                              isActive
+                                ? "border-indigo-300 bg-indigo-50 ring-1 ring-indigo-200"
+                                : "border-slate-200 bg-white hover:bg-slate-50"
+                            }`}
+                          >
+                            <span className="block text-[11px] font-semibold text-slate-500">
+                              Batch {index + 1}
+                              {index === 0 ? " · original" : " · top-up"}
+                            </span>
+                            <span className="mt-0.5 block font-mono text-[11px] text-slate-700">
+                              {batch.snapshotNumber || batchId.slice(0, 8)}
+                            </span>
+                            <span className="mt-1 flex items-center gap-2">
+                              <StatusPill status={batchStatus} />
+                              <span className="text-[11px] font-semibold tabular-nums text-slate-600">
+                                {formatCurrency(batch.totalAmount || 0, currency)}
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Body */}
                 {!selectedSnapshot ? (
