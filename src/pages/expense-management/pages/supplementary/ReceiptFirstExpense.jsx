@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, FileText, Receipt, ScanLine, Sparkles } from "lucide-react";
+import { AlertTriangle, FileText, Loader2, Receipt, Sparkles, UploadCloud, XCircle } from "lucide-react";
 import { showStatusToast } from "@/components/toastfy/toast";
 import Button from "@/components/Button/Button";
 import FormSelect from "@/components/forms/FormSelect";
@@ -56,6 +56,12 @@ export function formFromSuggestion(suggestion, { categories = [], periodStart, p
   };
 }
 
+/** True when the scan read a receipt date and it falls outside the report's dates. No date read is not a rejection. */
+export function isOutsidePeriod(receiptDate, periodStart, periodEnd) {
+  if (!receiptDate) return false;
+  return Boolean((periodStart && receiptDate < periodStart) || (periodEnd && receiptDate > periodEnd));
+}
+
 /** GST details read from the bill, kept in the expense's notes (a claim expense has no tax fields of its own). */
 export function notesWithTax(form) {
   const tax = [
@@ -80,7 +86,7 @@ const Label = ({ children, required }) => (
  * right every field filled from what the scan read (category, date, merchant, payment, description, amount, GST). The
  * employee checks them and saves. The receipt is attached to the expense.
  */
-export default function ReceiptFirstExpense({ claimId, periodStart, periodEnd, categories = [], currencyCode = "INR", onClaimChanged }) {
+export default function ReceiptFirstExpense({ claimId, periodStart, periodEnd, categories = [], currencyCode = "INR", onClaimChanged, onPhaseChange }) {
   const [receiptId, setReceiptId] = useState(null);
   const [file, setFile] = useState(null);
   const [phase, setPhase] = useState("idle"); // idle | reading | ready
@@ -90,9 +96,16 @@ export default function ReceiptFirstExpense({ claimId, periodStart, periodEnd, c
   const [busy, setBusy] = useState(false);
   const [readNote, setReadNote] = useState({ tone: "info", text: "" });
   const [receiptDate, setReceiptDate] = useState(null);
+  const [dragging, setDragging] = useState(false);
 
   const previewUrl = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   useEffect(() => () => previewUrl && URL.revokeObjectURL(previewUrl), [previewUrl]);
+
+  // Lets the dialog grow to full screen only once a receipt is being read and reviewed; back to idle on unmount.
+  useEffect(() => {
+    onPhaseChange?.(phase);
+  }, [phase, onPhaseChange]);
+  useEffect(() => () => onPhaseChange?.("idle"), [onPhaseChange]);
 
   const reset = () => {
     setReceiptId(null);
@@ -142,9 +155,13 @@ export default function ReceiptFirstExpense({ claimId, periodStart, periodEnd, c
     };
   }, [phase, receiptId, attempt, periodStart, periodEnd, categories]);
 
-  const onChooseFile = async (e) => {
+  const onChooseFile = (e) => {
     const chosen = e.target.files?.[0];
     e.target.value = "";
+    chooseFile(chosen);
+  };
+
+  const chooseFile = async (chosen) => {
     if (!chosen) return;
     if (!PROOF_TYPES.includes(chosen.type)) {
       showStatusToast("Upload a JPG, PNG, WEBP or PDF receipt.", "error");
@@ -197,18 +214,55 @@ export default function ReceiptFirstExpense({ claimId, periodStart, periodEnd, c
     }
   };
 
+  // A receipt dated outside the report's dates can't be claimed: it is rejected, not filled in under another date.
+  const rejected = phase === "ready" && isOutsidePeriod(receiptDate, periodStart, periodEnd);
+
   const categoryOptions = categories.map((c) => ({ value: c.categoryId, label: c.categoryCode ? `${c.categoryCode} - ${c.categoryName}` : c.categoryName }));
   const outOfPeriod = receiptDate && !form.expenseDate;
   const fmt = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "");
 
   if (phase === "idle") {
+    // Same upload box as a report's "Add Line Item" > Automatic (AI Scan) step.
     return (
-      <label className="flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-indigo-200 bg-white px-6 py-10 text-center transition hover:border-indigo-600">
-        <div className="rounded-full bg-indigo-50 p-4 text-indigo-700">
-          <ScanLine size={26} aria-hidden="true" />
+      <label
+        data-receipt-upload
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!busy) setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          if (!busy) chooseFile(e.dataTransfer.files?.[0]);
+        }}
+        className={`flex flex-col items-center justify-center space-y-4 rounded-xl border-2 border-dashed p-8 text-center transition-all duration-300 ${
+          busy
+            ? "cursor-wait border-indigo-300 bg-indigo-50/40"
+            : dragging
+              ? "scale-[0.99] cursor-copy border-indigo-500 bg-indigo-50/50"
+              : "cursor-pointer border-gray-200 bg-gray-50/50 hover:border-indigo-500"
+        }`}
+      >
+        <div className="rounded-full bg-white p-3 text-indigo-600 shadow-md">
+          {busy ? <Loader2 size={32} className="animate-spin" aria-hidden="true" /> : <UploadCloud size={32} className="animate-bounce" aria-hidden="true" />}
         </div>
-        <span className="text-sm font-semibold text-gray-800">Upload receipt</span>
-        <span className="text-xs text-gray-400">JPG, PNG, WEBP or PDF, up to 10 MB. Every detail is read for you.</span>
+        <div className="space-y-1">
+          <p className="text-sm font-semibold text-gray-800">{busy ? "Uploading the receipt…" : "Drag and drop your receipt here"}</p>
+          {!busy && (
+            <p className="text-xs text-gray-500">
+              or <span className="font-bold text-indigo-600 hover:underline">browse files</span>
+            </p>
+          )}
+        </div>
+        <div className="rounded-full border border-gray-200/60 bg-white px-2.5 py-0.5 text-[10px] font-medium text-gray-400">
+          Supports PDF, PNG, JPG, WEBP up to 10MB
+        </div>
+        {(periodStart || periodEnd) && (
+          <p className="max-w-xs text-[11px] text-gray-500">
+            Receipts dated {fmt(periodStart)} to {fmt(periodEnd)} can be claimed. Merchant, date, amount and GST are read for you.
+          </p>
+        )}
         <input
           type="file"
           accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
@@ -229,13 +283,14 @@ export default function ReceiptFirstExpense({ claimId, periodStart, periodEnd, c
           <p className="flex items-center gap-1.5 border-b border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600">
             <Receipt size={13} aria-hidden="true" /> <span className="truncate">{file?.name || "Receipt"}</span>
           </p>
-          <div className="flex flex-1 items-center justify-center p-3">
+          {/* The whole receipt is shown at full width; a tall one scrolls inside this panel. */}
+          <div className="flex min-h-0 flex-1 justify-center overflow-auto p-3" data-receipt-preview>
             {previewUrl && file?.type === "application/pdf" ? (
               <iframe title="Receipt preview" src={previewUrl} className="h-[26rem] w-full rounded-lg bg-white lg:h-full" />
             ) : previewUrl ? (
-              <img src={previewUrl} alt="Receipt preview" className="max-h-[26rem] w-auto rounded-lg object-contain shadow-sm lg:max-h-full" />
+              <img src={previewUrl} alt="Receipt preview" className="h-auto w-full max-w-full self-start rounded-lg shadow-sm" />
             ) : (
-              <span className="flex flex-col items-center gap-1 text-xs text-slate-400"><FileText size={22} aria-hidden="true" /> No preview</span>
+              <span className="flex flex-col items-center gap-1 self-center text-xs text-slate-400"><FileText size={22} aria-hidden="true" /> No preview</span>
             )}
           </div>
         </div>
@@ -248,6 +303,24 @@ export default function ReceiptFirstExpense({ claimId, periodStart, periodEnd, c
             <Sparkles className="animate-pulse text-indigo-600" size={26} aria-hidden="true" />
             <p className="text-sm font-semibold text-[#0a174e]">Reading the receipt…</p>
             <p className="text-xs text-slate-500">Merchant, date, amount, GST, category and payment method are filled in for you.</p>
+          </div>
+        ) : rejected ? (
+          <div
+            className="flex h-full min-h-[22rem] flex-col items-center justify-center gap-3 rounded-2xl border border-rose-200 bg-rose-50/60 p-6 text-center lg:h-[calc(100vh-11rem)]"
+            role="alert"
+            data-receipt-rejected
+          >
+            <div className="rounded-full bg-white p-3 text-rose-600 shadow-sm ring-1 ring-rose-100">
+              <XCircle size={28} aria-hidden="true" />
+            </div>
+            <p className="text-base font-semibold text-rose-800">This receipt can't be added to this claim</p>
+            <p className="max-w-md text-sm text-rose-700">
+              The receipt is dated <strong>{fmt(receiptDate)}</strong>, outside the report's dates ({fmt(periodStart)} to {fmt(periodEnd)}).
+              Only receipts from within the report's dates can be claimed.
+            </p>
+            <Button variant="primary" size="small" type="button" onClick={reset}>
+              <UploadCloud size={14} aria-hidden="true" /> Upload a different receipt
+            </Button>
           </div>
         ) : (
           <form onSubmit={save} className="space-y-4" noValidate data-receipt-form>

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { CheckCircle2, Eye, MessageSquareWarning, XCircle } from "lucide-react";
 import Button from "@/components/Button/Button";
@@ -31,6 +32,43 @@ function queueFailureMessage({ err, role }) {
   return errorMessage(err, `Could not load supplementary claims waiting for ${role === "finance" ? "Finance" : "your review"}.`);
 }
 
+// Shared by this list and the Approvals page's counts, so both read one cached request per status.
+export const SUPP_APPROVALS_KEY = ["supplementary-approvals"];
+const OUTCOME_FOR_TAB = { approved: "APPROVE", rejected: "REJECT" };
+
+/**
+ * Supplementary rows for one status ("pending", "approved" or "rejected"): the review queues, or the claims this user
+ * already decided. Resolves to { rows, failure }; a failed queue is reported, not shown as "nothing to do".
+ */
+export function supplementaryApprovalsQuery(status, { isManager = false, isFinance = false } = {}) {
+  const isPending = status === "pending";
+  const outcome = OUTCOME_FOR_TAB[status];
+  return {
+    queryKey: [...SUPP_APPROVALS_KEY, status, isManager, isFinance],
+    enabled: (isPending || Boolean(outcome)) && (isManager || isFinance),
+    staleTime: 30_000,
+    queryFn: async () => {
+      let failure = null;
+      // Decided rows remember which role decided them, so View opens the matching review screen.
+      const load = (service, role) =>
+        (isPending ? service.queue() : service.decided(outcome))
+          .then(unwrapList)
+          .then((list) => list.map((c) => ({ ...c, decidedAs: isPending ? null : role })))
+          .catch((err) => {
+            failure = failure || { err, role };
+            return [];
+          });
+      const lists = await Promise.all([
+        isManager ? load(managerClaimService, "manager") : [],
+        isFinance ? load(financeClaimService, "finance") : [],
+      ]);
+      // A claim can appear in both lists only if one person is both; keep one row per claim.
+      const rows = [...new Map(lists.flat().map((c) => [c.claimId, c])).values()];
+      return { rows, failure };
+    },
+  };
+}
+
 /**
  * Supplementary claims waiting for this approver, shown in the same table as expense reports and cash advances.
  * Managers see claims waiting for the manager; Finance sees claims waiting for Finance. The backend decides which
@@ -44,51 +82,22 @@ export default function SupplementaryApprovalsList({
   isManager = false,
   isFinance = false,
   onRowCount,
+  onDecided,
   windowStart = 0,
   windowEnd,
 }) {
   const navigate = useNavigate();
-  const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-  const [refreshKey, setRefreshKey] = useState(0);
   const [pending, setPending] = useState(null); // { claim, decision: "reject" | "clarify" }
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
 
-  // Only the pending tab has claims to act on; the approved and rejected tabs have no supplementary history here.
-  useEffect(() => {
-    if (activeTab !== "pending" || (!isManager && !isFinance)) {
-      setRows([]);
-      setLoading(false);
-      return undefined;
-    }
-    let cancelled = false;
-    setLoading(true);
-    setLoadError("");
-    // A failed queue is reported, not shown as an empty list: a missing permission would otherwise look like "nothing to do".
-    const failures = [];
-    const track = (request, role) =>
-      request.then(unwrapList).catch((err) => {
-        failures.push({ err, role });
-        return [];
-      });
-    const requests = [];
-    if (isManager) requests.push(track(managerClaimService.queue(), "manager"));
-    if (isFinance) requests.push(track(financeClaimService.queue(), "finance"));
-    Promise.all(requests).then((lists) => {
-      if (cancelled) return;
-      const merged = lists.flat();
-      // A claim can appear in both queues only if one person is both; keep one row per claim.
-      const unique = [...new Map(merged.map((c) => [c.claimId, c])).values()];
-      setRows(unique);
-      setLoadError(failures.length ? queueFailureMessage(failures[0]) : "");
-      setLoading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeTab, isManager, isFinance, refreshKey]);
+  // Pending shows the review queues; approved and rejected show claims this user already decided (view only).
+  const isPending = activeTab === "pending";
+  const query = useQuery(supplementaryApprovalsQuery(activeTab, { isManager, isFinance }));
+  const loading = query.isPending;
+  const rows = query.data?.rows || [];
+  const loadError = query.data?.failure ? queueFailureMessage(query.data.failure) : "";
+  const refresh = () => query.refetch();
 
   const matches = (c) => {
     if (rowFilter && !rowFilter({
@@ -117,7 +126,8 @@ export default function SupplementaryApprovalsList({
     try {
       await reviewFor(claim).approve(claim.claimId);
       showStatusToast(`Approved ${claim.claimNumber}.`, "success");
-      setRefreshKey((k) => k + 1);
+      refresh();
+      onDecided?.();
     } catch (err) {
       showStatusToast(errorMessage(err, "Could not approve this claim."), "error");
     } finally {
@@ -139,7 +149,8 @@ export default function SupplementaryApprovalsList({
       showStatusToast(pending.decision === "reject" ? "Claim rejected." : "Clarification requested.", "success");
       setPending(null);
       setReason("");
-      setRefreshKey((k) => k + 1);
+      refresh();
+      onDecided?.();
     } catch (err) {
       showStatusToast(errorMessage(err, "Could not record the decision."), "error");
     } finally {
@@ -148,13 +159,14 @@ export default function SupplementaryApprovalsList({
   };
 
   const openClaim = (claim) => {
-    const base = claim.status === SUPP_STATUS.PENDING_FINANCE
+    const asFinance = claim.decidedAs ? claim.decidedAs === "finance" : claim.status === SUPP_STATUS.PENDING_FINANCE;
+    const base = asFinance
       ? "/expense-management/finance/supplementary-claims"
       : "/expense-management/manager/supplementary-claims";
     navigate(`${base}/${claim.claimId}`);
   };
 
-  if (activeTab !== "pending" || loading) return null;
+  if (loading) return null;
 
   return (
     <>
@@ -192,11 +204,13 @@ export default function SupplementaryApprovalsList({
             <td className="px-2.5 py-1.5 text-right whitespace-nowrap">
               <RowActions>
                 <RowActionButton tone="view" icon={Eye} label={`View ${c.claimNumber}`} title="View the claim" onClick={() => openClaim(c)} />
+                {isPending && (<>
                 <RowActionButton tone="approve" icon={CheckCircle2} label={`Approve ${c.claimNumber}`} title="Approve" disabled={busy} onClick={() => approve(c)} />
                 <RowActionButton tone="clarify" icon={MessageSquareWarning} label={`Ask for clarification on ${c.claimNumber}`} title="Ask for clarification"
                   disabled={busy} onClick={() => setPending({ claim: c, decision: "clarify" })} />
                 <RowActionButton tone="reject" icon={XCircle} label={`Reject ${c.claimNumber}`} title="Reject" disabled={busy}
                   onClick={() => setPending({ claim: c, decision: "reject" })} />
+                </>)}
               </RowActions>
             </td>
           </tr>

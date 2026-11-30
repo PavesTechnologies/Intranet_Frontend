@@ -8,17 +8,19 @@ import ApprovalHistoryPage from "./ApprovalHistoryPage";
 import CashAdvanceApprovalsList from "../components/CashAdvanceApprovalsList";
 import FinanceVerificationApprovalsList, { FINANCE_APPROVALS_PAGE_SIZE } from "../components/FinanceVerificationApprovalsList";
 import { useFinanceQueue } from "@/pages/expense-management/pages/finance/hooks/useFinanceVerification";
-import SupplementaryApprovalsList from "../components/SupplementaryApprovalsList";
+import SupplementaryApprovalsList, { SUPP_APPROVALS_KEY, supplementaryApprovalsQuery } from "../components/SupplementaryApprovalsList";
 import MyDelegateCard from "../components/MyDelegateCard";
 import { useMyQueue, useMyHistory } from "../hooks/useApprovalWorkflow";
 import TableFilterBar from "@/pages/expense-management/components/common/TableFilterBar";
 import { HeroQuickActions } from "@/pages/expense-management/components/dashboard/DashboardHero";
 import { APPROVAL_STATUS_OPTIONS } from "../components/approvalStatus";
 import { useAuth } from "@/contexts/AuthContext";
-import { useQuery } from "@tanstack/react-query";
-import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CASH_ADVANCE_APPROVALS_KEY, cashAdvanceApprovalsQuery } from "../components/CashAdvanceApprovalsList";
 
-const QUEUE_PAGE_SIZE = 20;
+// Same page and size the embedded Pending / History lists ask for, so the cards and the lists share one cached
+// request per source instead of fetching each twice.
+const QUEUE_PAGE_SIZE = 100;
 // Rows per page across the whole table: expense reports first, then cash advances, as one sequence.
 const APPROVALS_PAGE_SIZE = 10;
 
@@ -69,6 +71,7 @@ function NewDot() {
 
 export default function ApprovalsPage({ embedded = false }) {
   const { hasRole, user } = useAuth();
+  const queryClient = useQueryClient();
 
   // -----------------------------
   // State
@@ -160,14 +163,15 @@ export default function ApprovalsPage({ embedded = false }) {
     : false;
 
   // The table is one sequence of sources: for each status on this tab (All shows pending, then approved, then rejected),
-  // expense reports, then cash advances, then supplementary claims. A source hidden by the type filter is left out.
+  // expense reports, then supplementary claims, then cash advances. Supplementary claims come before the (usually
+  // longer) cash advance list so they are not pushed onto a later page. A source hidden by the type filter is left out.
   const outcomes = activeTab === "all" ? ["pending", "approved", "rejected"] : [activeTab];
   const sources = outcomes.flatMap((outcome) => [
     ...(showType("EXPENSE") ? [{ kind: "expense", outcome, key: `expense-${outcome}` }] : []),
     ...(isManager || isFinance
       ? [
-          ...(showType("CASH") ? [{ kind: "cash", outcome, key: `cash-${outcome}` }] : []),
           ...(showType("SUPP") ? [{ kind: "supp", outcome, key: `supp-${outcome}` }] : []),
+          ...(showType("CASH") ? [{ kind: "cash", outcome, key: `cash-${outcome}` }] : []),
         ]
       : []),
   ]);
@@ -224,19 +228,12 @@ export default function ApprovalsPage({ embedded = false }) {
   // -----------------------------
   // Counts
   // -----------------------------
-  // Cash advance totals per tab, from the same endpoint the Cash Advances list uses,
-  // so the cards and the list agree. Only the total is needed, so ask for one row.
-  const cashAdvanceCountQuery = (status) => ({
-    queryKey: ["cashAdvanceApprovalCount", status ?? "PENDING", reloadKey],
-    queryFn: async () => {
-      const res = await cashAdvanceApi.getMyApprovals({ status, page: 0, size: 1 });
-      return res.data?.data?.totalElements ?? 0;
-    },
-  });
-
-  const cashAdvancePendingQuery = useQuery(cashAdvanceCountQuery());
-  const cashAdvanceApprovedQuery = useQuery(cashAdvanceCountQuery("APPROVED"));
-  const cashAdvanceRejectedQuery = useQuery(cashAdvanceCountQuery("REJECTED"));
+  // Cash advance totals per tab, from the very query the Cash Advances list uses (same key), so the cards and
+  // the list agree and each status is fetched once.
+  const selectTotal = (d) => d.total;
+  const cashAdvancePendingQuery = useQuery({ ...cashAdvanceApprovalsQuery(), select: selectTotal });
+  const cashAdvanceApprovedQuery = useQuery({ ...cashAdvanceApprovalsQuery("APPROVED"), select: selectTotal });
+  const cashAdvanceRejectedQuery = useQuery({ ...cashAdvanceApprovalsQuery("REJECTED"), select: selectTotal });
 
   // Finance users also work the role-based Finance Verification queue from here. Same page/size as
   // FinanceVerificationApprovalsList so both share one cached request.
@@ -247,12 +244,19 @@ export default function ApprovalsPage({ embedded = false }) {
   const financeDuplicates = (financeQueueQuery.data?.content || []).filter((item) => myQueueReportIds.has(item.reportId)).length;
   const financePendingCount = isFinance ? Math.max((financeQueueQuery.data?.totalElements ?? 0) - financeDuplicates, 0) : 0;
 
+  // Supplementary claim totals per tab, from the same cached query the supplementary list uses.
+  const suppRoles = { isManager, isFinance };
+  const selectSuppCount = (d) => d.rows.length;
+  const suppPendingQuery = useQuery({ ...supplementaryApprovalsQuery("pending", suppRoles), select: selectSuppCount });
+  const suppApprovedQuery = useQuery({ ...supplementaryApprovalsQuery("approved", suppRoles), select: selectSuppCount });
+  const suppRejectedQuery = useQuery({ ...supplementaryApprovalsQuery("rejected", suppRoles), select: selectSuppCount });
+
   const pendingCount =
-    (queueQuery.data?.totalElements ?? 0) + (cashAdvancePendingQuery.data ?? 0) + financePendingCount;
+    (queueQuery.data?.totalElements ?? 0) + (cashAdvancePendingQuery.data ?? 0) + financePendingCount + (suppPendingQuery.data ?? 0);
   const approvedCount =
-    (approvedQuery.data?.totalElements ?? 0) + (cashAdvanceApprovedQuery.data ?? 0);
+    (approvedQuery.data?.totalElements ?? 0) + (cashAdvanceApprovedQuery.data ?? 0) + (suppApprovedQuery.data ?? 0);
   const rejectedCount =
-    (rejectedQuery.data?.totalElements ?? 0) + (cashAdvanceRejectedQuery.data ?? 0);
+    (rejectedQuery.data?.totalElements ?? 0) + (cashAdvanceRejectedQuery.data ?? 0) + (suppRejectedQuery.data ?? 0);
 
   const totalCount =
     pendingCount + approvedCount + rejectedCount;
@@ -262,6 +266,8 @@ export default function ApprovalsPage({ embedded = false }) {
   // -----------------------------
   const handleReload = () => {
     setReloadKey((prev) => prev + 1);
+    queryClient.invalidateQueries({ queryKey: CASH_ADVANCE_APPROVALS_KEY });
+    queryClient.invalidateQueries({ queryKey: SUPP_APPROVALS_KEY });
 
     queueQuery.refetch();
     approvedQuery.refetch();
@@ -297,6 +303,7 @@ export default function ApprovalsPage({ embedded = false }) {
   const reportTotal =
     (queueQuery.data?.totalElements ?? 0) + financePendingCount + (approvedQuery.data?.totalElements ?? 0) + (rejectedQuery.data?.totalElements ?? 0);
   const cashTotal = (cashAdvancePendingQuery.data ?? 0) + (cashAdvanceApprovedQuery.data ?? 0) + (cashAdvanceRejectedQuery.data ?? 0);
+  const suppTotal = (suppPendingQuery.data ?? 0) + (suppApprovedQuery.data ?? 0) + (suppRejectedQuery.data ?? 0);
   const pct = (n) => (decided > 0 ? Math.round((n / decided) * 100) : null);
   const isRefreshing = queueQuery.isFetching || approvedQuery.isFetching || rejectedQuery.isFetching;
 
@@ -327,7 +334,7 @@ export default function ApprovalsPage({ embedded = false }) {
     {
       key: "all",
       label: "All",
-      caption: `${plural(reportTotal, "report")} · ${plural(cashTotal, "cash advance")}`,
+      caption: `${plural(reportTotal, "report")} · ${plural(cashTotal, "cash advance")}${suppTotal ? ` · ${plural(suppTotal, "supplementary claim")}` : ""}`,
       icon: Layers,
       count: totalCount,
       tone: { tile: "bg-[#0A0082]/10 text-[#0A0082]", text: "text-[#0a174e]", ring: "ring-indigo-300", active: "border-indigo-300 bg-indigo-50/40", bar: "from-indigo-500 to-blue-400", chip: "bg-indigo-100 text-indigo-800" },
@@ -604,6 +611,7 @@ export default function ApprovalsPage({ embedded = false }) {
                   isManager={isManager}
                   isFinance={isFinance}
                   onRowCount={onRowCount}
+                  onDecided={handleReload}
                   windowStart={win.start}
                   windowEnd={win.end}
                 />

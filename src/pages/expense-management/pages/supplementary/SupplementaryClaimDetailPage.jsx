@@ -70,6 +70,9 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
   const [releasable, setReleasable] = useState([]);
   const [addMode, setAddMode] = useState(null); // null | "manual" | "auto"
   const [addOpen, setAddOpen] = useState(false);
+  // The receipt scan stays a normal dialog while choosing the file, like a report's line item, and only takes the
+  // whole screen once a receipt is being read and reviewed beside the form.
+  const [scanPhase, setScanPhase] = useState("idle");
   const openAdd = () => {
     setAddMode(null);
     setAddOpen(true);
@@ -216,7 +219,8 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
       }
     });
   const withReceipt = claim.items.filter((i) => (i.receipts || []).length > 0).length;
-  const addTitle = addMode === "manual" ? "Enter the expense" : addMode === "auto" ? "Add from a receipt" : "Add an expense";
+  const reviewingScan = addMode === "auto" && scanPhase !== "idle";
+  const addTitle =addMode === "manual" ? "Enter the expense" : addMode === "auto" ? "Add from a receipt" : "Add an expense";
 
   return (
     <div className="space-y-4">
@@ -445,10 +449,10 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
         onClose={closeAdd}
         title={addTitle}
         subtitle={claim.claimNumber}
-        size={addMode === "auto" ? "full" : addMode === null ? "4xl" : "lg"}
-        // The receipt scan takes the whole screen, like a report's receipt review: the receipt beside every field.
-        className={addMode === "auto" ? "!fixed !inset-0 !max-w-none !rounded-none !border-0" : ""}
-        maxHeight={addMode === "auto" ? "max-h-screen" : undefined}
+        size={reviewingScan ? "full" : addMode === null ? "4xl" : "lg"}
+        // The receipt review takes the whole screen, like a report's receipt review: the receipt beside every field.
+        className={reviewingScan ? "!fixed !inset-0 !max-w-none !rounded-none !border-0" : ""}
+        maxHeight={reviewingScan ? "max-h-screen" : undefined}
       >
         {addMode === null && (
           <div className="grid grid-cols-1 gap-6 p-2 md:grid-cols-2">
@@ -472,7 +476,7 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
 
         {addMode === "auto" && (
           <div className="space-y-4">
-            <div className="flex items-center justify-end">
+            <div className="flex items-center justify-start">
               <BackButton onClick={() => setAddMode(null)} />
             </div>
             <ReceiptFirstExpense
@@ -481,6 +485,7 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
               periodEnd={claim.reportTripEnd}
               categories={categories}
               currencyCode={claim.currencyCode}
+              onPhaseChange={setScanPhase}
               onClaimChanged={(res) => {
                 setClaim(unwrap(res));
                 closeAdd();
@@ -596,6 +601,26 @@ function ExpenseRow({ claimId, item, categoryName, editable, busy, releasable, s
     if (ok) setFile(null);
   };
 
+  // Opens the receipt in a new tab. The tab is opened before the short-lived link is fetched so the
+  // browser's popup blocker treats it as part of the click.
+  const openReceipt = async (receipt) => {
+    const tab = window.open("", "_blank");
+    try {
+      const res = await supplementaryReceiptService.viewUrl(receipt.receiptId);
+      const url = unwrap(res)?.url;
+      if (!url) throw new Error("This receipt can't be opened right now.");
+      if (tab) {
+        tab.opener = null;
+        tab.location.href = url;
+      } else {
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+    } catch (err) {
+      if (tab) tab.close();
+      showStatusToast(errorMessage(err), "error");
+    }
+  };
+
   const attach = async () => {
     if (!pick) return;
     const ok = await run(() => supplementaryReceiptService.attach(claimId, item.claimItemId, pick), "Receipt attached.");
@@ -661,7 +686,15 @@ function ExpenseRow({ claimId, item, categoryName, editable, busy, releasable, s
             <div className="flex flex-wrap items-center gap-2 text-xs">
               {receipts.map((r) => (
                 <span key={r.receiptId} className="flex items-center gap-1 rounded-md bg-white px-2 py-1 text-gray-700 shadow-sm">
-                  <span className="max-w-[14rem] truncate">{r.originalFileName}</span>
+                  <button
+                    type="button"
+                    onClick={() => openReceipt(r)}
+                    title={`Open ${r.originalFileName}`}
+                    aria-label={`Open receipt ${r.originalFileName}`}
+                    className="max-w-[14rem] truncate text-blue-700 hover:underline"
+                  >
+                    {r.originalFileName}
+                  </button>
                   {editable && (
                     <button
                       type="button"
