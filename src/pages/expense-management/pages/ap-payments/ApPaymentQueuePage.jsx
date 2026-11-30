@@ -19,6 +19,7 @@ import EmployeeLabel from "../../approval-engine/components/EmployeeLabel";
 import { formatMoney, formatDate } from "../../approval-engine/constants/approvalLabels";
 import { useApPaymentQueue, useApPaymentHistory, useApPaymentSummary } from "./hooks/useApPayments";
 import ApPaymentReviewPanel from "./components/ApPaymentReviewPanel";
+import { breakdownSummary } from "./paymentBreakdown";
 import InvoiceHandoffBadge from "@/pages/expense-management/components/expense-reports/InvoiceHandoffBadge";
 import Pagination from "@/components/Pagination/pagination";
 
@@ -191,11 +192,22 @@ export default function ApPaymentQueuePage() {
     ),
     employee: <EmployeeLabel employeeId={item.employeeId} />,
     costCenter: item.costCenterName || "—",
-    amount: (
-      <span className="whitespace-nowrap font-mono font-semibold text-gray-900">
-        {formatMoney(item.paidAmount ?? item.reimbursableAmount ?? item.totalAmount, item.currencyCode)}
-      </span>
-    ),
+    amount: (() => {
+      // Supplementary payments have no breakdown: the claim amount is what is paid.
+      const why = item.__supp ? null : breakdownSummary(item, formatMoney, item.currencyCode);
+      return (
+        <div className="text-center leading-tight" data-ap-amount>
+          <span className="whitespace-nowrap font-mono font-semibold text-gray-900">
+            {formatMoney(item.paidAmount ?? item.reimbursableAmount ?? item.totalAmount, item.currencyCode)}
+          </span>
+          {why && (
+            <span className="mt-0.5 block max-w-[220px] text-[10px] font-normal text-gray-500" data-ap-amount-why title="Open the report for the full breakdown">
+              {why}
+            </span>
+          )}
+        </div>
+      );
+    })(),
     approvedOn: <span className="whitespace-nowrap">{formatDate(item.approvedAt)}</span>,
     paidOn: <span className="whitespace-nowrap">{item.paymentDate || item.paymentCompletedAt ? formatDate(item.paymentDate || item.paymentCompletedAt) : "—"}</span>,
     reference: <span className="font-mono text-xs text-gray-700">{item.paymentReference || "—"}</span>,

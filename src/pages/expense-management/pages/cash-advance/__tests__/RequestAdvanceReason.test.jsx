@@ -161,7 +161,8 @@ describe('RequestAdvancePage: reason for a separate advance', { timeout: 20000 }
     renderPage();
 
     expect(await screen.findByTestId('carry-forward-claimed-note')).toBeInTheDocument();
-    expect(screen.queryByRole('radio', { name: /Cash Advance \+ Carry Forward/ })).not.toBeInTheDocument();
+    // Still shown, but greyed out: there is no carried balance left to add.
+    expect(screen.getByRole('radio', { name: /Cash Advance \+ Carry Forward/ })).toBeDisabled();
     expect(screen.getByRole('radio', { name: /Complete New Cash Advance/ })).toBeChecked();
     expect(screen.queryByText(/is carried forward into this request/)).not.toBeInTheDocument();
   });
