@@ -17,6 +17,7 @@ import { useEmployeeDirectory } from "../../approval-engine/hooks/useEmployeeDir
 import { formatMoney, formatDate } from "../../approval-engine/constants/approvalLabels";
 import { useApPaymentQueue, useApPaymentHistory } from "./hooks/useApPayments";
 import ApPaymentReviewPanel from "./components/ApPaymentReviewPanel";
+import { breakdownSummary } from "./paymentBreakdown";
 import InvoiceHandoffBadge from "@/pages/expense-management/components/expense-reports/InvoiceHandoffBadge";
 import Pagination from "@/components/Pagination/pagination";
 import { supplementaryPaymentService, unwrapList } from "@/pages/expense-management/api/supplementaryClaimApi";

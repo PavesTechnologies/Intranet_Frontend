@@ -148,7 +148,11 @@ export const useApproveException = () => {
 export const useBulkApprove = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (reportId) => approvalWorkflowApi.bulkApprove(reportId).then(unwrap),
-    onSettled: (_data, _err, reportId) => invalidateApprovalCaches(qc, reportId),
+    // Takes a report id, or { reportId, justification } to approve lines that have policy violations.
+    mutationFn: (arg) => {
+      const { reportId, justification } = typeof arg === "object" && arg !== null ? arg : { reportId: arg };
+      return approvalWorkflowApi.bulkApprove(reportId, justification).then(unwrap);
+    },
+    onSettled: (_data, _err, arg) => invalidateApprovalCaches(qc, typeof arg === "object" && arg !== null ? arg.reportId : arg),
   });
 };
