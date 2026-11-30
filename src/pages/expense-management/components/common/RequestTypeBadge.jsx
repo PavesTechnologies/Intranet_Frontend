@@ -25,8 +25,8 @@ export const REQUEST_TYPES = {
     className: "bg-emerald-100 text-emerald-800",
   },
   SUPPLEMENTARY: {
-    label: "Supplementary claim",
-    description: "Supplementary claim - a missing or late bill added to a report that is already paid or settled",
+    label: "Supplementary",
+    description: "Supplementary claim - expenses missed from a report that is already settled",
     className: "bg-violet-100 text-violet-800",
   },
 };

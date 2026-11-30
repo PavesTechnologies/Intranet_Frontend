@@ -80,6 +80,8 @@ export const supplementaryClaimService = {
 
 export const managerClaimService = {
   queue: () => api.get("/xms/manager/supplementary-claims/queue", config()),
+  // Claims this manager already decided: outcome "APPROVE" or "REJECT".
+  decided: (outcome) => api.get("/xms/manager/supplementary-claims/decided", { ...config(), params: { outcome } }),
   approve: (claimId) => api.post(`/xms/manager/supplementary-claims/${claimId}/approve`, {}, config()),
   reject: (claimId, comment) => api.post(`/xms/manager/supplementary-claims/${claimId}/reject`, { comment }, config()),
   clarify: (claimId, comment) => api.post(`/xms/manager/supplementary-claims/${claimId}/clarify`, { comment }, config()),
@@ -87,6 +89,8 @@ export const managerClaimService = {
 
 export const financeClaimService = {
   queue: () => api.get("/xms/finance/supplementary-claims/queue", config()),
+  // Claims this Finance user already decided: outcome "APPROVE" or "REJECT".
+  decided: (outcome) => api.get("/xms/finance/supplementary-claims/decided", { ...config(), params: { outcome } }),
   approve: (claimId) => api.post(`/xms/finance/supplementary-claims/${claimId}/approve`, {}, config()),
   reject: (claimId, comment) => api.post(`/xms/finance/supplementary-claims/${claimId}/reject`, { comment }, config()),
   clarify: (claimId, comment) => api.post(`/xms/finance/supplementary-claims/${claimId}/clarify`, { comment }, config()),
@@ -134,7 +138,8 @@ export const receiptReleaseService = {
 /** AP payment for supplementary claims. Only AP_EXECUTIVE can use these endpoints. */
 export const supplementaryPaymentService = {
   queue: () => api.get("/xms/ap/supplementary-payments/queue", config()),
-  paid: () => api.get("/xms/ap/supplementary-payments/paid", config()),
+  // Payments already recorded, newest first.
+  history: () => api.get("/xms/ap/supplementary-payments/history", config()),
   confirm: (paymentId, payload) => api.post(`/xms/ap/supplementary-payments/${paymentId}/confirm`, payload, config()),
 };
 

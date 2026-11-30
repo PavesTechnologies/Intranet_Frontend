@@ -1,8 +1,10 @@
 import React, { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import {
   AlertOctagon,
   AlertTriangle,
+  ArrowUpRight,
   CheckCircle2,
   Info,
   Landmark,
@@ -108,16 +110,27 @@ function useDeskMetrics(data) {
 }
 
 /** Plain-language callouts, most urgent first. Each one says what is happening and what to do about it. */
+// Where each insight leads: the Finance page, opened on the matching view.
+const FINANCE = "/expense-management/finance";
+const LINKS = {
+  toVerify: `${FINANCE}?tab=PENDING`,
+  supplementary: `${FINANCE}?tab=PENDING&type=SUPPLEMENTARY`,
+  queried: `${FINANCE}?tab=QUERIED`,
+  verified: `${FINANCE}?tab=VERIFIED`,
+  withAp: `${FINANCE}?tab=VERIFIED&payment=APPROVED_FOR_PAYMENT`,
+  itc: "/expense-management/finance/itc-register",
+};
+
 function buildInsights(m, currency, supplementary) {
   const out = [];
   const stage = (key) => n(m.pipeline.find((s) => s.key === key)?.count);
 
   if (m.overdue > 0) {
-    out.push({ level: "critical", title: `${plural(m.overdue, "report")} waiting over 7 days`, text: "Verify these first; employees are waiting on their reimbursement." });
+    out.push({ level: "critical", title: `${plural(m.overdue, "report")} waiting over 7 days`, text: "Verify these first; employees are waiting on their reimbursement.", to: LINKS.toVerify });
   } else if (m.pastTarget > 0) {
-    out.push({ level: "warning", title: `${plural(m.pastTarget, "report")} past the ${SLA_DAYS}-day target`, text: "Clear them before they cross a week in the queue." });
+    out.push({ level: "warning", title: `${plural(m.pastTarget, "report")} past the ${SLA_DAYS}-day target`, text: "Clear them before they cross a week in the queue.", to: LINKS.toVerify });
   } else if (m.toVerify > 0) {
-    out.push({ level: "good", title: `Whole queue within the ${SLA_DAYS}-day target`, text: "Every report waiting for Finance arrived recently." });
+    out.push({ level: "good", title: `Whole queue within the ${SLA_DAYS}-day target`, text: "Every report waiting for Finance arrived recently.", to: LINKS.toVerify });
   }
 
   const exceptions = m.num("exceptions");
@@ -126,6 +139,7 @@ function buildInsights(m, currency, supplementary) {
       level: exceptions / m.toVerify >= 1 ? "warning" : "info",
       title: `${plural(exceptions, "policy exception")} across the queue`,
       text: `About ${(exceptions / m.toVerify).toFixed(1)} per report. Check flagged lines and justifications before verifying.`,
+      to: LINKS.toVerify,
     });
   }
 
@@ -134,13 +148,14 @@ function buildInsights(m, currency, supplementary) {
     out.push({
       level: "warning",
       title: `${plural(supplementary.count, "supplementary claim")} waiting for Finance`,
-      text: `${totals} in all. Open approvals to decide on them.`,
+      text: `${totals} in all. Open them to decide.`,
+      to: LINKS.supplementary,
     });
   }
 
   const queries = m.num("queries");
   if (queries > 0) {
-    out.push({ level: "info", title: `${plural(queries, "report")} back with employees`, text: "They return to the queue once the employee answers your query." });
+    out.push({ level: "info", title: `${plural(queries, "report")} back with employees`, text: "They return to the queue once the employee answers your query.", to: LINKS.queried });
   }
 
   const totalRanked = m.ranking.reduce((s, r) => s + n(r.amount), 0);
@@ -148,7 +163,7 @@ function buildInsights(m, currency, supplementary) {
   if (top && totalRanked > 0 && m.ranking.length > 1) {
     const share = pct(n(top.amount), totalRanked);
     if (share >= 40) {
-      out.push({ level: "info", title: `${top.label} is ${share}% of the queue value`, text: `${formatMoney(top.amount, currency)} across ${plural(n(top.count), "line")}. Worth reviewing as a batch.` });
+      out.push({ level: "info", title: `${top.label} is ${share}% of the queue value`, text: `${formatMoney(top.amount, currency)} across ${plural(n(top.count), "line")}. Worth reviewing as a batch.`, to: LINKS.toVerify });
     }
   }
 
@@ -158,15 +173,16 @@ function buildInsights(m, currency, supplementary) {
       level: up ? "good" : "info",
       title: `Verified value ${up ? "up" : "down"} ${Math.abs(m.valueChange)}% vs ${m.lastMonth.label}`,
       text: `${formatMoney(m.thisMonth.primary, currency)} verified so far this month.`,
+      to: LINKS.verified,
     });
   }
 
   if (m.thisMonth?.queryRate != null && m.lastMonth?.queryRate != null && m.thisMonth.queryRate - m.lastMonth.queryRate >= 5) {
-    out.push({ level: "warning", title: `Query rate rose to ${m.thisMonth.queryRate}%`, text: `From ${m.lastMonth.queryRate}% in ${m.lastMonth.label}. Look for a repeating cause, such as missing receipts.` });
+    out.push({ level: "warning", title: `Query rate rose to ${m.thisMonth.queryRate}%`, text: `From ${m.lastMonth.queryRate}% in ${m.lastMonth.label}. Look for a repeating cause, such as missing receipts.`, to: LINKS.queried });
   }
 
   const withAp = stage("withAp");
-  if (withAp > 0) out.push({ level: "info", title: `${plural(withAp, "verified report")} waiting for AP`, text: "Verified by Finance; payment is with Accounts Payable." });
+  if (withAp > 0) out.push({ level: "info", title: `${plural(withAp, "verified report")} waiting for AP`, text: "Verified by Finance; payment is with Accounts Payable.", to: LINKS.withAp });
 
   const taxThisMonth = n(m.tax?.taxThisMonth);
   if (taxThisMonth > 0 && n(m.tax?.recoverableThisMonth) === 0) {
@@ -174,6 +190,7 @@ function buildInsights(m, currency, supplementary) {
       level: "warning",
       title: `No GST recoverable this month: ${formatMoney(taxThisMonth, currency)} lost`,
       text: "ITC comes from the tax code's ITC %. Check the tax codes under Masters > Tax Configuration, and the GSTIN on the receipts.",
+      to: LINKS.itc,
     });
   }
 
@@ -246,16 +263,32 @@ function Insights({ items }) {
         {items.map((it) => {
           const s = INSIGHT_STYLE[it.level];
           const Icon = s.icon;
-          return (
-            <li key={it.title} data-insight={it.level} className={`flex gap-3 rounded-2xl border p-3.5 ${s.box}`}>
+          const body = (
+            <>
               <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${s.tile}`}>
                 <Icon size={15} aria-hidden="true" />
               </span>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{s.tag}</p>
                 <p className="text-sm font-semibold leading-snug text-[#0a174e]">{it.title}</p>
                 <p className="mt-0.5 text-xs leading-snug text-slate-600">{it.text}</p>
               </div>
+              {it.to && <ArrowUpRight size={15} className="shrink-0 text-slate-400 transition group-hover:text-[#0A0082]" aria-hidden="true" />}
+            </>
+          );
+          // An insight with a page behind it opens that page; the whole card is the link.
+          return (
+            <li key={it.title} data-insight={it.level}>
+              {it.to ? (
+                <Link
+                  to={it.to}
+                  className={`group flex h-full gap-3 rounded-2xl border p-3.5 transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/40 ${s.box}`}
+                >
+                  {body}
+                </Link>
+              ) : (
+                <div className={`flex h-full gap-3 rounded-2xl border p-3.5 ${s.box}`}>{body}</div>
+              )}
             </li>
           );
         })}
