@@ -145,7 +145,7 @@ function FinanceTable({ rows }) {
             <th
               key={col.key}
               scope="col"
-              className={`border-b border-slate-200 bg-slate-50 px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 first:rounded-tl-lg last:rounded-tr-lg ${col.className}`}
+              className={`bg-blue-900 bg-gradient-to-r from-blue-900 to-indigo-900 px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-white first:rounded-tl-lg last:rounded-tr-lg ${col.className}`}
             >
               {col.label}
             </th>

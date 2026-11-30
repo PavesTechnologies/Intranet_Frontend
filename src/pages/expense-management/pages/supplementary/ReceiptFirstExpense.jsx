@@ -279,14 +279,20 @@ export default function ReceiptFirstExpense({ claimId, periodStart, periodEnd, c
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-5" data-receipt-review>
       {/* Left: the receipt itself, so every field can be checked against it */}
       <div className="lg:col-span-2">
-        <div className="flex h-full min-h-[22rem] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 lg:sticky lg:top-0 lg:h-[calc(100vh-11rem)]">
+        {/* Sized to the full-screen dialog (less its header), so the whole receipt, total included, is always in view. */}
+        <div className="flex h-[70vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 lg:sticky lg:top-0 lg:h-[calc(100vh-10rem)]">
           <p className="flex items-center gap-1.5 border-b border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600">
-            <Receipt size={13} aria-hidden="true" /> <span className="truncate">{file?.name || "Receipt"}</span>
+            <Receipt size={13} aria-hidden="true" /> <span className="min-w-0 flex-1 truncate">{file?.name || "Receipt"}</span>
+            {previewUrl && (
+              <a href={previewUrl} target="_blank" rel="noreferrer" className="shrink-0 font-medium text-[#0A0082] hover:underline">
+                Open full size
+              </a>
+            )}
           </p>
           {/* The whole receipt is shown at full width; a tall one scrolls inside this panel. */}
           <div className="flex min-h-0 flex-1 justify-center overflow-auto p-3" data-receipt-preview>
             {previewUrl && file?.type === "application/pdf" ? (
-              <iframe title="Receipt preview" src={previewUrl} className="h-[26rem] w-full rounded-lg bg-white lg:h-full" />
+              <iframe title="Receipt preview" src={previewUrl} className="h-full w-full rounded-lg bg-white" />
             ) : previewUrl ? (
               <img src={previewUrl} alt="Receipt preview" className="h-auto w-full max-w-full self-start rounded-lg shadow-sm" />
             ) : (

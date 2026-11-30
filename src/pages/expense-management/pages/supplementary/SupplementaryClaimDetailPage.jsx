@@ -79,6 +79,7 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
   };
   const closeAdd = () => {
     setAddMode(null);
+    setScanPhase("idle");
     setAddOpen(false);
   };
   const [item, setItem] = useState(EMPTY_ITEM);
