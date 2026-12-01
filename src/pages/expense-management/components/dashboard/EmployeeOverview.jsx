@@ -18,13 +18,13 @@ const sumOf = (byKey, keys, minus = []) =>
 const COLUMNS = [
   {
     key: "direct",
-    title: "Direct expenses",
+    title: "Direct reimbursements",
     target: SECTION.direct,
     color: "#8fa0ff",
-    main: { label: "Paid to your bank", keys: ["drPaid"] },
+    main: { label: "Amount reimbursed", keys: ["drPaid"] },
     lines: [
-      { key: "drApproved", label: "Approved", keys: ["drApproved"] },
-      { key: "drPending", label: "On its way", keys: ["drToSendAp", "drPendingAp"] },
+      { key: "drApproved", label: "Approved amount", keys: ["drApproved"] },
+      { key: "drPending", label: "Pending disbursement", keys: ["drToSendAp", "drPendingAp"] },
     ],
   },
   {
@@ -32,23 +32,23 @@ const COLUMNS = [
     title: "Cash advance",
     target: SECTION.advance,
     color: "#eda100",
-    main: { label: "Still to settle", keys: ["caOutstanding"] },
+    main: { label: "Outstanding balance", keys: ["caOutstanding"] },
     lines: [
-      { key: "caDisbursed", label: "Received", keys: ["caDisbursed"] },
+      { key: "caDisbursed", label: "Amount disbursed", keys: ["caDisbursed"] },
       // Carried forward is already the net carry (a carry between your own paid-out advances is counted once),
       // so Received = this line + Still to settle.
-      { key: "caAccounted", label: "Used, returned or carried", keys: ["caUsedOnBills", "caReturned", "caCarriedForward"] },
+      { key: "caAccounted", label: "Amount settled", keys: ["caUsedOnBills", "caReturned", "caCarriedForward"] },
     ],
   },
   {
     key: "total",
-    title: "Total",
+    title: "Consolidated",
     target: SECTION.total,
     color: "#1baf7a",
     main: { label: "Total approved", keys: ["erApproved"] },
     lines: [
-      { key: "erAdvanceOffset", label: "From advance", keys: ["erAdvanceOffset"] },
-      { key: "erPayable", label: "To your bank", keys: ["erPayable"] },
+      { key: "erAdvanceOffset", label: "Adjusted against advance", keys: ["erAdvanceOffset"] },
+      { key: "erPayable", label: "Reimbursable amount", keys: ["erPayable"] },
     ],
   },
 ];

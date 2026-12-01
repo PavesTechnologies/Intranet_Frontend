@@ -35,26 +35,26 @@ const VIEWS = [
     roles: ["GENERAL", "MANAGER", "REPORTING_MANAGER", "FINANCE", "FINANCE_EXECUTIVE", "AP_EXECUTIVE", "ADMIN", "SUPER_ADMIN"],
     subtitle: "What you have claimed, what is still owed, and what has been paid to you.",
     steps: [
-      { key: "advanceBalance", label: "Advance still owed", help: "Advance you still have to account for.", tone: "amber" },
+      { key: "advanceBalance", label: "Outstanding advance", help: "Advance balance yet to be settled.", tone: "amber" },
       { key: "claimed", label: "Total claimed", help: "All expense reports you have submitted.", tone: "indigo" },
-      { key: "payment", label: "Waiting for payment", help: "Approved. AP is paying this to you.", tone: "blue" },
-      { key: "paid", label: "Paid to you", help: "Reimbursement already received.", tone: "emerald" },
+      { key: "payment", label: "Pending payment", help: "Approved and released to Accounts Payable.", tone: "blue" },
+      { key: "paid", label: "Amount reimbursed", help: "Reimbursement credited to you.", tone: "emerald" },
     ],
     // The employee's ledgers: one per money flow (direct expenses, cash advance), then the total of both.
     // The lines themselves are laid out in EmployeeLedgers; each ledger's checks say which figures must add up.
     ledgers: {
       direct: {
         title: "Direct expense ledger",
-        caption: "Bills you paid yourself, paid back to your bank",
-        checks: [{ label: "To your bank = Not yet with AP + Waiting for AP + Paid", total: "drPayable", parts: ["drToSendAp", "drPendingAp", "drPaid"] }],
+        caption: "Out-of-pocket expenses reimbursed to your bank account",
+        checks: [{ label: "Reimbursable amount = Pending release to AP + Pending payment + Disbursed", total: "drPayable", parts: ["drToSendAp", "drPendingAp", "drPaid"] }],
       },
       advance: {
         title: "Cash advance ledger",
-        caption: "The advance you received, and the bills settled against it",
+        caption: "Advance disbursed to you and expenses settled against it",
         checks: [
           // An approver approves the full amount or less, never more, so approval only takes away from what was asked.
           {
-            label: "Approved = Requested − Awaiting approval − Reduced on approval",
+            label: "Approved amount = Requested amount − Pending approval − Approval reduction",
             total: "caApproved",
             parts: ["caRequested"],
             minus: ["caAwaitingApproval", "caCut"],
@@ -62,18 +62,18 @@ const VIEWS = [
           // Carried forward is the net carry: a carry between two paid-out advances leaves one and arrives in the
           // other, so it is not counted twice.
           {
-            label: "Received = Used on bills + Returned + Carried forward + Still to settle",
+            label: "Amount disbursed = Utilized against expenses + Amount repaid + Carried forward + Outstanding balance",
             total: "caDisbursed",
             parts: ["caUsedOnBills", "caReturned", "caCarriedForward", "caOutstanding"],
           },
         ],
       },
       total: {
-        title: "Total",
-        caption: "Direct expenses and cash advance together",
+        title: "Consolidated",
+        caption: "Direct reimbursements and cash advances combined",
         checks: [
-          { label: "Total approved = Direct + Against advance", total: "erApproved", parts: ["drApproved", "avApproved"] },
-          { label: "Paid to your bank = Direct + Extra above advance", total: "erPaid", parts: ["drPaid", "avPaid"] },
+          { label: "Total approved = Direct + Advance-linked", total: "erApproved", parts: ["drApproved", "avApproved"] },
+          { label: "Amount reimbursed = Direct + Excess over advance", total: "erPaid", parts: ["drPaid", "avPaid"] },
         ],
       },
     },

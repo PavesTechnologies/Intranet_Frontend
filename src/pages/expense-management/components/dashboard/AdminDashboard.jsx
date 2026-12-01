@@ -29,9 +29,9 @@ const ICONS = { cycle: Timer, violations: ShieldAlert };
 
 const STAGES = {
   draft: { icon: FilePen, help: "Not submitted yet", tone: "bg-slate-100 text-slate-600" },
-  approval: { icon: UserCheck, help: "With the approver", tone: "bg-amber-400/15 text-amber-700" },
-  finance: { icon: ShieldCheck, help: "Being verified by Finance", tone: "bg-violet-500/10 text-violet-700" },
-  ap: { icon: Landmark, help: "Approved, waiting for payment", tone: "bg-[#263383]/10 text-[#263383]" },
+  approval: { icon: UserCheck, help: "Pending approval", tone: "bg-amber-400/15 text-amber-700" },
+  finance: { icon: ShieldCheck, help: "Under Finance review", tone: "bg-violet-500/10 text-violet-700" },
+  ap: { icon: Landmark, help: "Approved, pending payment", tone: "bg-[#263383]/10 text-[#263383]" },
   paid: { icon: BadgeCheck, help: "Payment completed", tone: "bg-emerald-500/10 text-emerald-700" },
 };
 
@@ -66,7 +66,7 @@ export default function AdminDashboard({ data, config, currency }) {
       />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
-        <SectionCard title="Where reports are now" subtitle="Every report in the organization, by step" icon={Workflow} tone="navy" className="lg:col-span-3">
+        <SectionCard title="Report status" subtitle="All reports in the organization, by workflow stage" icon={Workflow} tone="navy" className="lg:col-span-3">
           <StageFlow stages={data.pipeline} meta={STAGES} />
         </SectionCard>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
@@ -87,7 +87,7 @@ export default function AdminDashboard({ data, config, currency }) {
           />
           <TrendChart points={trend} currency={currency} countLabel="Expense lines" primaryLabel="Spend" />
         </SectionCard>
-        <SectionCard title={data.rankingTitle || "Top categories"} subtitle="Where the money goes" icon={PieChart} tone="pink" className="lg:col-span-2">
+        <SectionCard title={data.rankingTitle || "Top categories"} subtitle="Spend distribution" icon={PieChart} tone="pink" className="lg:col-span-2">
           <Ranking slices={data.ranking} currency={currency} />
         </SectionCard>
       </div>
@@ -96,7 +96,7 @@ export default function AdminDashboard({ data, config, currency }) {
         <SectionCard title="Budget use" subtitle="Cost centres for the current fiscal year" icon={Building2} tone="teal" className="lg:col-span-3" data-budgets>
           <Budgets budgets={data.budgets} currency={currency} />
         </SectionCard>
-        <SectionCard title={data.breakdownTitle || "Reports by status"} subtitle="All reports, by where they are" icon={Gauge} tone="amber" className="lg:col-span-2">
+        <SectionCard title={data.breakdownTitle || "Reports by status"} subtitle="All reports, by status" icon={Gauge} tone="amber" className="lg:col-span-2">
           <Breakdown slices={data.breakdown || []} currency={currency} />
         </SectionCard>
       </div>
