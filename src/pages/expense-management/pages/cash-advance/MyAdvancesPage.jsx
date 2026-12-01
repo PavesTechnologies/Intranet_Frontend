@@ -263,7 +263,11 @@ export function advanceKpiCards(rows) {
   const held = sum(money, (m) => m.held);
   const settled = sum(money, (m) => m.settled);
 
+  // Cash asked for on live requests: not drafts, rejected or cancelled ones (the same rule as the dashboard).
+  const live = rows.filter((a) => !["DRAFT", "REJECTED", "CANCELLED"].includes(String(a.status || "").toUpperCase()));
+
   return [
+    { key: "requested", label: "Total requested", value: formatMoney(sum(live, (a) => Number(a.requestedAmount ?? a.amount) || 0), cur), hint: `${plural(live.length, "live request")}`, icon: FileText, tone: "bg-[#0A0082]/10 text-[#0A0082]" },
     { key: "pending", label: "Awaiting approval", value: formatMoney(sum(pending, (a) => Number(a.requestedAmount ?? a.amount) || 0), cur), hint: plural(pending.length, "request"), icon: Clock, tone: "bg-amber-50 text-amber-600" },
     { key: "received", label: "Received", value: formatMoney(sum(money, (m) => m.cash), cur), hint: carried > 0 ? `+ ${formatMoney(carried, cur)} carried in` : `${plural(money.length, "advance")} paid out`, icon: DollarSign, tone: "bg-indigo-50 text-indigo-600" },
     { key: "settled", label: "Settled", value: formatMoney(settled, cur), hint: held > 0 ? `${Math.round((settled / held) * 100)}% of what you held` : "Nothing held yet", icon: CheckCircle2, tone: "bg-emerald-50 text-emerald-600" },
@@ -628,9 +632,6 @@ export default function MyAdvancesPage() {
                   const f = figuresOf(adv);
                   const cur = adv.currencyCode || "INR";
                   const loading = !isLoaded(adv);
-                  // Figures that exist only once cash is paid out show "—" before that, and "…" while loading.
-                  const paidCell = (value) =>
-                    loading ? <span className="text-gray-300">…</span> : !f.paidOut ? <span className="text-gray-300">—</span> : formatMoney(value, cur);
 
                   const amountLabel = f.approvedKnown ? "Approved" : "Requested";
                   // A Carry Forward request covers new cash + the carried-forward balance. Show the total, and how it is made.
