@@ -25,6 +25,7 @@ import MyDelegateCard from "../components/MyDelegateCard";
 import ExpenseReviewPanel from "../components/ExpenseReviewPanel";
 import { DEFAULT_PAGE_SIZE } from "@/pages/expense-management/components/common/pagination";
 import Pagination from "@/components/Pagination/pagination";
+import RequestTypeBadge, { reportTypeOf } from "@/pages/expense-management/components/common/RequestTypeBadge";
 
 // Embedded in the approvals table: the page owns paging, so this list fetches a full batch and shows the slice it is given.
 const EMBEDDED_FETCH_SIZE = 100;
@@ -294,7 +295,7 @@ export default function PendingApprovalsPage({
                                 onClick={(e) => e.stopPropagation()}
                                 onChange={() => toggleSelected(item.reportId)}
                               />
-                              <span className="inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">Expense</span>
+                              <RequestTypeBadge type={reportTypeOf(item)} />
                             </div>
                           </td>
                           <td className="px-2.5 py-1.5 text-left align-middle">
