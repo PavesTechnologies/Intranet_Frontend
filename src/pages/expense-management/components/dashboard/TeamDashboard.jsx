@@ -46,9 +46,9 @@ const periodRange = (key) => {
 
 const FIGURES = [
   { key: "claimedAmount", label: "Total claimed", help: "Everything the team has submitted, not rejected.", tone: "indigo", icon: Wallet },
-  { key: "inProgressAmount", label: "In approval", help: "With approvers or Finance, or sent back for changes.", tone: "amber", icon: Clock },
-  { key: "approvedAmount", label: "Approved, unpaid", help: "Approved and waiting for payment.", tone: "blue", icon: Banknote },
-  { key: "reimbursedAmount", label: "Reimbursed", help: "Settled: paid out to the team.", tone: "emerald", icon: BadgeCheck },
+  { key: "inProgressAmount", label: "Pending approval", help: "With approvers or Finance, or sent back for changes.", tone: "amber", icon: Clock },
+  { key: "approvedAmount", label: "Pending payment", help: "Approved and awaiting payment.", tone: "blue", icon: Banknote },
+  { key: "reimbursedAmount", label: "Reimbursed", help: "Paid out to the team.", tone: "emerald", icon: BadgeCheck },
 ];
 
 const num = (v) => Number(v) || 0;
@@ -172,7 +172,7 @@ function MemberTable({ members: all, total, currency, onOpen }) {
 
   return (
     <SectionCard
-      title="Who spent how much"
+      title="Spend by team member"
       subtitle={`${claimants} of ${all.length} member${all.length === 1 ? "" : "s"} have claimed. Highest spend first; click a row to see their reports.`}
       icon={Users}
       tone="navy"
@@ -349,7 +349,7 @@ function PeriodSections({ query, currency, periodLabel }) {
             cells={[
               { label: "Advances", value: advances.count || 0 },
               { label: "Requested", value: formatMoney(advances.requestedAmount, currency) },
-              { label: "Outstanding now", value: formatMoney(advances.outstandingAmount, currency) },
+              { label: "Outstanding balance", value: formatMoney(advances.outstandingAmount, currency) },
             ]}
           />
           <Breakdown slices={advanceStatuses} currency={currency} />
@@ -358,7 +358,7 @@ function PeriodSections({ query, currency, periodLabel }) {
           <TrendTotals
             cells={[
               { label: "Paid in period", value: formatMoney(reimb.paidAmount, currency) },
-              { label: "Waiting for AP", value: formatMoney(reimb.awaitingPaymentAmount, currency) },
+              { label: "Pending payment", value: formatMoney(reimb.awaitingPaymentAmount, currency) },
               { label: "Claimants", value: totals.employeeCount || 0 },
             ]}
           />

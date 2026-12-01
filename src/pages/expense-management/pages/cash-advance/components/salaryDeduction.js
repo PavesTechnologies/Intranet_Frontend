@@ -74,11 +74,11 @@ export const validateResult = (values, requested) => {
   const hasReference = Boolean(values.payrollReference && values.payrollReference.trim());
   if (!hasReference) {
     if (!values.evidenceType) {
-      errors.evidenceType = "Choose the evidence type, or enter Payroll's reference.";
+      errors.evidenceType = "Choose the evidence type (Payroll email, payslip, payroll record or other).";
     }
     const hasFile = Boolean(values.evidenceFile);
     if (!hasFile && !(values.evidenceNote && values.evidenceNote.trim())) {
-      errors.evidence = "Attach the evidence file, or describe it in the note, when there is no reference.";
+      errors.evidence = "Attach the evidence file showing the deduction.";
     }
   }
   return errors;
