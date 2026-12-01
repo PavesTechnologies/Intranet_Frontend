@@ -6,7 +6,7 @@ import { HeroQuickActions } from "./DashboardHero";
 // The top of the "My money" dashboard: three compact columns, one per money flow plus their total.
 // Each column leads with the one figure to act on, and two short lines say where it comes from:
 //   Direct expenses: Paid to your bank   (Approved, On its way)
-//   Cash advance:    Still to settle     (Received, Used on bills + returned)
+//   Cash advance:    Still to settle     (Received, Used, returned or carried)
 //   Total:           Total approved      (From advance, To your bank)
 // A column scrolls to its ledger for the detail. Every figure is the backend's; a few lines add two of them together.
 
@@ -35,9 +35,9 @@ const COLUMNS = [
     main: { label: "Still to settle", keys: ["caOutstanding"] },
     lines: [
       { key: "caDisbursed", label: "Received", keys: ["caDisbursed"] },
-      // Carry-forward moves money between your own advances: carried forward out of one, carried in to the next.
-      // Netting it out keeps Received = this line + Still to settle.
-      { key: "caAccounted", label: "Used on bills + returned", keys: ["caUsedOnBills", "caReturned", "caCarriedForward"], minus: ["caCarriedInReceived"] },
+      // Carried forward is already the net carry (a carry between your own paid-out advances is counted once),
+      // so Received = this line + Still to settle.
+      { key: "caAccounted", label: "Used, returned or carried", keys: ["caUsedOnBills", "caReturned", "caCarriedForward"] },
     ],
   },
   {
