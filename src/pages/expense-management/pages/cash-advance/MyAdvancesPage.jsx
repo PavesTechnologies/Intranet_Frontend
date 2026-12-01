@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Plus,
-  Search,
   Eye,
   Edit2,
   Trash2,
@@ -264,7 +263,11 @@ export function advanceKpiCards(rows) {
   const held = sum(money, (m) => m.held);
   const settled = sum(money, (m) => m.settled);
 
+  // Cash asked for on live requests: not drafts, rejected or cancelled ones (the same rule as the dashboard).
+  const live = rows.filter((a) => !["DRAFT", "REJECTED", "CANCELLED"].includes(String(a.status || "").toUpperCase()));
+
   return [
+    { key: "requested", label: "Total requested", value: formatMoney(sum(live, (a) => Number(a.requestedAmount ?? a.amount) || 0), cur), hint: `${plural(live.length, "live request")}`, icon: FileText, tone: "bg-[#0A0082]/10 text-[#0A0082]" },
     { key: "pending", label: "Awaiting approval", value: formatMoney(sum(pending, (a) => Number(a.requestedAmount ?? a.amount) || 0), cur), hint: plural(pending.length, "request"), icon: Clock, tone: "bg-amber-50 text-amber-600" },
     { key: "received", label: "Received", value: formatMoney(sum(money, (m) => m.cash), cur), hint: carried > 0 ? `+ ${formatMoney(carried, cur)} carried in` : `${plural(money.length, "advance")} paid out`, icon: DollarSign, tone: "bg-indigo-50 text-indigo-600" },
     { key: "settled", label: "Settled", value: formatMoney(settled, cur), hint: held > 0 ? `${Math.round((settled / held) * 100)}% of what you held` : "Nothing held yet", icon: CheckCircle2, tone: "bg-emerald-50 text-emerald-600" },
@@ -299,13 +302,15 @@ export default function MyAdvancesPage() {
 
   const [advances, setAdvances] = useState([]);
   const [loading, setLoading] = useState(true);
-  // Opened for one advance (?advance=<id>, from My Expenses' "Open in My Advances"): show just that one, closed or not.
+  // Column filters. Status starts at "Open", so closed and cancelled advances are hidden until asked for.
   const [searchParams] = useSearchParams();
   const focusAdvanceId = searchParams.get("advance");
-  const [searchTerm, setSearchTerm] = useState(focusAdvanceId || "");
-  const [statusFilter, setStatusFilter] = useState("ALL");
-  // Closed and cancelled records are hidden under "All Statuses" unless this is ticked.
-  const [showClosed, setShowClosed] = useState(Boolean(focusAdvanceId));
+  const [filterValues, setFilterValues] = useState(() =>
+    focusAdvanceId
+      // Opened for one advance (from My Expenses): show just that one, whatever its status.
+      ? { ...initialAdvanceFilters(), status: "", search: focusAdvanceId }
+      : initialAdvanceFilters()
+  );
   const [currentPage, setCurrentPage] = useState(1);
   // Which row's detail panel is open (one at a time).
   const [expandedId, setExpandedId] = useState(null);
@@ -433,25 +438,13 @@ export default function MyAdvancesPage() {
   // Money figures for the rows on this page, from the server (expenses added, salary deducted). See settlementFigures.js.
   const { figuresOf, isLoaded } = useAdvanceFigures(pagedAdvances);
 
-  // Go back to page 1 whenever the search or status filter changes
+  // Go back to page 1 whenever a filter changes
   useEffect(() => {
     setCurrentPage(1);
   }, [filterValues, sortBy]);
 
-    const outstandingBalance = advances
-      .filter((a) => OWED_STATUSES.includes((a.status || "").toUpperCase()))
-      .reduce((sum, a) => sum + (Number(a.outstandingBalance) || 0), 0);
-
-    const overdueCount = advances.filter(isOverdue).length;
-
-    // Everything asked for on live requests (drafts and cancelled ones are not requests yet / any more).
-    // Cash asked for on live requests: not drafts, rejected or cancelled ones (the same rule as the dashboard).
-    const requested = advances.filter((a) => !["DRAFT", "REJECTED", "CANCELLED"].includes((a.status || "").toUpperCase()));
-    const totalRequested = requested.reduce((sum, a) => sum + (Number(a.requestedAmount ?? a.amount) || 0), 0);
-    const requestedCount = requested.length;
-
-    return { totalCount, pendingCount, totalDisbursed, totalSettled, outstandingBalance, overdueCount, totalRequested, requestedCount };
-  }, [advances]);
+  // KPI cards: the same filtered advances the table shows.
+  const kpiCards = useMemo(() => advanceKpiCards(filteredAdvances), [filteredAdvances]);
 
   // Handle Actions
   const handleSubmit = (advance) => {
@@ -537,21 +530,6 @@ export default function MyAdvancesPage() {
     }
   };
 
-  const statusOptions = [
-    { label: "All Statuses", value: "ALL" },
-    { label: "Draft", value: "DRAFT" },
-    { label: "Pending Approval", value: "PENDING" },
-    { label: "Approved", value: "APPROVED" },
-    { label: "In Progress", value: "IN_PROGRESS" },
-    { label: "Reconciliation Pending", value: "RECONCILIATION_PENDING" },
-    { label: "Submitted for Review", value: "SUBMITTED_FOR_REVIEW" },
-    { label: "Under Review", value: "UNDER_REVIEW" },
-    { label: "Settlement Pending", value: "SETTLEMENT_PENDING" },
-    { label: "Closed", value: "CLOSED" },
-    { label: "Rejected", value: "REJECTED" },
-    { label: "Cancelled", value: "CANCELLED" },
-  ];
-
   return (
     <div className="space-y-4 p-4 sm:p-6">
       <Breadcrumb items={breadcrumbs} />
@@ -635,7 +613,7 @@ export default function MyAdvancesPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs text-gray-700">
-              <thead className="bg-[#F4F6FC] text-[11px] font-semibold text-[#263383]/70 uppercase tracking-wider border-b border-gray-200">
+              <thead className="bg-[#F4F6FC] [&_th]:whitespace-nowrap text-[11px] font-semibold text-[#263383]/70 uppercase tracking-wider border-b border-gray-200">
                 <tr>
                   <th className="w-10 py-3 pl-4 pr-0" aria-label="Expand" />
                   <th className="py-3 px-4">Advance</th>
@@ -654,9 +632,6 @@ export default function MyAdvancesPage() {
                   const f = figuresOf(adv);
                   const cur = adv.currencyCode || "INR";
                   const loading = !isLoaded(adv);
-                  // Figures that exist only once cash is paid out show "—" before that, and "…" while loading.
-                  const paidCell = (value) =>
-                    loading ? <span className="text-gray-300">…</span> : !f.paidOut ? <span className="text-gray-300">—</span> : formatMoney(value, cur);
 
                   const amountLabel = f.approvedKnown ? "Approved" : "Requested";
                   // A Carry Forward request covers new cash + the carried-forward balance. Show the total, and how it is made.
