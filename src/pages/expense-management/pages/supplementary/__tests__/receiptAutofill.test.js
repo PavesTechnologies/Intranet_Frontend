@@ -43,3 +43,18 @@ describe("auto-fill from a scanned receipt", () => {
     expect(notesWithTax({ taxAmount: "", supplierGstin: "", invoiceNumber: "", notes: "" })).toBeNull();
   });
 });
+
+describe("isOutsidePeriod", () => {
+  it("rejects a receipt dated before or after the report's dates and accepts the boundary days", async () => {
+    const { isOutsidePeriod } = await import("../ReceiptFirstExpense");
+    expect(isOutsidePeriod("2026-11-12", "2026-11-18", "2026-11-22")).toBe(true);
+    expect(isOutsidePeriod("2026-11-23", "2026-11-18", "2026-11-22")).toBe(true);
+    expect(isOutsidePeriod("2026-11-18", "2026-11-18", "2026-11-22")).toBe(false);
+    expect(isOutsidePeriod("2026-11-22", "2026-11-18", "2026-11-22")).toBe(false);
+  });
+
+  it("does not reject when the scan read no date", async () => {
+    const { isOutsidePeriod } = await import("../ReceiptFirstExpense");
+    expect(isOutsidePeriod(null, "2026-11-18", "2026-11-22")).toBe(false);
+  });
+});

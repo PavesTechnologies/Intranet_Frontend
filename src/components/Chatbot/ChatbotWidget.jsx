@@ -24,6 +24,24 @@ import { aiEnabled, askAI } from "./chatApi";
  */
 
 const STORAGE_KEY = "paves-assistant-chat";
+const HIDDEN_KEY = "paves-assistant-hidden";
+
+const loadHidden = () => {
+  try {
+    return localStorage.getItem(HIDDEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
+const saveHidden = (hidden) => {
+  try {
+    if (hidden) localStorage.setItem(HIDDEN_KEY, "1");
+    else localStorage.removeItem(HIDDEN_KEY);
+  } catch {
+    /* storage unavailable — hide still works for this page view */
+  }
+};
 // How the assistant girl stands between actions: "idle" (standing still) or "mug" (holding a coffee mug).
 const IDLE_POSE = "idle";
 const CHARACTER_HEIGHT = 60;
@@ -54,6 +72,17 @@ export default function ChatbotWidget() {
   const { start: startTour, tours = [], active: tourActive } = useTour();
 
   const [open, setOpen] = useState(false);
+  // The launcher can be tucked away to a small edge tab so it doesn't cover page content.
+  const [hidden, setHidden] = useState(loadHidden);
+  const hideLauncher = () => {
+    setOpen(false);
+    setHidden(true);
+    saveHidden(true);
+  };
+  const showLauncher = () => {
+    setHidden(false);
+    saveHidden(false);
+  };
   const [messages, setMessages] = useState(loadHistory);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -211,31 +240,61 @@ export default function ChatbotWidget() {
   // She stands next to the latest assistant message (or the typing dots while busy).
   const lastBotId = [...messages].reverse().find((m) => m.role === "bot")?.id;
 
+  if (hidden) {
+    // Tucked away: a slim tab on the right edge brings the assistant back.
+    return (
+      <motion.button
+        type="button"
+        onClick={showLauncher}
+        aria-label="Show Paves Assistant"
+        title="Show Paves Assistant"
+        initial={{ x: 24, opacity: 0 }}
+        animate={{ x: 0, opacity: 1 }}
+        whileHover={{ x: -4 }}
+        className="fixed bottom-24 right-0 z-[8500] flex h-11 w-7 items-center justify-center rounded-l-xl bg-[#0A0082] text-white shadow-[0_8px_20px_-6px_rgba(10,0,130,0.6)] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#0A0082]/30"
+      >
+        <MessageCircle size={15} />
+      </motion.button>
+    );
+  }
+
   return (
     <>
       {/* Launcher */}
-      <motion.button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-label={open ? "Close assistant" : "Open Paves Assistant"}
-        aria-expanded={open}
-        whileHover={{ scale: 1.05 }}
-        whileTap={{ scale: 0.95 }}
-        className="fixed bottom-5 right-5 z-[8500] flex items-center justify-center rounded-full bg-[#0A0082] text-white shadow-[0_12px_28px_-8px_rgba(10,0,130,0.6)] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#0A0082]/30"
-        style={{ height: 52, width: 52 }}
-      >
-        <AnimatePresence mode="wait" initial={false}>
-          {open ? (
-            <motion.span key="x" initial={{ rotate: -90, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} exit={{ rotate: 90, opacity: 0 }}>
-              <X size={22} />
-            </motion.span>
-          ) : (
-            <motion.span key="chat" initial={{ rotate: 90, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} exit={{ rotate: -90, opacity: 0 }}>
-              <MessageCircle size={22} />
-            </motion.span>
-          )}
-        </AnimatePresence>
-      </motion.button>
+      <div className="group fixed bottom-5 right-5 z-[8500]" style={{ height: 52, width: 52 }}>
+        <motion.button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-label={open ? "Close assistant" : "Open Paves Assistant"}
+          aria-expanded={open}
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.95 }}
+          className="flex h-full w-full items-center justify-center rounded-full bg-[#0A0082] text-white shadow-[0_12px_28px_-8px_rgba(10,0,130,0.6)] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#0A0082]/30"
+        >
+          <AnimatePresence mode="wait" initial={false}>
+            {open ? (
+              <motion.span key="x" initial={{ rotate: -90, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} exit={{ rotate: 90, opacity: 0 }}>
+                <X size={22} />
+              </motion.span>
+            ) : (
+              <motion.span key="chat" initial={{ rotate: 90, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} exit={{ rotate: -90, opacity: 0 }}>
+                <MessageCircle size={22} />
+              </motion.span>
+            )}
+          </AnimatePresence>
+        </motion.button>
+        {!open && (
+          <button
+            type="button"
+            onClick={hideLauncher}
+            aria-label="Hide assistant button"
+            title="Hide assistant (reopen from the tab on the right edge)"
+            className="absolute -left-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 opacity-0 shadow transition-opacity hover:text-gray-800 focus:opacity-100 focus:outline-none group-hover:opacity-100"
+          >
+            <X size={11} />
+          </button>
+        )}
+      </div>
 
       {/* Panel */}
       <AnimatePresence>
