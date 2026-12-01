@@ -148,6 +148,44 @@ export const getInvoiceErrorMessage = (
 };
 
 /**
+ * Error message for POST /invoices/{id}/send. Delivery refusals ("already been
+ * sent to the client", "delivery ... in progress or its outcome is unknown",
+ * "must be approved", "document has not been generated", "client email is not
+ * configured") are the backend's own wording and must reach the user as-is —
+ * getInvoiceErrorMessage is written for invoice generation and turns any
+ * "already" / 409 into "Invoice already generated for this billing snapshot."
+ * Database, permission and 5xx errors still go through getInvoiceErrorMessage.
+ */
+export const getInvoiceDeliveryErrorMessage = (
+  error,
+  fallback = "Failed to send invoice to client."
+) => {
+  // No response (timeout / dropped connection): the email may have gone out.
+  if (error?.isAxiosError && !error?.response) {
+    return "The send request did not complete, so the email may have been sent. Refresh the delivery status before trying again.";
+  }
+  const status = error?.response?.status;
+  const detail = String(
+    error?.response?.data?.message ||
+      error?.response?.data?.detail ||
+      error?.response?.data?.error ||
+      ""
+  ).trim();
+  const lower = detail.toLowerCase();
+  const isDbError = ["could not execute statement", "sql", "hibernate", "constraintviolation", "psqlexception", "jpatransaction"]
+    .some((marker) => lower.includes(marker));
+
+  if (detail && !isDbError && [400, 404, 409, 422].includes(status)) {
+    return detail;
+  }
+  if (!error?.response && error?.message) {
+    // Thrown by sendInvoiceToClient itself (missing id, FAILED delivery outcome).
+    return error.message;
+  }
+  return getInvoiceErrorMessage(error, fallback);
+};
+
+/**
  * Normalizes a single invoice line item without deriving or calculating amounts.
  */
 export const normalizeInvoiceItem = (item = {}, index = 0) => {
@@ -1519,6 +1557,7 @@ export default {
   getInvoiceDeliveries,
   getInvoiceApprovalHistory,
   getInvoiceErrorMessage,
+  getInvoiceDeliveryErrorMessage,
   normalizeInvoice,
 };
 
