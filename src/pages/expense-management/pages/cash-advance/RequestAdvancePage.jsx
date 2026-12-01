@@ -1155,6 +1155,11 @@ export default function RequestAdvancePage() {
           value={requestType}
           onChange={chooseRequestType}
           hasCarryForward={waitingCarryForwards.length > 0}
+          noCarryForwardReason={
+            pendingCarryForwardClaims.length > 0
+              ? "Your carried-forward balance is already in another request that is waiting for approval, so there is none left to add here."
+              : undefined
+          }
         />
 
         {pendingCarryForwardClaims.length > 0 && (

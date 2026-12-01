@@ -52,12 +52,15 @@ const VIEWS = [
         title: "Cash advance ledger",
         caption: "The advance you received, and the bills settled against it",
         checks: [
+          // An approver approves the full amount or less, never more, so approval only takes away from what was asked.
           {
-            label: "Approved = Requested − Awaiting approval + Carried in − Reduced + Increased",
+            label: "Approved = Requested − Awaiting approval − Reduced on approval",
             total: "caApproved",
-            parts: ["caRequested", "caCarriedIn", "caIncreasedOnApproval"],
-            minus: ["caAwaitingApproval", "caReducedOnApproval"],
+            parts: ["caRequested"],
+            minus: ["caAwaitingApproval", "caCut"],
           },
+          // Carried forward is the net carry: a carry between two paid-out advances leaves one and arrives in the
+          // other, so it is not counted twice.
           {
             label: "Received = Used on bills + Returned + Carried forward + Still to settle",
             total: "caDisbursed",

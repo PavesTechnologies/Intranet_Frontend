@@ -264,6 +264,7 @@ const XmsGlAccountsPage = lazy(() => import("./pages/expense-management/pages/ma
 const XmsCostCenterManagementPage = lazy(() => import("./pages/expense-management/pages/masters/CostCenterManagementPage.jsx"));
 const XmsCurrencyManagementPage = lazy(() => import("./pages/expense-management/pages/masters/CurrencyManagementPage.jsx"));
 const XmsTaxConfigurationPage = lazy(() => import("./pages/expense-management/pages/masters/TaxConfigurationPage.jsx"));
+const XmsCorporateCardsPage = lazy(() => import("./pages/expense-management/pages/masters/CorporateCardsPage.jsx"));
 const XmsPolicyDashboardPage = lazy(() => import("./pages/expense-management/pages/PolicyDashboard.jsx"));
 const XmsPolicyBundlesPage = lazy(() => import("./pages/expense-management/pages/PolicyBundles.jsx"));
 const XmsPolicyRulesPage = lazy(() => import("./pages/expense-management/pages/PolicyRules.jsx"));
@@ -337,6 +338,10 @@ const NewConfigurationWizard = lazy(() => import("./pages/account_receivable/pag
 const BillingApprovals = lazy(() => import("./pages/account_receivable/pages/BillingApprovals.jsx"));
 const BillingDataAcquisition = lazy(() => import("./pages/account_receivable/pages/BillingDataAcquisition.jsx"));
 const AcquisitionDetail = lazy(() => import("./pages/account_receivable/pages/AcquisitionDetail.jsx"));
+// Redesigned period-schedule workspace for billing-data-acquisition/:projectId.
+// TO REVERT: set USE_PERIOD_BILLING_WORKSPACE to false — the old page is untouched.
+const PeriodBillingWorkspace = lazy(() => import("./pages/account_receivable/pages/PeriodBillingWorkspace.jsx"));
+const USE_PERIOD_BILLING_WORKSPACE = true;
 const TaxCalculationPage = lazy(() => import("./pages/account_receivable/pages/TaxCalculation.jsx"));
 const InvoiceGeneration = lazy(() => import("./pages/account_receivable/pages/InvoiceGeneration.jsx"));
 const InvoiceGenerationDetail = lazy(() => import("./pages/account_receivable/pages/InvoiceGenerationDetail.jsx"));
@@ -1042,7 +1047,11 @@ const AppRoutes = () => {
             />
             <Route
               path="billing-data-acquisition/:projectId"
-              element={<ProtectedRoute allowedRoles={AR_MAKER_ROLES}><AcquisitionDetail /></ProtectedRoute>}
+              element={
+                <ProtectedRoute allowedRoles={AR_MAKER_ROLES}>
+                  {USE_PERIOD_BILLING_WORKSPACE ? <PeriodBillingWorkspace /> : <AcquisitionDetail />}
+                </ProtectedRoute>
+              }
             />
             <Route
               path="tax-configuration"
@@ -2102,6 +2111,8 @@ const AppRoutes = () => {
           <Route path="/expense-management/masters/cost-center-management" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin"]}><XmsCostCenterManagementPage /></ProtectedRoute>} />
           <Route path="/expense-management/masters/currency-management" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin"]}><XmsCurrencyManagementPage /></ProtectedRoute>} />
           <Route path="/expense-management/masters/tax-configuration" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin"]}><XmsTaxConfigurationPage /></ProtectedRoute>} />
+          {/* Corporate cards: the page adapts to the role (manage / view / team / my cards); the backend enforces each action. */}
+          <Route path="/expense-management/corporate-cards" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin", "Finance", "Finance_Executive", "Manager", "General"]}><XmsCorporateCardsPage /></ProtectedRoute>} />
 
           <Route path="/expense-management/policy-engine/dashboard" element={<ProtectedRoute allowedRoles={POLICY_VIEW_ROLES}><XmsPolicyDashboardPage /></ProtectedRoute>} />
           <Route path="/expense-management/policy-engine/bundles" element={<ProtectedRoute allowedRoles={POLICY_VIEW_ROLES}><XmsPolicyBundlesPage /></ProtectedRoute>} />

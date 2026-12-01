@@ -2,13 +2,14 @@ import React from "react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import SupplementaryApprovalsList from "@/pages/expense-management/approval-engine/components/SupplementaryApprovalsList";
 import { financeClaimService, managerClaimService } from "@/pages/expense-management/api/supplementaryClaimApi";
 
 vi.mock("@/pages/expense-management/api/supplementaryClaimApi", async (importOriginal) => ({
   ...(await importOriginal()),
-  managerClaimService: { queue: vi.fn(), approve: vi.fn(), reject: vi.fn(), clarify: vi.fn() },
-  financeClaimService: { queue: vi.fn(), approve: vi.fn(), reject: vi.fn(), clarify: vi.fn() },
+  managerClaimService: { queue: vi.fn(), decided: vi.fn(), approve: vi.fn(), reject: vi.fn(), clarify: vi.fn() },
+  financeClaimService: { queue: vi.fn(), decided: vi.fn(), approve: vi.fn(), reject: vi.fn(), clarify: vi.fn() },
 }));
 vi.mock("@/components/toastfy/toast", () => ({ showStatusToast: vi.fn() }));
 vi.mock("@/pages/expense-management/approval-engine/components/EmployeeLabel", () => ({
@@ -16,12 +17,15 @@ vi.mock("@/pages/expense-management/approval-engine/components/EmployeeLabel", (
 }));
 
 function renderList(props) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <MemoryRouter>
-      <table>
-        <SupplementaryApprovalsList activeTab="pending" isFinance={false} isManager {...props} />
-      </table>
-    </MemoryRouter>,
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <table>
+          <SupplementaryApprovalsList activeTab="pending" isFinance={false} isManager {...props} />
+        </table>
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 
@@ -55,5 +59,24 @@ describe("SupplementaryApprovalsList queue errors", () => {
 
     await waitFor(() => expect(managerClaimService.queue).toHaveBeenCalled());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("SupplementaryApprovalsList decided claims", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("lists claims the manager approved, view only, on the approved tab", async () => {
+    managerClaimService.decided.mockResolvedValue({
+      data: { data: [{ claimId: "c1", claimNumber: "SUP-1", employeeId: "E1", status: "PENDING_FINANCE", totalAmount: 4200, currencyCode: "INR" }] },
+    });
+
+    renderList({ activeTab: "approved", isManager: true, isFinance: false });
+
+    expect(await screen.findByLabelText("View SUP-1")).toBeInTheDocument();
+    expect(managerClaimService.decided).toHaveBeenCalledWith("APPROVE");
+    expect(managerClaimService.queue).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("Approve SUP-1")).not.toBeInTheDocument();
   });
 });

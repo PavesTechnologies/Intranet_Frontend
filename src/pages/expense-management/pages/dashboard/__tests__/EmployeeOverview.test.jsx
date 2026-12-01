@@ -34,10 +34,19 @@ describe("employee summary banner", () => {
     expect(line(container, "drPending")).toMatch(/On its way.*200/);
     expect(main(container, "advance")).toMatch(/INR 6,300/);
     expect(line(container, "caDisbursed")).toMatch(/Received.*9,000/);
-    expect(line(container, "caAccounted")).toMatch(/Used on bills \+ returned.*2,700/);
+    expect(line(container, "caAccounted")).toMatch(/Used, returned or carried.*2,700/);
     expect(main(container, "total")).toMatch(/INR 2,500/);
     expect(line(container, "erAdvanceOffset")).toMatch(/From advance.*1,200/);
     expect(line(container, "erPayable")).toMatch(/To your bank.*1,300/);
+  });
+
+  it("uses the net carry-forward from the server, so Received = Used, returned or carried + Still to settle", () => {
+    // 65,500 cash received; the server already nets a carry between the employee's own paid-out advances.
+    const carry = toByKey({ caDisbursed: 65500, caUsedOnBills: 18496, caReturned: 0, caCarriedForward: 1518, caOutstanding: 45486 });
+    const { container } = render(<EmployeeOverview byKey={carry} currency="INR" />);
+    expect(line(container, "caDisbursed")).toMatch(/65,500/);
+    expect(line(container, "caAccounted")).toMatch(/20,014/);
+    expect(main(container, "advance")).toMatch(/45,486/);
   });
 
   it("shows a dash for a figure that has not loaded, never NaN", () => {

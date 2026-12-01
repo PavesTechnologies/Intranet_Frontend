@@ -79,5 +79,7 @@ export const approvalWorkflowApi = {
       withBase()
     ),
 
-  bulkApprove: (reportId) => api.post(`/xms/approvals/${reportId}/bulk-approve`, {}, withBase()),
+  // `justification` is needed only when lines have policy violations: it authorizes each of them, then all are approved.
+  bulkApprove: (reportId, justification) =>
+    api.post(`/xms/approvals/${reportId}/bulk-approve`, justification ? { justification } : {}, withBase()),
 };

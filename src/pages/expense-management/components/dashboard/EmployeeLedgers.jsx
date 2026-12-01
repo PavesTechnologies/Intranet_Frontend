@@ -1,5 +1,5 @@
-import React from "react";
-import { AlertTriangle, CheckCircle2, ReceiptText, Sigma, Wallet } from "lucide-react";
+import React, { useState } from "react";
+import { AlertTriangle, CheckCircle2, ChevronDown, ReceiptText, Sigma, Wallet } from "lucide-react";
 import { formatMoney } from "@/pages/expense-management/approval-engine/constants/approvalLabels";
 import { ANCHOR_CLASS, SECTION, anchorProps } from "./sectionAnchors";
 
@@ -170,6 +170,22 @@ function Legend({ parts, base }) {
   );
 }
 
+// A small link that opens or closes the detail rows of a block. The block's closing line is always shown.
+function FoldToggle({ open, onToggle, label, controls }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      aria-controls={controls}
+      className="mb-1 inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs font-medium text-[#0A0082] hover:bg-[#0A0082]/[0.05] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/30"
+    >
+      {open ? "Hide" : label}
+      <ChevronDown size={13} className={`transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+    </button>
+  );
+}
+
 const SectionLabel = ({ children }) => <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">{children}</p>;
 
 // Where the money payable to the bank is now: not yet with AP, waiting for AP, paid. `px` is "dr", "av" or "er".
@@ -238,8 +254,12 @@ export function CashAdvanceCard({ ledger, byKey, currency }) {
   const carried = num(byKey, "caCarriedForward");
   const carriedIn = num(byKey, "caCarriedIn");
   const awaiting = num(byKey, "caAwaitingApproval");
-  const reduced = num(byKey, "caReducedOnApproval");
-  const increased = num(byKey, "caIncreasedOnApproval");
+  // An approver can only approve the full amount or less (never more), so the approval steps only ever take away.
+  const reduced = num(byKey, "caCut");
+  // Requested, approved and received are all new cash. A balance carried in from an earlier advance is not requested
+  // cash, so it is named in the note and kept out of the approval steps.
+  // Approved new cash not yet paid out (approved advances awaiting disbursement, or paid out short).
+  const notPaidOut = byKey.caApproved && byKey.caDisbursed ? num(byKey, "caApproved") - received : 0;
   const outstanding = num(byKey, "caOutstanding");
   const fromAdvance = num(byKey, "avAdvanceOffset");
   const extra = num(byKey, "avPayable");
@@ -247,6 +267,10 @@ export function CashAdvanceCard({ ledger, byKey, currency }) {
   // Carried in with no matching carry-out on the records (0 when the backend does not send it).
   const unmatched = num(byKey, "caCarryUnmatched");
   const shared = { byKey, currency };
+  // The approval steps and the bills against the advance fold away, so the card leads with where the money went.
+  // Folded rows stay in the page (hidden); each block's closing line, the checks and the warnings are always shown.
+  const [showApproval, setShowApproval] = useState(false);
+  const [showBills, setShowBills] = useState(false);
   const parts = [
     { label: "Used on bills", value: used, color: COLOR.done },
     { label: "Returned", value: returned, color: COLOR.returned },
@@ -297,26 +321,32 @@ export function CashAdvanceCard({ ledger, byKey, currency }) {
 
       <div className="mt-3 divide-y divide-dashed divide-slate-200">
         <div>
-          <Line kpi="caRequested" label="Requested" note="What you asked for" muted {...shared} />
-          {awaiting > 0 && (
-            <Line kpi="caAwaitingApproval" label="Awaiting approval" note="Still with your manager or Finance" minus muted {...shared} />
-          )}
-          {carriedIn > 0 && (
-            <Line kpi="caCarriedIn" label="Carried in" note="Balance from your earlier advance, added on approval" plus muted {...shared} />
-          )}
-          {reduced > 0 && (
-            <Line kpi="caReducedOnApproval" label="Reduced on approval" note="Approver approved less than you asked" minus muted {...shared} />
-          )}
-          {increased > 0 && (
-            <Line kpi="caIncreasedOnApproval" label="Increased on approval" note="Approved more than you asked" plus muted {...shared} />
-          )}
+          <div id="ca-approval-steps" hidden={!showApproval}>
+            <Line
+              kpi="caRequested"
+              label="Requested"
+              note={carriedIn > 0 ? `New cash you asked for. The ${formatMoney(carriedIn, currency)} carried in from your earlier advance is not counted here` : "What you asked for"}
+              muted
+              {...shared}
+            />
+            {awaiting > 0 && (
+              <Line kpi="caAwaitingApproval" label="Awaiting approval" note="Still with your manager or Finance" minus muted {...shared} />
+            )}
+            {reduced > 0 && (
+              <Line kpi="caCut" label="Reduced on approval" note="Approver approved less than you asked" minus muted {...shared} />
+            )}
+          </div>
           <Line kpi="caApproved" label="Approved" note="Manager and Finance approved" muted {...shared} />
+          <FoldToggle open={showApproval} onToggle={() => setShowApproval((v) => !v)} label="How was this approved?" controls="ca-approval-steps" />
         </div>
         <div className="pt-1">
+          {differs(notPaidOut, 0) && notPaidOut > 0 && (
+            <Line kpi="caNotPaidOut" label="Not yet paid out" note="Approved, still to be paid to you" value={notPaidOut} minus muted {...shared} />
+          )}
           <Line kpi="caDisbursed" label="Received" note="Advance paid out to you" strong {...shared} />
           <Line kpi="caUsedOnBills" label="Used on bills" note="Approved bills paid from it" minus dot={COLOR.done} {...shared} />
           <Line kpi="caReturned" label="Returned by you" note="Cash you paid back" minus dot={COLOR.returned} {...shared} />
-          {carried > 0 && <Line kpi="caCarriedForward" label="Carried forward" note="Moved to your next advance" minus dot={COLOR.idle} {...shared} />}
+          {carried > 0 && <Line kpi="caCarriedForward" label="Carried forward" note="Held for, or moved to, an advance not paid out yet" minus dot={COLOR.idle} {...shared} />}
         </div>
         <div className="pt-1">
           <Line kpi="caOutstanding" label="Still to settle" note="Submit bills or return this" result {...shared} />
@@ -326,7 +356,7 @@ export function CashAdvanceCard({ ledger, byKey, currency }) {
       <div className="mt-4">
         <SectionLabel>Bills against your advance</SectionLabel>
         <div className="mt-1 divide-y divide-dashed divide-slate-200">
-          <div>
+          <div id="ca-bill-lines" hidden={!showBills}>
             <Line kpi="avClaimed" label="Claimed" note="Bills linked to an advance" muted {...shared} />
             <Line kpi="avApproved" label="Approved" note="Approved bills" strong {...shared} />
             <Line kpi="avAdvanceOffset" label="Paid from advance" note="Not paid to your bank" minus {...shared} />
@@ -335,7 +365,17 @@ export function CashAdvanceCard({ ledger, byKey, currency }) {
             <Line kpi="avPayable" label="Extra, to your bank" note="Bills above your advance" result {...shared} />
           </div>
         </div>
-        {extra > 0 && <BankSplit px="av" {...shared} />}
+        {extra > 0 && (
+          <div id="ca-bill-split" hidden={!showBills}>
+            <BankSplit px="av" {...shared} />
+          </div>
+        )}
+        <FoldToggle
+          open={showBills}
+          onToggle={() => setShowBills((v) => !v)}
+          label="Show bills"
+          controls={extra > 0 ? "ca-bill-lines ca-bill-split" : "ca-bill-lines"}
+        />
       </div>
 
       {/* Carried-in money must come from another of your advances. A gap means the records do not show where it came

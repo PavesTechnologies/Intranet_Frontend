@@ -15,6 +15,9 @@ export default function CommentPromptModal({
   confirmLabel = "Confirm",
   confirmVariant = "primary",
   initialValue = "",
+  placeholder = "Comment (required)",
+  // Shortest comment accepted (the server re-checks); 1 means "not blank".
+  minLength = 1,
   onConfirm,
   onCancel,
   isLoading,
@@ -38,12 +41,17 @@ export default function CommentPromptModal({
         <textarea
           className="mt-4 w-full rounded-lg border border-gray-300 p-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#0A0082]/30"
           rows={4}
-          placeholder="Comment (required)"
+          placeholder={placeholder}
           value={comment}
           onChange={(e) => setComment(e.target.value)}
           disabled={isLoading}
           autoFocus
         />
+        {minLength > 1 && (
+          <p className={`mt-1 text-[11px] ${trimmed.length >= minLength ? "text-emerald-600" : "text-gray-400"}`}>
+            {trimmed.length}/{minLength} characters minimum
+          </p>
+        )}
         <div className="flex justify-end gap-2 mt-4">
           <Button variant="outline" size="small" onClick={onCancel} disabled={isLoading}>
             Cancel
@@ -51,7 +59,7 @@ export default function CommentPromptModal({
           <Button
             variant={confirmVariant}
             size="small"
-            disabled={!trimmed}
+            disabled={trimmed.length < Math.max(1, minLength)}
             loading={isLoading}
             loadingText="Saving..."
             onClick={() => onConfirm(trimmed)}

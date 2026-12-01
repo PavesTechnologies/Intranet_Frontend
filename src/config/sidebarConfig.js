@@ -266,6 +266,13 @@ export const XMS_SUBMENU = [
     allowedRoles: XMS_EVERYONE,
   },
   {
+    // One page for everyone: Admin/Finance manage and assign cards, Finance Executive views them,
+    // managers see their team's cards, and every employee sees "My cards".
+    label: "Corporate Cards",
+    to: "/expense-management/corporate-cards",
+    allowedRoles: XMS_EVERYONE,
+  },
+  {
     // One page: verify, queried, and verified reports with their AP payment status.
     label: "Finance",
     to: "/expense-management/finance",
@@ -285,6 +292,12 @@ export const XMS_SUBMENU = [
     // access either, so gating the entry any wider would just show a page whose actions 403.
     label: "AP Payments",
     to: "/expense-management/ap-payments/queue",
+    allowedRoles: [AP_ROLES.AP_EXECUTIVE],
+  },
+  {
+    // Supplementary claims Finance approved, waiting for AP to record the bank payment (AP_EXECUTIVE only, like the backend).
+    label: "Supplementary Payments",
+    to: "/expense-management/ap/supplementary-payments",
     allowedRoles: [AP_ROLES.AP_EXECUTIVE],
   },
   {
