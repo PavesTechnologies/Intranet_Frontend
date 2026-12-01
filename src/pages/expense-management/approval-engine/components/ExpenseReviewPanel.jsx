@@ -32,6 +32,7 @@ import {
 } from "../hooks/useApprovalWorkflow";
 import { resolveApproverRelevantLines } from "../utils/approvalAmounts";
 import { formatMoney, formatDate, formatDateTime } from "../constants/approvalLabels";
+import { paymentMethodText } from "@/pages/expense-management/components/expense-reports/CorporateCardField";
 
 const normalizeViolations = (line) => {
   if (Array.isArray(line?.policyWarnings)) return line.policyWarnings;
@@ -310,6 +311,7 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <Field label="Merchant" value={selectedLine.merchantName} />
                     <Field label="Category" value={selectedLine.categoryName} />
+                    <Field label="Paid with" value={paymentMethodText(selectedLine)} />
                     <Field label="Date" value={formatDate(selectedLine.expenseDate)} />
                     <Field
                       label="Line Status"
