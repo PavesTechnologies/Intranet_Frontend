@@ -87,6 +87,12 @@ export const XMS_APPROVALS_PAGE_ROLES = [...XMS_APPROVER_ROLES, ROLES.FINANCE, "
 export const AR_MAKER_ROLES = [ROLES.SUPER_ADMIN, ROLES.FINANCE_EXECUTIVE];
 export const AR_CHECKER_ROLES = [ROLES.FINANCE_MANAGER];
 export const AR_ALL_ROLES = [...new Set([...AR_MAKER_ROLES, ...AR_CHECKER_ROLES])];
+/**
+ * Finance roles only — the AR backend's @AnyFinanceRole (FINANCE_EXECUTIVE or
+ * FINANCE_MANAGER). Used by the received-email screens (incoming client emails,
+ * payment confirmations, customer issues), whose APIs reject every other role.
+ */
+export const AR_FINANCE_ROLES = [ROLES.FINANCE_EXECUTIVE, ROLES.FINANCE_MANAGER];
 
 /**
  * Union of every role that can see at least one Finance Management module

@@ -24,6 +24,7 @@ import {
   ExportMenu,
 } from "../components/receivables/ReceivablesWidgets";
 import InvoiceDetailPanel from "../components/receivables/InvoiceDetailPanel";
+import { REPORTING_PATHS } from "../components/reporting/ReportingUI";
 import useOutstandingReceivables from "../hooks/useOutstandingReceivables";
 import { formatCurrency, formatDisplayDate } from "../utils/format";
 import {
@@ -41,7 +42,6 @@ import {
 const AR = "/account-receivable";
 const PATHS = {
   payments: `${AR}/payments`,
-  ledger: `${AR}/customer-ledger`,
   notes: `${AR}/adjustment-notes`,
   collections: `${AR}/collections`,
 };
@@ -308,7 +308,8 @@ export default function Receivables() {
     creditNote: () => navigate(PATHS.notes, { state: { raiseNote: { noteType: "CREDIT", receivableId: r.receivableId } } }),
     debitNote: () => navigate(PATHS.notes, { state: { raiseNote: { noteType: "DEBIT", receivableId: r.receivableId } } }),
     openCase: () => navigate(PATHS.collections, { state: { tab: "cases", openCaseFor: { clientId: r.clientId, receivableIds: [r.receivableId] } } }),
-    viewLedger: () => navigate(PATHS.ledger, { state: { tab: "ledger", clientId: r.clientId, currencyCode: r.currencyCode } }),
+    // The customer's ledger (GET /api/v1/customer-ledger/{customerId}); the picker when the row has no client id.
+    viewLedger: () => navigate(r.clientId ? REPORTING_PATHS.ledger(r.clientId) : REPORTING_PATHS.ledgerPicker),
     openInvoice: () => navigate(`${AR}/invoices/${r.invoiceId}`),
     viewFollowUps: () => navigate(PATHS.collections, { state: { tab: "reminders" } }),
   });
@@ -467,7 +468,7 @@ export default function Receivables() {
         <ChartPanel
           title="Receivables by Client"
           action={
-            <button type="button" onClick={() => navigate(PATHS.ledger, { state: { tab: "aging", currencyCode: activeCurrency } })} className="text-xs font-semibold text-blue-600 hover:underline">
+            <button type="button" onClick={() => navigate(`${REPORTING_PATHS.customers}${activeCurrency ? `?currency=${encodeURIComponent(activeCurrency)}` : ""}`)} className="text-xs font-semibold text-blue-600 hover:underline">
               View Report
             </button>
           }
