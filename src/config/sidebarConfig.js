@@ -260,6 +260,13 @@ export const XMS_SUBMENU = [
     allowedRoles: XMS_EVERYONE,
   },
   {
+    // One page for everyone: Admin/Finance manage and assign cards, Finance Executive views them,
+    // managers see their team's cards, and every employee sees "My cards".
+    label: "Corporate Cards",
+    to: "/expense-management/corporate-cards",
+    allowedRoles: XMS_EVERYONE,
+  },
+  {
     // One page: verify, queried, and verified reports with their AP payment status.
     label: "Finance",
     to: "/expense-management/finance",
