@@ -9,6 +9,7 @@ import { formatMoney } from "../constants/approvalLabels";
 import { useFinanceQueue } from "@/pages/expense-management/pages/finance/hooks/useFinanceVerification";
 import FinanceReviewPanel from "@/pages/expense-management/pages/finance/components/FinanceReviewPanel";
 import Pagination from "@/components/Pagination/pagination";
+import RequestTypeBadge, { reportTypeOf } from "@/pages/expense-management/components/common/RequestTypeBadge";
 
 export const FINANCE_APPROVALS_PAGE_SIZE = 20;
 
@@ -79,7 +80,7 @@ export default function FinanceVerificationApprovalsList({ searchTerm = "", excl
           {rows.map((item, index) => (
             <tr key={`finance-${item.reportId}`} className={`${index % 2 === 0 ? "bg-white" : "bg-gray-50"} hover:bg-blue-50`}>
               <td className="px-2.5 py-1.5">
-                <span className="inline-flex items-center whitespace-nowrap rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">Expense</span>
+                <RequestTypeBadge type={reportTypeOf(item)} />
               </td>
               <td className="px-2.5 py-1.5">
                 <span className="font-medium text-xs text-gray-900">
