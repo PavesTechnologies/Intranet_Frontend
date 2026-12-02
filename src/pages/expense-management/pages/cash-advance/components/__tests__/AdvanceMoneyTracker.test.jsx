@@ -12,8 +12,8 @@ describe("advance money tracker", () => {
   it("paid out, used, carried forward and nothing remaining", () => {
     const { container } = render(<AdvanceMoneyTracker figures={fig({ disbursed: 7000, consumed: 5500, carriedForward: 1500 })} serverOutstanding={0} />);
     expect(steps(container)).toEqual([
-      expect.stringMatching(/Paid out.*7,000\.00/),
-      expect.stringMatching(/Used on reports.*5,500\.00/),
+      expect.stringMatching(/Disbursed.*7,000\.00/),
+      expect.stringMatching(/Utilised against claims.*5,500\.00/),
       expect.stringMatching(/Carried forward.*1,500\.00/),
       expect.stringMatching(/Remaining.*0\.00/),
     ]);
@@ -22,13 +22,13 @@ describe("advance money tracker", () => {
 
   it("says what is still with the employee", () => {
     const { container } = render(<AdvanceMoneyTracker figures={fig({ disbursed: 1000, carriedIn: 1500 })} serverOutstanding={2500} />);
-    expect(steps(container)[1]).toMatch(/Carried in.*1,500\.00/);
+    expect(steps(container)[1]).toMatch(/Brought forward.*1,500\.00/);
     expect(container.textContent).toMatch(/2,500\.00 is still with you/);
   });
 
   it("before pay-out, nothing has moved", () => {
     const { container } = render(<AdvanceMoneyTracker figures={fig({ paidOut: false })} />);
-    expect(container.textContent).toMatch(/not been paid out yet/);
+    expect(container.textContent).toMatch(/not been disbursed yet/);
   });
 });
 
@@ -39,16 +39,16 @@ describe("advance money tracker from the request", () => {
         figures={fig({ approvedKnown: true, requested: 1000, approved: 1000, disbursed: 1000, carriedIn: 1500 })} />,
     );
     expect(steps(container).map((t) => t.replace(/[\d,.\s₹INR−-]+$/, "").trim())).toEqual(
-      ["Requested", "Approved", "Paid out", "Carried in", "Used on reports", "Remaining"],
+      ["Requested", "Approved", "Disbursed", "Brought forward", "Utilised against claims", "Remaining"],
     );
   });
 
   it("shows the cut off when the approvers reduced it, and waits before approval", () => {
     const cut = render(<AdvanceMoneyTracker withRequest figures={fig({ paidOut: false, approvedKnown: true, requested: 5000, approved: 3500 })} />);
-    expect(steps(cut.container)[1]).toMatch(/Cut off.*− .*1,500\.00/);
-    expect(cut.container.textContent).toMatch(/Approved, not paid out yet/);
+    expect(steps(cut.container)[1]).toMatch(/Reduction.*− .*1,500\.00/);
+    expect(cut.container.textContent).toMatch(/Approved, pending disbursement/);
     const waiting = render(<AdvanceMoneyTracker withRequest figures={fig({ paidOut: false, approvedKnown: false, requested: 2000 })} />);
     expect(waiting.container.textContent).toMatch(/ApprovedPending/);
-    expect(waiting.container.textContent).toMatch(/Waiting for approval/);
+    expect(waiting.container.textContent).toMatch(/Pending approval/);
   });
 });

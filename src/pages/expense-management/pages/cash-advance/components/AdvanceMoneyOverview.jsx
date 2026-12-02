@@ -25,7 +25,7 @@ export default function AdvanceMoneyOverview({ totals, loading = false, scopeLab
     { label: "Requested", value: totals.requested, note: "Asked for by employees" },
     {
       // Reduced at approval: asked for, but not approved.
-      label: "Cut off",
+      label: "Reduction",
       value: reduced,
       note: reduced > 0
         ? `Reduced by approvers${totals.cutCount ? ` on ${totals.cutCount} advance${totals.cutCount === 1 ? "" : "s"}` : ""}`
@@ -33,14 +33,14 @@ export default function AdvanceMoneyOverview({ totals, loading = false, scopeLab
       valueTone: reduced > 0 ? "text-rose-600" : "text-gray-400",
       sign: reduced > 0 ? "− " : "",
     },
-    { label: "Approved", value: totals.approved, note: "Requested − cut off" },
+    { label: "Approved", value: totals.approved, note: "Sanctioned: requested − reduction" },
     {
       label: "Disbursed",
       value: totals.disbursed,
-      note: awaiting > 0 ? `${money(awaiting)} approved, not paid yet` : "Cash paid out",
+      note: awaiting > 0 ? `${money(awaiting)} approved, pending disbursement` : "Amount disbursed",
       tone: awaiting > 0 ? "text-amber-700" : null,
     },
-    { label: "Owed", value: owed, note: totals.carriedIn > 0 ? `incl. ${money(totals.carriedIn)} brought in` : "Disbursed + brought in", strong: true },
+    { label: "Outstanding", value: owed, note: totals.carriedIn > 0 ? `incl. ${money(totals.carriedIn)} brought forward` : "Disbursed + brought forward", strong: true },
   ];
 
   const usage = [
@@ -77,7 +77,7 @@ export default function AdvanceMoneyOverview({ totals, loading = false, scopeLab
   const owing = totals.outstanding > 0;
 
   return (
-    <section aria-label="Money summary" className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+    <section aria-label="Account summary" className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-gray-100 px-5 py-3.5">
         <h2 className="text-sm font-bold text-[#0a174e]">
           Where the advance money went
@@ -155,7 +155,7 @@ export default function AdvanceMoneyOverview({ totals, loading = false, scopeLab
             </>
           ) : (
             <p className="mt-3 rounded-lg border border-dashed border-gray-200 px-3 py-4 text-center text-xs text-gray-400">
-              Nothing disbursed yet. Usage appears once cash is paid out.
+              Nothing disbursed yet. Utilisation appears once the amount is disbursed.
             </p>
           )}
         </div>
@@ -185,7 +185,7 @@ export default function AdvanceMoneyOverview({ totals, loading = false, scopeLab
       {totals.owedToEmployee > 0 && (
         <p className="mx-5 mb-5 flex items-start gap-1.5 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-[11px] text-blue-800">
           <AlertCircle size={13} className="mt-0.5 shrink-0" />
-          Expenses exceed the advance on some rows: the company owes employees {money(totals.owedToEmployee)} in reimbursement.
+          Expenses exceed the advance on some rows: {money(totals.owedToEmployee)} is payable to employees as reimbursement.
         </p>
       )}
     </section>

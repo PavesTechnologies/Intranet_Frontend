@@ -187,7 +187,7 @@ const daysUntilDue = (adv) => {
 const ADVANCE_MONEY_STATES = [
   { value: "OUTSTANDING", label: "Outstanding to settle", match: (m) => m && m.outstanding > 0 },
   { value: "SETTLED", label: "Fully settled", match: (m) => m && m.outstanding <= 0 },
-  { value: "NOT_PAID", label: "Not paid out yet", match: (m) => !m },
+  { value: "NOT_PAID", label: "Pending disbursement", match: (m) => !m },
 ];
 
 /** One filter per table column. Status defaults to open advances, as the page always did (closed ones on request). */
@@ -269,17 +269,17 @@ export function advanceKpiCards(rows) {
   return [
     { key: "requested", label: "Total requested", value: formatMoney(sum(live, (a) => Number(a.requestedAmount ?? a.amount) || 0), cur), hint: `${plural(live.length, "live request")}`, icon: FileText, tone: "bg-[#0A0082]/10 text-[#0A0082]" },
     { key: "pending", label: "Awaiting approval", value: formatMoney(sum(pending, (a) => Number(a.requestedAmount ?? a.amount) || 0), cur), hint: plural(pending.length, "request"), icon: Clock, tone: "bg-amber-50 text-amber-600" },
-    { key: "received", label: "Received", value: formatMoney(sum(money, (m) => m.cash), cur), hint: carried > 0 ? `+ ${formatMoney(carried, cur)} carried in` : `${plural(money.length, "advance")} paid out`, icon: DollarSign, tone: "bg-indigo-50 text-indigo-600" },
+    { key: "received", label: "Received", value: formatMoney(sum(money, (m) => m.cash), cur), hint: carried > 0 ? `+ ${formatMoney(carried, cur)} brought forward` : `${plural(money.length, "advance")} disbursed`, icon: DollarSign, tone: "bg-indigo-50 text-indigo-600" },
     { key: "settled", label: "Settled", value: formatMoney(settled, cur), hint: held > 0 ? `${Math.round((settled / held) * 100)}% of what you held` : "Nothing held yet", icon: CheckCircle2, tone: "bg-emerald-50 text-emerald-600" },
     { key: "outstanding", label: "Outstanding", value: formatMoney(sum(owing, (a) => advanceMoney(a).outstanding), cur), hint: overdue > 0 ? `${overdue} overdue` : `${plural(owing.length, "advance")} to settle`, icon: AlertCircle, tone: overdue > 0 ? "bg-rose-50 text-rose-600" : "bg-orange-50 text-orange-600" },
-    { key: "dueSoon", label: "Due in 7 days", value: formatMoney(sum(dueSoon, (a) => advanceMoney(a).outstanding), cur), hint: dueSoon.length ? plural(dueSoon.length, "advance") : "Nothing due this week", icon: Calendar, tone: "bg-sky-50 text-sky-600" },
+    { key: "dueSoon", label: "Due in 7 days", value: formatMoney(sum(dueSoon, (a) => advanceMoney(a).outstanding), cur), hint: dueSoon.length ? plural(dueSoon.length, "advance") : "No dues this week", icon: Calendar, tone: "bg-sky-50 text-sky-600" },
   ];
 }
 
 function AdvanceMovementCell({ f, cur, loading, overdue, serverOutstanding }) {
   if (loading) return <span className="text-gray-300">…</span>;
   const lines = advanceMovementLines(f, serverOutstanding);
-  if (!lines) return <span className="text-[11px] text-gray-400" title="Not paid out yet, so no money has moved">—</span>;
+  if (!lines) return <span className="text-[11px] text-gray-400" title="Pending disbursement, so there are no transactions">—</span>;
   return (
     <div className="flex flex-col items-end gap-0.5" data-advance-movement>
       {lines.map((l) => (
@@ -762,7 +762,7 @@ export default function MyAdvancesPage() {
                                 <p className="text-xs text-slate-500">
                                   {statusUpper === "DRAFT"
                                     ? `Draft for ${formatMoney(Number(adv.requestedAmount ?? adv.amount) || 0, cur)}, not submitted yet, so no money has moved.`
-                                    : `${statusUpper === "REJECTED" ? "Rejected" : "Cancelled"}: ${formatMoney(Number(adv.requestedAmount ?? adv.amount) || 0, cur)} was asked for, nothing was paid out.`}
+                                    : `${statusUpper === "REJECTED" ? "Rejected" : "Cancelled"}: ${formatMoney(Number(adv.requestedAmount ?? adv.amount) || 0, cur)} was requested, nothing was disbursed.`}
                                 </p>
                               ) : (
                                 <AdvanceMoneyTracker withRequest figures={f} serverOutstanding={adv.outstandingBalance != null ? Number(adv.outstandingBalance) : undefined} currency={cur} loading={loading} />
@@ -778,7 +778,7 @@ export default function MyAdvancesPage() {
                               // The money (requested, approved, paid out, carried in, used, remaining) is in the steps above.
                               cf && cf.carry > 0 && !cf.moved && {
                                 label: "Carry Forward",
-                                value: `${formatMoney(cf.carry, cur)} moves in on approval`,
+                                value: `${formatMoney(cf.carry, cur)} credited on approval`,
                                 tone: "text-violet-700",
                               },
                             ]

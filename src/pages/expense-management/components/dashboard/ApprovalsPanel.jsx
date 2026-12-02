@@ -110,7 +110,7 @@ export default function ApprovalsPanel({ config, query, currency }) {
           <span className="grid w-full grid-cols-3 gap-2 lg:w-auto lg:min-w-[440px]">
             <Stat label="Pending" value={pending} sub="waiting now" box="bg-amber-50 text-amber-800" text="text-amber-700" />
             <Stat label="Approved" value={approved} sub="last 30 days" box="bg-emerald-50 text-emerald-800" text="text-emerald-700" />
-            <Stat label="Sent back" value={sentBack} sub="last 30 days" box="bg-rose-50 text-rose-800" text="text-[#ff3d72]" />
+            <Stat label="Returned for correction" value={sentBack} sub="last 30 days" box="bg-rose-50 text-rose-800" text="text-[#ff3d72]" />
           </span>
         )}
 

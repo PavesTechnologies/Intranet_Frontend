@@ -9,7 +9,7 @@ const STEPS = [
   { label: "Manager approval", caption: "Your reporting manager", icon: UserCheck },
   { label: "Finance approval", caption: "Finance checks it", icon: ShieldCheck },
   { label: "Payment", caption: "AP pays, or set against advance", icon: Landmark },
-  { label: "Settled", caption: "Money received", icon: BadgeCheck },
+  { label: "Settled", caption: "Amount credited", icon: BadgeCheck },
 ];
 
 /** Where a claim is: the current step, a tone, and the words for it. */
@@ -35,7 +35,7 @@ export function claimJourney(claim) {
     case "SETTLED":
       return {
         step: 4, tone: "success", label: offsetOnly ? "Settled against your advance" : "Settled - paid",
-        hint: offsetOnly ? "Taken from the carried-forward balance, nothing paid to your bank" : "Money received",
+        hint: offsetOnly ? "Taken from the carried-forward balance, nothing credited to your bank account" : "Amount credited",
       };
     case "CANCELLED":
       return { step: 0, tone: "neutral", label: "Cancelled", hint: "This claim was withdrawn", stopped: true };
@@ -245,7 +245,7 @@ export function ClaimMoneySummary({ claim, withReceipt, statusLabel }) {
       <div className="relative overflow-hidden bg-gradient-to-br from-[#0A0082] via-[#18208f] to-[#2f3f9e] p-5 text-white">
         <span aria-hidden="true" className="pointer-events-none absolute -right-10 -top-12 h-36 w-36 rounded-full bg-white/[0.07]" />
         <div className="relative flex items-center justify-between gap-2">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/60">Money summary</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/60">Account summary</p>
           {statusLabel && <span className="rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-[#0A0082]">{statusLabel}</span>}
         </div>
         <p className="relative mt-3 text-xs text-white/70">Total in {cur || "INR"}</p>

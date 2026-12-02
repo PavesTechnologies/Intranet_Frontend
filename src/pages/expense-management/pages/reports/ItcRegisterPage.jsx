@@ -142,7 +142,7 @@ export default function ItcRegisterPage() {
         <div>
           <h1 className="text-xl font-bold text-[#0a174e]">ITC Register</h1>
           <p className="mt-0.5 max-w-3xl text-sm text-slate-500">
-            GST on employee expenses and how much the company can claim back as input tax credit. Only lines that are{" "}
+            GST on employee expenses and the eligible input tax credit (ITC). Only lines that are{" "}
             <b>ready to claim</b> go into the GST return.
           </p>
         </div>

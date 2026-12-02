@@ -58,7 +58,7 @@ const FINANCE_QUICK_ACTIONS = [
   { key: "settlement", label: "Settlement", hint: "Settle cash advance balances", icon: "Banknote", to: "/expense-management/cash-advance/settlement", primary: true },
   { key: "reports", label: "Expense reports", hint: "All expense reports, with their status", icon: "FileText", to: "/expense-management/reports", roles: ["FINANCE", "FINANCE_EXECUTIVE", "MANAGER", "ADMIN", "SUPER_ADMIN"] },
   { key: "financeDashboard", label: "Finance dashboard", hint: "Finance Management overview", icon: "ClipboardCheck", to: "/finance/dashboard" },
-  { key: "itcRegister", label: "ITC register", hint: "GST you can claim back, for the GST return", icon: "Receipt", to: "/expense-management/finance/itc-register" },
+  { key: "itcRegister", label: "ITC register", hint: "Eligible input tax credit (ITC), for the GST return", icon: "Receipt", to: "/expense-management/finance/itc-register" },
   { key: "clientBilling", label: "Client billing", hint: "Client-billable expenses to invoice", icon: "ReceiptText", to: "/expense-management/client-billing", roles: ["FINANCE_EXECUTIVE"] },
 ];
 
@@ -503,7 +503,7 @@ export default function FinancePage() {
       action: (() => {
         // Finance verifies line by line, so each decision opens the review. Done reports can only be viewed.
         const pending = tabOf(item) === "PENDING";
-        const done = pending ? null : tabOf(item) === "QUERIED" ? "Sent back; waiting for the employee" : "Already verified";
+        const done = pending ? null : tabOf(item) === "QUERIED" ? "Returned for correction; pending employee response" : "Already verified";
         return (
           <RowActions>
             <RowActionButton tone="view" icon={Eye} label={`View ${item.reportNumber || "report"}`} title="View the report" onClick={() => setReviewingReport(item)} />

@@ -319,7 +319,7 @@ export default function FinanceDashboard({ data, config, currency }) {
 
       {/* Advances and expenses by period, cost center, department and employee (EmployeeMoneyView). */}
       <SectionCard
-        title="Money flow"
+        title="Fund flow"
         subtitle="Cash advances, expenses and tax over time, by cost center, department and employee"
         icon={Wallet}
         tone="navy"

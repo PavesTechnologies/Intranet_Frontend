@@ -48,7 +48,7 @@ const FIGURES = [
   { key: "claimedAmount", label: "Total claimed", help: "Everything the team has submitted, not rejected.", tone: "indigo", icon: Wallet },
   { key: "inProgressAmount", label: "Pending approval", help: "With approvers or Finance, or sent back for changes.", tone: "amber", icon: Clock },
   { key: "approvedAmount", label: "Pending payment", help: "Approved and awaiting payment.", tone: "blue", icon: Banknote },
-  { key: "reimbursedAmount", label: "Reimbursed", help: "Paid out to the team.", tone: "emerald", icon: BadgeCheck },
+  { key: "reimbursedAmount", label: "Reimbursed", help: "Disbursed to the team.", tone: "emerald", icon: BadgeCheck },
 ];
 
 const num = (v) => Number(v) || 0;
