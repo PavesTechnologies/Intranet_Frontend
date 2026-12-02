@@ -221,18 +221,33 @@ export default function FinancePage() {
   const { data: directory } = useEmployeeDirectory();
 
   // Cash advances for Finance sit in the same table as expense reports. One status choice drives both.
+  // my-approvals with no status returns only advances still waiting, so a decided advance would drop off the list.
+  // The APPROVED / REJECTED reads return the ones this user decided (at whatever stage they are now), so they stay.
   const advancesQuery = useQuery({
     queryKey: ["financeCashAdvances"],
     queryFn: async () => {
-      const res = await cashAdvanceApi.getMyApprovals({ size: 100 });
-      const data = res.data?.data || res.data || [];
-      return Array.isArray(data) ? data : data.content || data.items || [];
+      const read = async (status) => {
+        const res = await cashAdvanceApi.getMyApprovals({ ...(status ? { status } : {}), size: 100 });
+        const data = res.data?.data || res.data || [];
+        return Array.isArray(data) ? data : data.content || data.items || [];
+      };
+      const [pending, approved, rejected] = await Promise.all([read(), read("APPROVED"), read("REJECTED")]);
+      const byId = new Map();
+      [...approved, ...rejected].forEach((adv) => byId.set(adv.advanceId || adv.id, { ...adv, __decided: true }));
+      // A waiting advance is listed as waiting, even if this user approved an earlier level of it.
+      pending.forEach((adv) => byId.set(adv.advanceId || adv.id, adv));
+      return [...byId.values()];
     },
     staleTime: 30_000,
   });
   const allAdvances = advancesQuery.data || [];
   const advanceIsPending = (adv) => (adv.status || "").toUpperCase().includes("FINANCE");
-  const advanceIsDone = (adv) => ["APPROVED", "DISBURSED", "SETTLED"].includes((adv.status || "").toUpperCase());
+  const advanceIsRejected = (adv) => (adv.status || "").toUpperCase() === "REJECTED";
+  // Decided by this user and past Finance's approval: approved, paid out, being settled or closed.
+  const advanceIsDone = (adv) =>
+    adv.__decided
+      ? !advanceIsPending(adv) && !advanceIsRejected(adv) && (adv.status || "").toUpperCase() !== "CANCELLED"
+      : ["APPROVED", "DISBURSED", "SETTLED"].includes((adv.status || "").toUpperCase());
   const advanceRef = (adv) => adv.advanceNumber || `ADV-${String(adv.advanceId || adv.id || "").slice(0, 8).toUpperCase()}`;
 
   // Supplementary claims for Finance sit in the same table: waiting for Finance, and the ones this user decided.
@@ -391,7 +406,7 @@ export default function FinancePage() {
   // Pending shows what Finance must act on; Verified shows what is done. Queried has only expense reports.
   const query = searchTerm.toLowerCase();
   const advanceList = isAll
-    ? allAdvances.filter((adv) => advanceIsPending(adv) || advanceIsDone(adv))
+    ? allAdvances.filter((adv) => advanceIsPending(adv) || advanceIsDone(adv) || advanceIsRejected(adv))
     : isAdvancesTab
     ? allAdvances.filter(advanceIsPending)
     : activeTab === "VERIFIED"
@@ -400,6 +415,7 @@ export default function FinancePage() {
   const advanceTabOf = (adv) => (advanceIsPending(adv) ? "PENDING" : "VERIFIED");
   const pendingAdvanceCount = allAdvances.filter(advanceIsPending).length;
   const doneAdvanceCount = allAdvances.filter(advanceIsDone).length;
+  const rejectedAdvanceCount = allAdvances.filter(advanceIsRejected).length;
   // Expense reports and supplementary claims waiting for Finance's check ("To verify").
   const pendingSuppCount = suppPending.length;
   const pendingReportCount = (pendingQuery.data?.totalElements ?? 0) + pendingSuppCount;
@@ -407,7 +423,7 @@ export default function FinancePage() {
   const countFor = (tab) => {
     switch (tab) {
       case "ALL":
-        return sourceQueries.reduce((sum, q) => sum + (q.data?.totalElements ?? 0), 0) + pendingAdvanceCount + doneAdvanceCount
+        return sourceQueries.reduce((sum, q) => sum + (q.data?.totalElements ?? 0), 0) + pendingAdvanceCount + doneAdvanceCount + rejectedAdvanceCount
           + pendingSuppCount + suppApproved.length + suppRejected.length;
       case "PENDING":
         return pendingReportCount;

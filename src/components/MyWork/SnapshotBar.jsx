@@ -1,115 +1,77 @@
 // src/components/MyWork/SnapshotBar.jsx
 import React from "react";
-import {
-  AlertCircle, Calendar, CalendarClock, LayoutList, Ban
-} from "lucide-react";
+import { AlertCircle, Calendar, CalendarClock, LayoutList, Ban } from "lucide-react";
 import { useMyWorkStore } from "../../pages/Projects/MyWork/hooks/myWorkStore";
 
 const CHIPS = [
   {
-    key:   "overdue",
-    label: "Overdue",
-    icon:  AlertCircle,
-    activeColor: "bg-red-600 text-white border-red-600",
-    countColor:  "text-red-600",
-    hoverColor:  "hover:border-red-300 hover:bg-red-50",
-    iconColor:   "text-red-500",
+    key: "overdue", label: "Overdue", hint: "Past due date", icon: AlertCircle,
+    tile: "bg-red-50 text-red-600", count: "text-red-600",
+    ring: "ring-red-500 border-red-200 bg-red-50/60",
   },
   {
-    key:   "dueToday",
-    label: "Due Today",
-    icon:  Calendar,
-    activeColor: "bg-orange-500 text-white border-orange-500",
-    countColor:  "text-orange-600",
-    hoverColor:  "hover:border-orange-300 hover:bg-orange-50",
-    iconColor:   "text-orange-500",
+    key: "dueToday", label: "Due Today", hint: "Finish today", icon: Calendar,
+    tile: "bg-orange-50 text-orange-600", count: "text-orange-600",
+    ring: "ring-orange-500 border-orange-200 bg-orange-50/60",
   },
   {
-    key:   "dueThisWeek",
-    label: "This Week",
-    icon:  CalendarClock,
-    activeColor: "bg-amber-500 text-white border-amber-500",
-    countColor:  "text-amber-600",
-    hoverColor:  "hover:border-amber-300 hover:bg-amber-50",
-    iconColor:   "text-amber-500",
+    key: "dueThisWeek", label: "This Week", hint: "Due in 7 days", icon: CalendarClock,
+    tile: "bg-amber-50 text-amber-600", count: "text-amber-600",
+    ring: "ring-amber-500 border-amber-200 bg-amber-50/60",
   },
   {
-    key:   "allActive",
-    label: "All Active",
-    icon:  LayoutList,
-    activeColor: "bg-indigo-600 text-white border-indigo-600",
-    countColor:  "text-indigo-600",
-    hoverColor:  "hover:border-indigo-300 hover:bg-indigo-50",
-    iconColor:   "text-indigo-500",
+    key: "allActive", label: "All Active", hint: "Open items", icon: LayoutList,
+    tile: "bg-indigo-50 text-indigo-600", count: "text-indigo-700",
+    ring: "ring-indigo-500 border-indigo-200 bg-indigo-50/60",
   },
   {
-    key:   "blocked",
-    label: "Blocked",
-    icon:  Ban,
-    activeColor: "bg-slate-700 text-white border-slate-700",
-    countColor:  "text-slate-700",
-    hoverColor:  "hover:border-slate-300 hover:bg-slate-50",
-    iconColor:   "text-slate-500",
+    key: "blocked", label: "Blocked", hint: "Needs unblocking", icon: Ban,
+    tile: "bg-slate-100 text-slate-600", count: "text-slate-700",
+    ring: "ring-slate-500 border-slate-300 bg-slate-100/70",
   },
 ];
 
 const countMap = (snapshot) => ({
-  overdue:     snapshot?.overdueCount    ?? 0,
-  dueToday:    snapshot?.dueTodayCount   ?? 0,
-  dueThisWeek: snapshot?.dueThisWeekCount?? 0,
-  allActive:   snapshot?.allActiveCount  ?? 0,
-  blocked:     snapshot?.blockedCount    ?? 0,
+  overdue:     snapshot?.overdueCount     ?? 0,
+  dueToday:    snapshot?.dueTodayCount    ?? 0,
+  dueThisWeek: snapshot?.dueThisWeekCount ?? 0,
+  allActive:   snapshot?.allActiveCount   ?? 0,
+  blocked:     snapshot?.blockedCount     ?? 0,
 });
 
 export default function SnapshotBar({ snapshot }) {
-  const { activeChip, setActiveChip } = useMyWorkStore();
+  const { activeChip, setActiveChip, clearChip } = useMyWorkStore();
   const counts = countMap(snapshot);
 
   return (
-    <div className="flex gap-3 mb-6">
-      {CHIPS.map(({ key, label, icon: Icon, activeColor, countColor, hoverColor, iconColor }) => {
-        const isActive = activeChip === key;
-        const count    = counts[key];
-        const isClickable = key !== "allActive"; // "All Active" just clears filters
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-6">
+      {CHIPS.map(({ key, label, hint, icon: Icon, tile, count: countColor, ring }) => {
+        // "All Active" is the "no chip" state — it clears the urgency filter.
+        const isActive = key === "allActive" ? !activeChip : activeChip === key;
+        const count = counts[key];
 
         return (
           <button
             key={key}
-            onClick={() =>
-              key === "allActive"
-                ? setActiveChip(null)
-                : setActiveChip(key)
-            }
-            className={`
-              flex-1 flex flex-col items-start px-4 py-3 rounded-xl border
-              transition-all duration-150 cursor-pointer text-left
+            type="button"
+            aria-pressed={isActive}
+            onClick={() => (key === "allActive" ? clearChip() : setActiveChip(key))}
+            className={`group relative flex items-center gap-3 px-4 py-3.5 rounded-xl border text-left
+              transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500
               ${isActive
-                ? activeColor
-                : `bg-white border-slate-200 ${hoverColor}`}
-            `}
+                ? `ring-2 ring-offset-0 ${ring} shadow-sm`
+                : "bg-white border-slate-200 hover:border-slate-300 hover:shadow-sm"}`}
           >
-            <div className="flex items-center justify-between w-full mb-1">
-              <Icon
-                className={`w-4 h-4 ${isActive ? "text-white opacity-80" : iconColor}`}
-              />
-              {isActive && (
-                <span className="text-xs opacity-70 font-medium">Active</span>
-              )}
-            </div>
-            <span
-              className={`text-2xl font-bold leading-none mb-1
-                ${isActive ? "text-white" : countColor}
-                ${count === 0 && !isActive ? "opacity-40" : ""}
-              `}
-            >
-              {count}
+            <span className={`flex items-center justify-center w-10 h-10 rounded-lg shrink-0 ${tile}`}>
+              <Icon className="w-5 h-5" />
             </span>
-            <span
-              className={`text-xs font-medium
-                ${isActive ? "text-white opacity-80" : "text-slate-500"}
-              `}
-            >
-              {label}
+            <span className="min-w-0">
+              <span className={`block text-2xl font-bold leading-none tabular-nums
+                ${count === 0 ? "text-slate-300" : countColor}`}>
+                {count}
+              </span>
+              <span className="block text-xs font-semibold text-slate-700 mt-1">{label}</span>
+              <span className="block text-[11px] text-slate-400 truncate">{hint}</span>
             </span>
           </button>
         );
