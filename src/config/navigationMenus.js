@@ -6,7 +6,8 @@
  * Lives outside Sidebar.jsx so the global search (components/GlobalSearch) offers
  * exactly the pages the sidebar shows each user — both read from here.
  */
-import { AR_MAKER_ROLES, AR_CHECKER_ROLES } from "./sidebarConfig";
+import { AR_MAKER_ROLES, AR_CHECKER_ROLES, AR_FINANCE_ROLES } from "./sidebarConfig";
+import { filterMenuByRole } from "../utils/sidebarPermissions";
 
 export const userManagementSubmenu = [
   { label: "User Manage", to: "/user-management/users" },
@@ -77,8 +78,15 @@ export const accountReceivableSubmenu = [
     to: "/account-receivable/receivables",
     children: [
       { label: "Outstanding Receivables", to: "/account-receivable/receivables" },
+      // Received client emails (IMAP) — Finance roles only, as the backend enforces.
+      { label: "Incoming Client Emails", to: "/account-receivable/incoming-emails", allowedRoles: AR_FINANCE_ROLES },
+      { label: "Payment Confirmations", to: "/account-receivable/payment-confirmations", allowedRoles: AR_FINANCE_ROLES },
+      { label: "Payment Tracking", to: "/account-receivable/payment-tracking", allowedRoles: AR_FINANCE_ROLES },
+      { label: "Customer Issues", to: "/account-receivable/customer-issues", allowedRoles: AR_FINANCE_ROLES },
       { label: "Payments", to: "/account-receivable/payments" },
-      { label: "Customer Ledger & Aging", to: "/account-receivable/customer-ledger" },
+      // Due-date aging reports and the customer ledger (dashboard, customer / invoice aging, overdue, ledger).
+      // Replaces the earlier "Customer Ledger & Aging" entry, whose page used a ledger endpoint the backend does not have.
+      { label: "Aging & Customer Ledger", to: "/account-receivable/outstanding-receivables", allowedRoles: AR_FINANCE_ROLES },
       { label: "Credit & Debit Notes", to: "/account-receivable/adjustment-notes" },
       { label: "Reminders & Collections", to: "/account-receivable/collections" },
     ],
@@ -167,8 +175,14 @@ export const deliveryManagerResourceManagementSubmenu =
 export function getArSubmenu(hasRole) {
   const isFinanceManager = hasRole(AR_CHECKER_ROLES);
   const canSeeArMaker = hasRole(AR_MAKER_ROLES);
-  if (canSeeArMaker && isFinanceManager) return accountReceivableSubmenu;
-  return isFinanceManager ? accountReceivableCheckerSubmenu : accountReceivableMakerSubmenu;
+  const menu =
+    canSeeArMaker && isFinanceManager
+      ? accountReceivableSubmenu
+      : isFinanceManager
+        ? accountReceivableCheckerSubmenu
+        : accountReceivableMakerSubmenu;
+  // Drops items that declare allowedRoles the user lacks (e.g. the received-email screens for Super Admin).
+  return filterMenuByRole(menu, hasRole);
 }
 
 /** True when the user can see the Account Receivable module at all. */

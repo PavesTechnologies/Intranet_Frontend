@@ -49,8 +49,8 @@ export default function EmployeeMoneyFlow({ data, config, currency, approvals = 
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-5">
         <SectionCard
-          title="Where your reports are"
-          subtitle="Every report moves through these steps, left to right"
+          title="Report status"
+          subtitle="Current stage of each report in the approval and payment workflow"
           icon={Route}
           tone="navy"
           className={`${ANCHOR_CLASS} xl:col-span-3`}

@@ -101,17 +101,17 @@ describe("employee dashboard: two ledgers", () => {
 
   it("cash advance ledger reconciles: received = used + returned + carried + still to settle", async () => {
     renderPage();
-    await waitFor(() => expect(document.querySelector('[data-check^="Cash advance ledger: Received"]')).not.toBeNull());
-    expect(document.querySelector('[data-check^="Cash advance ledger: Received"]').textContent).toMatch(/Received = Used on bills \+ Returned \+ Carried forward \+ Still to settle/);
-    expect(document.querySelector('[data-check^="Cash advance ledger: Received"]').textContent).not.toMatch(/Carried in/);
-    expect(document.querySelector('[data-check^="Cash advance ledger: Received"]').textContent).toMatch(/Balanced/);
+    await waitFor(() => expect(document.querySelector('[data-check^="Cash advance ledger: Amount disbursed"]')).not.toBeNull());
+    expect(document.querySelector('[data-check^="Cash advance ledger: Amount disbursed"]').textContent).toMatch(/Amount disbursed = Utilized against expenses \+ Amount repaid \+ Carried forward \+ Outstanding balance/);
+    expect(document.querySelector('[data-check^="Cash advance ledger: Amount disbursed"]').textContent).not.toMatch(/Carried in/);
+    expect(document.querySelector('[data-check^="Cash advance ledger: Amount disbursed"]').textContent).toMatch(/Balanced/);
   });
 
   it("cash advance approval reconciles with the figures the server sends: approved = requested − awaiting − reduced", async () => {
     renderPage();
-    await waitFor(() => expect(document.querySelector('[data-check^="Cash advance ledger: Approved"]')).not.toBeNull());
-    const check = document.querySelector('[data-check^="Cash advance ledger: Approved"]').textContent;
-    expect(check).toMatch(/Approved = Requested − Awaiting approval − Reduced on approval/);
+    await waitFor(() => expect(document.querySelector('[data-check^="Cash advance ledger: Approved amount"]')).not.toBeNull());
+    const check = document.querySelector('[data-check^="Cash advance ledger: Approved amount"]').textContent;
+    expect(check).toMatch(/Approved amount = Requested amount − Pending approval − Approval reduction/);
     expect(check).not.toMatch(/Increased|Waiting for figures/);
     expect(check).toMatch(/Balanced/);
   });
@@ -140,8 +140,8 @@ describe("employee dashboard: two ledgers", () => {
       data: { data: { ...payload.data.data, kpis: payload.data.data.kpis.map((k) => (k.key === "erPaid" ? { ...k, value: 0 } : k)) } },
     });
     renderPage();
-    await waitFor(() => expect(document.querySelector('[data-check^="Total: Paid to your bank"]')).not.toBeNull());
-    expect(document.querySelector('[data-check^="Total: Paid to your bank"]').textContent).toMatch(/Off by/);
+    await waitFor(() => expect(document.querySelector('[data-check^="Consolidated: Amount reimbursed"]')).not.toBeNull());
+    expect(document.querySelector('[data-check^="Consolidated: Amount reimbursed"]').textContent).toMatch(/Off by/);
   });
 
   it("the category donut lists each category with its amount, and the total equals claimed", async () => {

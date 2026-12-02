@@ -13,6 +13,7 @@ import { useApprovalLiveSync } from "../hooks/useApprovalLiveSync";
 import { formatMoney, formatDate } from "../constants/approvalLabels";
 import { DEFAULT_PAGE_SIZE } from "@/pages/expense-management/components/common/pagination";
 import Pagination from "@/components/Pagination/pagination";
+import RequestTypeBadge, { reportTypeOf } from "@/pages/expense-management/components/common/RequestTypeBadge";
 
 const OUTCOME_OPTIONS = [
   { label: "All Outcomes", value: "" },
@@ -82,7 +83,7 @@ export default function ApprovalHistoryPage({ rowFilter = null, outcome: fixedOu
           <tbody className="divide-y divide-gray-100">
             {windowItems.map((report, index) => (
               <tr key={report.reportId} className={`transition cursor-pointer ${index % 2 === 0 ? "bg-white" : "bg-gray-50"} hover:bg-blue-50`} onClick={() => setReviewingItem(report)}>
-                <td className="px-2.5 py-1.5 text-left"><span className="inline-flex items-center whitespace-nowrap rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">Expense</span></td>
+                <td className="px-2.5 py-1.5 text-left"><RequestTypeBadge type={reportTypeOf(report)} /></td>
                 <td className="px-2.5 py-1.5 text-left text-xs font-medium text-gray-900 whitespace-nowrap"><EmployeeLabel employeeId={report.employeeId} /></td>
                 <td className="px-2.5 py-1.5 text-left max-w-[220px]">
                   <p className="font-semibold text-gray-900 truncate text-xs">{report.title || "—"}</p>

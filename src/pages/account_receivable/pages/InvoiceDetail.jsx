@@ -40,6 +40,7 @@ import {
   financialCorrectionReacquire,
   getInvoiceApprovalHistory,
   getInvoiceErrorMessage,
+  getInvoiceDeliveryErrorMessage,
   sendInvoiceToClient,
   getInvoiceDeliveries,
   toDeliveryState,
@@ -60,6 +61,7 @@ import { getActiveCompanyProfile } from "../services/companyProfileService";
 import { getTaxCalculation } from "../services/taxCalculationService";
 import { getBillingOccurrence } from "../services/billingOccurrenceService";
 import InvoiceDocument from "../components/invoice/InvoiceDocument";
+import InvoicePaymentBalance from "../components/payments/InvoicePaymentBalance";
 import { RECORD_LOCK_ACTION, RECORD_LOCK_RESOURCE } from "../services/recordLockService";
 import useRecordLock from "../hooks/useRecordLock";
 
@@ -611,7 +613,18 @@ export default function InvoiceDetail() {
   const loadDeliveryState = async (invoiceId) => {
     try {
       const deliveries = await getInvoiceDeliveries(invoiceId);
-      setDeliveryState(toDeliveryState(deliveries));
+      const state = toDeliveryState(deliveries);
+      setDeliveryState(state);
+      // A recorded SENT delivery means the invoice was delivered, even if its stored status is still
+      // APPROVED / READY_TO_SEND (sent before the backend moved invoices to SENT on delivery).
+      // Show it as SENT so Send is no longer offered. Display only — the stored status is unchanged.
+      if (state.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT) {
+        setInvoice((prev) =>
+          prev?.invoiceId === invoiceId && (prev.invoiceStatus === "APPROVED" || prev.invoiceStatus === "READY_TO_SEND")
+            ? { ...prev, invoiceStatus: "SENT" }
+            : prev
+        );
+      }
     } catch (err) {
       console.error("[InvoiceDetail] Error loading delivery history:", err);
     }
@@ -619,7 +632,7 @@ export default function InvoiceDetail() {
 
   // Delivery history is the source of truth for "sent" — load it once the invoice is known.
   useEffect(() => {
-    if (invoice?.invoiceId && (invoice?.invoiceStatus === "APPROVED" || invoice?.invoiceStatus === "READY_TO_SEND")) {
+    if (invoice?.invoiceId && (invoice?.invoiceStatus === "APPROVED" || invoice?.invoiceStatus === "READY_TO_SEND" || invoice?.invoiceStatus === "SENT")) {
       loadDeliveryState(invoice.invoiceId);
     }
   }, [invoice?.invoiceId, invoice?.invoiceStatus]);
@@ -640,7 +653,7 @@ export default function InvoiceDetail() {
         backendResult = await sendInvoiceToClient(invoice.invoiceId);
       } catch (apiErr) {
         console.error("[InvoiceDetail] Error sending invoice to client:", apiErr);
-        const msg = getInvoiceErrorMessage(apiErr, "Failed to send invoice to client.");
+        const msg = getInvoiceDeliveryErrorMessage(apiErr, "Failed to send invoice to client.");
         showStatusToast(msg, "error");
         setSendingToClient(false);
         loadDeliveryState(invoice.invoiceId);
@@ -674,7 +687,7 @@ export default function InvoiceDetail() {
         state: { sentInvoiceId: invoice.invoiceId, from: "invoice-detail" },
       });
     } catch (err) {
-      const msg = getInvoiceErrorMessage(err, "Failed to send invoice to client.");
+      const msg = getInvoiceDeliveryErrorMessage(err, "Failed to send invoice to client.");
       showStatusToast(msg, "error");
     } finally {
       setSendingToClient(false);
@@ -818,7 +831,7 @@ export default function InvoiceDetail() {
       </div>
 
       {/* Delivery Status Banner — APPROVED invoices only */}
-      {(invoice?.invoiceStatus === "APPROVED" || invoice?.invoiceStatus === "READY_TO_SEND") && (
+      {(invoice?.invoiceStatus === "APPROVED" || invoice?.invoiceStatus === "READY_TO_SEND" || invoice?.invoiceStatus === "SENT") && (
         <div
           className={`rounded-xl border p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT
               ? "border-teal-200 bg-teal-50/70"
@@ -885,6 +898,11 @@ export default function InvoiceDetail() {
           </div>
 
         </div>
+      )}
+
+      {/* Payment position (Payment Tracking) — only invoices sent to the client have a receivable/balance. */}
+      {invoice?.invoiceId && (invoice?.invoiceStatus === "SENT" || deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT) && (
+        <InvoicePaymentBalance invoiceId={invoice.invoiceId} />
       )}
 
       {/* Correction Section (Phase 2B & Phase 2C Non-Financial Correction) */}

@@ -31,8 +31,11 @@ import { formatCurrency, formatDisplayDate } from "../utils/format";
 import {
   getInvoiceGenerationWorkspace,
   getInvoiceErrorMessage,
+  getInvoiceDeliveryErrorMessage,
   submitInvoiceForApproval,
   sendInvoiceToClient,
+  getInvoiceDeliveries,
+  toDeliveryState,
 } from "../services/invoiceService";
 import {
   loadDemoDeliveryMap,
@@ -41,6 +44,68 @@ import {
   DEMO_SENT_BY,
 } from "../utils/invoiceDemoData";
 import { interpretSendResult, describeDelivery, DELIVERY_OUTCOME } from "../utils/invoiceDelivery";
+import { getOutstandingReceivables } from "../services/receivableService";
+
+/**
+ * invoiceId → delivery entry. Locally recorded send outcomes (e.g. "Simulated - no email sent")
+ * are the base; an invoice with a backend receivable was really sent, so that wins.
+ * A receivables failure must not break the workspace — fall back to the local entries.
+ */
+const loadSentDeliveryMap = async () => {
+  const local = loadDemoDeliveryMap();
+  try {
+    const receivables = await getOutstandingReceivables();
+    const sent = Object.fromEntries(
+      (Array.isArray(receivables) ? receivables : [])
+        .filter((r) => r?.invoiceId)
+        .map((r) => [r.invoiceId, { ...local[r.invoiceId], deliveryStatus: DEMO_DELIVERY_STATUS.SENT_TO_CLIENT }])
+    );
+    return { ...local, ...sent };
+  } catch (err) {
+    console.error("[InvoiceGeneration] Error loading receivables:", err);
+    return local;
+  }
+};
+
+/** Statuses that still offer Send — a delivered invoice should no longer be in one of these. */
+const AWAITING_SEND_STATUSES = ["APPROVED", "READY_TO_SEND"];
+
+/**
+ * Delivery history of the given invoice: a SENT delivery entry when the
+ * backend recorded a successful send, otherwise null (or on any error).
+ */
+const fetchSentDelivery = async (invoiceId) => {
+  try {
+    const state = toDeliveryState(await getInvoiceDeliveries(invoiceId));
+    return state.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT
+      ? { deliveryStatus: DEMO_DELIVERY_STATUS.SENT_TO_CLIENT, sentAt: state.sentAt, recipientEmail: state.recipientEmail }
+      : null;
+  } catch (err) {
+    console.error("[InvoiceGeneration] Error loading delivery history:", err);
+    return null;
+  }
+};
+
+/**
+ * An APPROVED / READY_TO_SEND row whose delivery history already holds a SENT
+ * delivery was delivered (e.g. sent before the backend moved invoices to SENT
+ * on delivery), so it is shown as SENT and no longer offers Send. Display only:
+ * the stored invoice status is not changed.
+ */
+const reconcileSentRows = async (rows) => {
+  const candidates = (rows || []).filter(
+    (r) => r?.invoiceId && AWAITING_SEND_STATUSES.includes(String(r.workspaceStatus || "").toUpperCase())
+  );
+  const found = await Promise.all(candidates.map((r) => fetchSentDelivery(r.invoiceId)));
+  const sent = {};
+  candidates.forEach((r, i) => {
+    if (found[i]) sent[r.invoiceId] = found[i];
+  });
+  return { rows: markRowsSent(rows || [], sent), sent };
+};
+
+const markRowsSent = (rows, sent) =>
+  rows.map((r) => (r?.invoiceId && sent[r.invoiceId] ? { ...r, workspaceStatus: "SENT", invoiceStatus: "SENT" } : r));
 
 const PAGE_SIZE = 6;
 const RECEIVABLES_PATH = "/account-receivable/receivables";
@@ -140,13 +205,17 @@ export default function InvoiceGeneration() {
     setError(null);
 
     try {
-      const { rows, summary } = await getInvoiceGenerationWorkspace();
+      const { rows: rawRows, summary } = await getInvoiceGenerationWorkspace();
+      const [{ rows, sent }, deliveryMapFromReceivables] = await Promise.all([
+        reconcileSentRows(rawRows),
+        loadSentDeliveryMap(),
+      ]);
 
-      setWorkspaceItems(rows || []);
+      setWorkspaceItems(rows);
       setBackendSummary(summary || null);
 
-      // Re-sync delivery state on each data refresh
-      setDeliveryMap(loadDemoDeliveryMap());
+      // Re-sync delivery state from the backend on each data refresh
+      setDeliveryMap({ ...deliveryMapFromReceivables, ...sent });
 
       if (isManualRefresh) {
         showStatusToast(
@@ -247,7 +316,9 @@ export default function InvoiceGeneration() {
 
       // Status filter against authoritative workspaceStatus
       if (statusFilter !== "ALL") {
-        if (wsStatus !== statusFilter) return false;
+        // "Invoiced" covers invoices delivered to the client (backend status SENT).
+        const matches = wsStatus === statusFilter || (statusFilter === "INVOICED" && wsStatus === "SENT");
+        if (!matches) return false;
       }
 
       // Search query supports invoice number, project name, client name, snapshot number, and schedule reference
@@ -293,7 +364,7 @@ export default function InvoiceGeneration() {
     const pendingApprovalCount = countByStatus("PENDING_APPROVAL");
     const approvedCount = countByStatus("APPROVED");
     const rejectedCount = countByStatus("REJECTED");
-    const invoicedCount = countByStatus("INVOICED");
+    const invoicedCount = countByStatus("INVOICED") + countByStatus("SENT");
 
     // Counts must use the same rows as the table and status filters.
     const allCount = workspaceItems.length;
@@ -440,7 +511,8 @@ export default function InvoiceGeneration() {
 
   const handleConfirmSend = async () => {
     if (!sendTarget) return;
-    const invId = sendTarget.invoiceId || sendTarget.billingSnapshotId || sendTarget.snapshotId;
+    // Only the invoice id: a billing snapshot id is not an invoice and must never be sent to /invoices/{id}/send.
+    const invId = sendTarget.invoiceId;
     if (!invId) {
       showStatusToast("Invoice identifier is missing.", "error");
       setSendTarget(null);
@@ -453,9 +525,15 @@ export default function InvoiceGeneration() {
         backendResult = await sendInvoiceToClient(invId);
       } catch (apiErr) {
         console.error("[InvoiceGeneration] Error sending invoice to client:", apiErr);
-        const msg = getInvoiceErrorMessage(apiErr, "Failed to send invoice to client.");
+        const msg = getInvoiceDeliveryErrorMessage(apiErr, "Failed to send invoice to client.");
         showStatusToast(msg, "error");
         setSendTarget(null);
+        // A refusal usually means the delivery history moved on (e.g. already sent) — re-sync this row.
+        fetchSentDelivery(invId).then((entry) => {
+          if (!entry) return;
+          setWorkspaceItems((prev) => markRowsSent(prev, { [invId]: entry }));
+          setDeliveryMap((prev) => ({ ...prev, [invId]: entry }));
+        });
         return;
       }
 
@@ -470,7 +548,7 @@ export default function InvoiceGeneration() {
       if (outcome.kind !== DELIVERY_OUTCOME.SENT) {
         if (outcome.entry) {
           saveDemoDelivery(invId, outcome.entry);
-          setDeliveryMap(loadDemoDeliveryMap());
+          setDeliveryMap((prev) => ({ ...prev, [invId]: outcome.entry }));
         }
         showStatusToast(outcome.message, outcome.toastType);
         setSendTarget(null);
@@ -478,7 +556,7 @@ export default function InvoiceGeneration() {
       }
 
       saveDemoDelivery(invId, outcome.entry);
-      setDeliveryMap(loadDemoDeliveryMap());
+      setDeliveryMap((prev) => ({ ...prev, [invId]: outcome.entry }));
       showStatusToast(
         `Invoice ${sendTarget.invoiceNumber || invId} sent${clientEmail ? ` to ${clientEmail}` : ""} successfully.`,
         "success"
@@ -489,7 +567,7 @@ export default function InvoiceGeneration() {
         state: { sentInvoiceId: invId, from: "invoice-generation" },
       });
     } catch (err) {
-      const msg = getInvoiceErrorMessage(err, "Failed to send invoice to client.");
+      const msg = getInvoiceDeliveryErrorMessage(err, "Failed to send invoice to client.");
       showStatusToast(msg, "error");
     } finally {
       setSendLoading(false);

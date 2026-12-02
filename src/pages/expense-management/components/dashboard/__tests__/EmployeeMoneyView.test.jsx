@@ -90,10 +90,10 @@ describe("Finance money view", () => {
     renderView();
     await waitFor(() => expect(document.querySelector("[data-money-kpi]")).not.toBeNull());
     expect(document.querySelectorAll("[data-money-kpis] [data-money-kpi]")).toHaveLength(4);
-    expect(kpi("Advances paid out")).toMatch(/INR 9,000\.00/);
-    expect(kpi("Advances paid out")).toMatch(/2,000 still with employees/);
+    expect(kpi("Advances disbursed")).toMatch(/INR 9,000\.00/);
+    expect(kpi("Advances disbursed")).toMatch(/2,000 still with employees/);
     expect(kpi("Expenses claimed")).toMatch(/INR 8,500\.00/);
-    expect(kpi("Paid to employees")).toMatch(/INR 1,300\.00/);
+    expect(kpi("Amount reimbursed")).toMatch(/INR 1,300\.00/);
     expect(kpi("Budget left")).toMatch(/INR 2,45,000\.00/);
     expect(document.querySelector("[data-money-flow-chart]").textContent).toMatch(/per week/);
     expect(document.querySelector("[data-money-cost-center-chart]")).not.toBeNull();
@@ -184,7 +184,7 @@ describe("Finance money view", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /Asha Rao/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: /Ravi Kumar/ }));
     expect(kpi("Expenses claimed")).toMatch(/INR 8,500\.00/);
-    expect(kpi("Paid to employees")).toMatch(/INR 1,300\.00/);
+    expect(kpi("Amount reimbursed")).toMatch(/INR 1,300\.00/);
     expect(document.querySelector("[data-employee-detail]")).toBeNull();
     const table = screen.getByRole("table");
     expect(within(table).getByText("Asha Rao")).toBeInTheDocument();
