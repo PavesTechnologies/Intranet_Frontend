@@ -281,7 +281,7 @@ export function CashAdvanceCard({ ledger, byKey, currency }) {
     <>
       {differs(gap, 0) && (
         <Warning data-record-gap>
-          Advance records differ by <b className="tabular-nums">{formatMoney(Math.abs(gap), currency)}</b>: the amount recorded as paid out
+          Advance records differ by <b className="tabular-nums">{formatMoney(Math.abs(gap), currency)}</b>: the amount recorded as disbursed
           does not match the approved advance. Ask Finance to correct it.
         </Warning>
       )}
@@ -325,7 +325,7 @@ export function CashAdvanceCard({ ledger, byKey, currency }) {
             <Line
               kpi="caRequested"
               label="Requested amount"
-              note={carriedIn > 0 ? `New cash you asked for. The ${formatMoney(carriedIn, currency)} carried in from your earlier advance is not counted here` : "What you asked for"}
+              note={carriedIn > 0 ? `New cash you asked for. The ${formatMoney(carriedIn, currency)} brought forward from your earlier advance is not counted here` : "What you asked for"}
               muted
               {...shared}
             />
@@ -386,7 +386,7 @@ export function CashAdvanceCard({ ledger, byKey, currency }) {
           <span>
             <span className="font-semibold">{formatMoney(Math.abs(unmatched), currency)}</span>{" "}
             {unmatched > 0
-              ? "was carried into your advances but is not recorded as carried out of any other advance, so your outstanding balance may be too high by this amount."
+              ? "was brought forward into your advances but is not recorded as carried forward from any other advance, so your outstanding balance may be too high by this amount."
               : "was carried out of your advances but not into another advance."}{" "}
             Ask Finance to review the carry-forward on your advances.
           </span>

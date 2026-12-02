@@ -86,7 +86,7 @@ describe("report journey", () => {
     expect(container.querySelector('[data-stage="ap"]').textContent).not.toMatch(/INR/);
     expect(container.querySelector('[data-stage="draft"]').textContent).toMatch(/0 reports/);
     expect(screen.getByText(/moving through approval/).textContent).toMatch(/3 reports/);
-    expect(screen.getByText(/Sent back to you/).textContent).toMatch(/500/);
+    expect(screen.getByText(/Returned to you for correction/).textContent).toMatch(/500/);
   });
 
   it("ends approved reports in Paid or Settled, and counts the reports sent back", () => {

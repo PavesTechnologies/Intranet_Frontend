@@ -123,7 +123,7 @@ export default function ManagerDecisionSummary({ advance, canAct, onChanged }) {
             <>
               <Line label="Approved advance amount" value={formatMoney(pay.approved, cur)} />
               <Line
-                label="Covered by balance carried in from an earlier advance"
+                label="Covered by balance brought forward from an earlier advance"
                 value={`− ${formatMoney(pay.carriedIn, cur)}`}
                 tone="text-amber-700"
               />
@@ -183,7 +183,7 @@ export default function ManagerDecisionSummary({ advance, canAct, onChanged }) {
         <dl className="space-y-1">
           <Line
             label="Still owed on other advances"
-            hint="Paid out earlier and not yet settled"
+            hint="Disbursed earlier and not yet settled"
             value={formatMoney(balance.pendingBalanceTotal, cur)}
           />
           <Line

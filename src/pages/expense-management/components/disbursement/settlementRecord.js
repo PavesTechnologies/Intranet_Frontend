@@ -44,7 +44,7 @@ export const validateSettlement = ({ action, diff, confirmation, payroll, review
   if (action === SETTLEMENT_ACTION.PAYROLL_DEDUCTION) {
     const errors = {};
     if (diff <= 0) {
-      errors.action = "Salary deduction applies only when the employee owes the balance.";
+      errors.action = "Salary deduction applies only when the balance is recoverable from the employee.";
     }
     if (!payroll.authorizationReference.trim()) {
       errors.authorizationReference = "Enter the authorization reference.";

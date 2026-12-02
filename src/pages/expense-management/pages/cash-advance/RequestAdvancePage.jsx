@@ -1214,8 +1214,8 @@ export default function RequestAdvancePage() {
                 </p>
               ) : requestType === ADVANCE_TYPE.ADVANCE_PLUS_CARRY_FORWARD ? (
                 <p className="text-violet-800">
-                  Enter only the new cash you need. The carried-forward balance is added to this request now and moves into it
-                  when Finance gives final approval. Only the new cash is paid out.
+                  Enter only the new cash you need. The carried-forward balance is added to this request now and is credited to it
+                  when Finance gives final approval. Only the new cash is disbursed.
                 </p>
               ) : (
                 <p className="text-amber-800">
