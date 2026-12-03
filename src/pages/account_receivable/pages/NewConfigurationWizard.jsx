@@ -1170,6 +1170,7 @@ export default function NewConfigurationWizard() {
       <BackIconButton
         onClick={handleCancel}
         label="Back to Billing Setups"
+        showTooltip={false}
       />
       <div className="min-w-0 flex-1">
         <PageHeader
@@ -1273,6 +1274,7 @@ export default function NewConfigurationWizard() {
           saving={saving}
           activating={submitting || creatingDraft}
           onBack={handleBack}
+          onExit={handleCancel}
           onNext={isLastStep ? handleFinalSubmit : handleNext}
           onSaveDraft={handleSaveDraft}
         />

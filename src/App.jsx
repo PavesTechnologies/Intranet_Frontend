@@ -358,6 +358,12 @@ const CustomerIssueDetail = lazy(() => import("./pages/account_receivable/pages/
 const PaymentTracking = lazy(() => import("./pages/account_receivable/pages/PaymentTracking.jsx"));
 const PaymentRecord = lazy(() => import("./pages/account_receivable/pages/PaymentRecord.jsx"));
 const PaymentTrackingDetail = lazy(() => import("./pages/account_receivable/pages/PaymentDetail.jsx"));
+const PaymentPromises = lazy(() => import("./pages/account_receivable/pages/PaymentPromises.jsx"));
+const PaymentPromiseForm = lazy(() => import("./pages/account_receivable/pages/PaymentPromiseForm.jsx"));
+const PaymentPromiseDetail = lazy(() => import("./pages/account_receivable/pages/PaymentPromiseDetail.jsx"));
+const CustomerFollowUps = lazy(() => import("./pages/account_receivable/pages/CustomerFollowUps.jsx"));
+const CustomerFollowUpForm = lazy(() => import("./pages/account_receivable/pages/CustomerFollowUpForm.jsx"));
+const CustomerFollowUpDetail = lazy(() => import("./pages/account_receivable/pages/CustomerFollowUpDetail.jsx"));
 // Outstanding Receivables reporting — due-date aging and customer ledger (read-only).
 const AgingDashboard = lazy(() => import("./pages/account_receivable/pages/reporting/AgingDashboard.jsx"));
 const CustomerAging = lazy(() => import("./pages/account_receivable/pages/reporting/CustomerAging.jsx"));
@@ -1123,6 +1129,39 @@ const AppRoutes = () => {
             <Route
               path="payment-tracking/:paymentId/edit"
               element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><PaymentRecord /></ProtectedRoute>}
+            />
+            {/* Promise-to-Pay and customer follow-ups — Finance roles only, matching the backend's @AnyFinanceRole. */}
+            <Route
+              path="promise-to-pay"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><PaymentPromises /></ProtectedRoute>}
+            />
+            <Route
+              path="promise-to-pay/new"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><PaymentPromiseForm /></ProtectedRoute>}
+            />
+            <Route
+              path="promise-to-pay/:promiseId"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><PaymentPromiseDetail /></ProtectedRoute>}
+            />
+            <Route
+              path="promise-to-pay/:promiseId/edit"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><PaymentPromiseForm /></ProtectedRoute>}
+            />
+            <Route
+              path="customer-follow-ups"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><CustomerFollowUps /></ProtectedRoute>}
+            />
+            <Route
+              path="customer-follow-ups/new"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><CustomerFollowUpForm /></ProtectedRoute>}
+            />
+            <Route
+              path="customer-follow-ups/:followUpId"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><CustomerFollowUpDetail /></ProtectedRoute>}
+            />
+            <Route
+              path="customer-follow-ups/:followUpId/edit"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><CustomerFollowUpForm /></ProtectedRoute>}
             />
             {/* Outstanding Receivables reporting — Finance roles only, matching the backend's @AnyFinanceRole. */}
             <Route
