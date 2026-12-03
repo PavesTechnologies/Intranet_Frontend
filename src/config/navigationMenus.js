@@ -83,6 +83,9 @@ export const accountReceivableSubmenu = [
       { label: "Payment Confirmations", to: "/account-receivable/payment-confirmations", allowedRoles: AR_FINANCE_ROLES },
       { label: "Payment Tracking", to: "/account-receivable/payment-tracking", allowedRoles: AR_FINANCE_ROLES },
       { label: "Customer Issues", to: "/account-receivable/customer-issues", allowedRoles: AR_FINANCE_ROLES },
+      // Customer payment commitments and scheduled follow-ups — Finance roles only, as the backend enforces.
+      { label: "Promise-to-Pay", to: "/account-receivable/promise-to-pay", allowedRoles: AR_FINANCE_ROLES },
+      { label: "Customer Follow-ups", to: "/account-receivable/customer-follow-ups", allowedRoles: AR_FINANCE_ROLES },
       { label: "Payments", to: "/account-receivable/payments" },
       // Due-date aging reports and the customer ledger (dashboard, customer / invoice aging, overdue, ledger).
       // Replaces the earlier "Customer Ledger & Aging" entry, whose page used a ledger endpoint the backend does not have.
