@@ -37,20 +37,27 @@ export const resourceManagementSubmenu = [
 ];
 
 export const accountReceivableSubmenu = [
-  { label: "Dashboard", to: "/account-receivable/dashboard" },
+  // Temporarily hidden — this is the only sidebar entry that opens
+  // /account-receivable/dashboard, and both the Maker and Checker submenus are
+  // derived from this list, so commenting it here removes it for every role.
+  // The route itself still exists in App.jsx; restore by uncommenting.
+  // { label: "Dashboard", to: "/account-receivable/dashboard" },
   {
     label: "Project Billing Setup",
     to: "/account-receivable/project-billing-setup/overview",
-    children: [
-      {
-        label: "Overview",
-        to: "/account-receivable/project-billing-setup/overview",
-      },
-      {
-        label: "Billing Config Workspace",
-        to: "/account-receivable/project-billing-setup/workspace",
-      },
-    ],
+    // Child menu commented out, not deleted — the item renders as a single link
+    // to Overview for now. Both child routes still exist in App.jsx and remain
+    // reachable by URL. Restore by uncommenting the block below, unchanged:
+    // children: [
+    //   {
+    //     label: "Overview",
+    //     to: "/account-receivable/project-billing-setup/overview",
+    //   },
+    //   {
+    //     label: "Billing Config Workspace",
+    //     to: "/account-receivable/project-billing-setup/workspace",
+    //   },
+    // ],
   },
   {
     label: "Billing Approvals",
