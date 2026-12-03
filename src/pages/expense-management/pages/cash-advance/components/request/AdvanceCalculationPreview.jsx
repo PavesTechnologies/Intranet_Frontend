@@ -20,7 +20,7 @@ export default function AdvanceCalculationPreview({ preview }) {
 
       {isPlus && (
         <p className="text-[11px] leading-relaxed text-gray-600">
-          The carried-forward balance moves onto this advance when it is approved. Only the additional cash is paid out.
+          The carried-forward balance is credited to this advance when it is approved. Only the additional cash is disbursed.
         </p>
       )}
 

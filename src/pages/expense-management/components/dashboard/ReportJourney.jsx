@@ -9,13 +9,13 @@ import { formatMoney } from "@/pages/expense-management/approval-engine/constant
 
 const STEPS = {
   draft: { kpi: "draft", icon: FilePen, caption: "Not submitted yet" },
-  approval: { kpi: "approvals", icon: UserCheck, caption: "With your manager" },
-  finance: { kpi: "finance", icon: ShieldCheck, caption: "Being verified" },
-  ap: { kpi: "payment", icon: Landmark, caption: "Queued for payment" },
-  paid: { kpi: "paid", icon: BadgeCheck, caption: "Money received", done: true },
-  settled: { kpi: "settled", icon: CheckCircle2, caption: "Covered by your advance", done: true },
+  approval: { kpi: "approvals", icon: UserCheck, title: "Manager approval", caption: "Pending manager approval" },
+  finance: { kpi: "finance", icon: ShieldCheck, title: "Finance verification", caption: "Under Finance review" },
+  ap: { kpi: "payment", icon: Landmark, title: "Payment processing", caption: "Pending payment by AP" },
+  paid: { kpi: "paid", icon: BadgeCheck, title: "Reimbursed", caption: "Credited to your bank", done: true },
+  settled: { kpi: "settled", icon: CheckCircle2, title: "Settled", caption: "Adjusted against advance", done: true },
   // Approved with nothing payable and no advance involved (e.g. only non-reimbursable lines). Shown only when it has reports.
-  noPayment: { icon: CircleSlash, caption: "Nothing payable to you", done: true, onlyWhenUsed: true },
+  noPayment: { icon: CircleSlash, title: "No amount payable", caption: "Nothing to reimburse", done: true, onlyWhenUsed: true },
 };
 
 export default function ReportJourney({ pipeline = [], byKey, currency }) {
@@ -36,7 +36,7 @@ export default function ReportJourney({ pipeline = [], byKey, currency }) {
         {(returnedCount > 0 || returnedValue > 0) && (
           <span data-testid="journey-sent-back" className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-3 py-1 text-rose-700">
             <Undo2 size={12} aria-hidden="true" />
-            Sent back to you:{" "}
+            Returned to you for correction:{" "}
             <span className="font-semibold tabular-nums">
               {returnedCount > 0 ? `${returnedCount} report${returnedCount === 1 ? "" : "s"}` : formatMoney(returnedValue, currency)}
             </span>
@@ -74,7 +74,7 @@ export default function ReportJourney({ pipeline = [], byKey, currency }) {
                   </span>
                 )}
               </span>
-              <p className={`mt-2 text-sm font-semibold ${active ? "text-[#0a174e]" : "text-slate-500"}`}>{s.label}</p>
+              <p className={`mt-2 text-sm font-semibold ${active ? "text-[#0a174e]" : "text-slate-500"}`}>{STEPS[s.key].title || s.label}</p>
               <p className="text-[11px] text-slate-400">{step.caption}</p>
               <p className={`mt-1 text-xs tabular-nums ${active ? "font-semibold text-slate-700" : "text-slate-400"}`}>
                 {count} report{count === 1 ? "" : "s"}

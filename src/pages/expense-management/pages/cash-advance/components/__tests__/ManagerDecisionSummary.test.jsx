@@ -142,7 +142,7 @@ describe("manager decision summary for Finance", () => {
 
     const box = await screen.findByRole("region", { name: "Amount on approval" });
     expect(box).toHaveTextContent(/Approved advance amount\s*INR 8,000.00/);
-    expect(box).toHaveTextContent(/carried in from an earlier advance\s*− INR 3,000.00/);
+    expect(box).toHaveTextContent(/brought forward from an earlier advance\s*− INR 3,000.00/);
     expect(screen.queryByText(/Reduced by the manager/)).not.toBeInTheDocument();
     expect(screen.getByTestId("cash-on-approval")).toHaveTextContent("INR 5,000.00");
   });

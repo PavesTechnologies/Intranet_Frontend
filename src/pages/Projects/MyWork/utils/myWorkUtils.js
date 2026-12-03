@@ -123,7 +123,7 @@ export const applyFilters = (data, { selectedProjects, selectedTypes, selectedPr
   const itemMatches = (item) => {
     if (urgency) {
       const ok = urgency === "BLOCKED"
-        ? (item.statusName || "").toLowerCase().includes("block")
+        ? isBlocked(item)
         : item.urgency === urgency;
       if (!ok) return false;
     }
@@ -137,7 +137,7 @@ export const applyFilters = (data, { selectedProjects, selectedTypes, selectedPr
     .map((group) => ({ ...group, items: group.items.filter(itemMatches) }))
     .filter((group) => group.items.length > 0);
 
-  const filteredManagerItems = (data.project_MANAGERItems || []).filter(itemMatches);
+  const filteredManagerItems = getManagerItems(data).filter(itemMatches);
 
   return { ...data, projects: filteredProjects, project_MANAGERItems: filteredManagerItems };
 };
@@ -167,3 +167,45 @@ export const groupManagerItems = (items) => {
     return { ...group, urgencyFlag, overdueCount, dueTodayCount };
   });
 };
+// ── Manager-scoped items ──────────────────────────────────────────────────────
+// Jackson can serialise the backend's PROJECT_MANAGERItems field under a few
+// different spellings depending on getter naming — accept any of them.
+export const getManagerItems = (data) =>
+  data?.project_MANAGERItems
+  || data?.PROJECT_MANAGERItems
+  || data?.projectManagerItems
+  || data?.managerItems
+  || [];
+
+const isBlocked = (item) =>
+  item.urgency === "BLOCKED" || (item.statusName || "").toLowerCase().includes("block");
+
+// ── Snapshot counts computed from a flat item list ────────────────────────────
+export const computeSnapshot = (items) => {
+  const list = items || [];
+  return {
+    overdueCount:     list.filter((i) => i.urgency === "OVERDUE").length,
+    dueTodayCount:    list.filter((i) => i.urgency === "DUE_TODAY").length,
+    dueThisWeekCount: list.filter((i) => i.urgency === "DUE_THIS_WEEK").length,
+    allActiveCount:   list.length,
+    blockedCount:     list.filter(isBlocked).length,
+  };
+};
+
+// ── Where an item lives in the app ────────────────────────────────────────────
+const ISSUE_ROUTE_TYPE = { TASK: "task", STORY: "story", BUG: "bug", EPIC: "epic" };
+
+export const getItemRoute = (item) => {
+  if (!item?.projectId) return null;
+  const issueType = ISSUE_ROUTE_TYPE[item.type];
+  if (issueType && item.id != null) {
+    return `/projects/${item.projectId}/issues/${issueType}/${item.id}/view`;
+  }
+  if (item.type === "TEST_RUN" && item.cycleId) {
+    return `/projects/${item.projectId}/cycles/${item.cycleId}/runs`;
+  }
+  return `/projects/${item.projectId}`;
+};
+
+export const getProjectRoute = (projectId, tab) =>
+  projectId ? `/projects/${projectId}${tab ? `?tab=${tab}` : ""}` : null;

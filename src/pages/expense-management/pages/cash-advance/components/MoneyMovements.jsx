@@ -88,10 +88,10 @@ export async function viewProof(path) {
 }
 
 const MONEY_BOXES = [
-  { key: "paidOut", label: "Paid out to employee", box: "bg-blue-50", text: "text-blue-700" },
-  { key: "expenses", label: "Spent on approved expenses", box: "bg-violet-50", text: "text-violet-700" },
+  { key: "paidOut", label: "Disbursed to employee", box: "bg-blue-50", text: "text-blue-700" },
+  { key: "expenses", label: "Utilised against approved expenses", box: "bg-violet-50", text: "text-violet-700" },
   { key: "inApproval", label: "Expenses in approval", box: "bg-sky-50", text: "text-sky-700", onlyWhenSet: true },
-  { key: "left", label: "Left with employee", box: "bg-amber-50", text: "text-amber-700" },
+  { key: "left", label: "Unutilised balance with employee", box: "bg-amber-50", text: "text-amber-700" },
   { key: "carriedOut", label: "Carried forward", box: "bg-indigo-50", text: "text-indigo-700" },
   { key: "salaryDeducted", label: "Salary deduction", box: "bg-rose-50", text: "text-rose-700" },
   { key: "outstanding", label: "Still outstanding", box: "bg-gray-50", text: "text-gray-600" },

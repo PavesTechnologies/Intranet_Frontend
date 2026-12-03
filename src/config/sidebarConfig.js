@@ -87,6 +87,12 @@ export const XMS_APPROVALS_PAGE_ROLES = [...XMS_APPROVER_ROLES, ROLES.FINANCE, "
 export const AR_MAKER_ROLES = [ROLES.SUPER_ADMIN, ROLES.FINANCE_EXECUTIVE];
 export const AR_CHECKER_ROLES = [ROLES.FINANCE_MANAGER];
 export const AR_ALL_ROLES = [...new Set([...AR_MAKER_ROLES, ...AR_CHECKER_ROLES])];
+/**
+ * Finance roles only — the AR backend's @AnyFinanceRole (FINANCE_EXECUTIVE or
+ * FINANCE_MANAGER). Used by the received-email screens (incoming client emails,
+ * payment confirmations, customer issues), whose APIs reject every other role.
+ */
+export const AR_FINANCE_ROLES = [ROLES.FINANCE_EXECUTIVE, ROLES.FINANCE_MANAGER];
 
 /**
  * Union of every role that can see at least one Finance Management module
@@ -260,6 +266,13 @@ export const XMS_SUBMENU = [
     allowedRoles: XMS_EVERYONE,
   },
   {
+    // One page for everyone: Admin/Finance manage and assign cards, Finance Executive views them,
+    // managers see their team's cards, and every employee sees "My cards".
+    label: "Corporate Cards",
+    to: "/expense-management/corporate-cards",
+    allowedRoles: XMS_EVERYONE,
+  },
+  {
     // One page: verify, queried, and verified reports with their AP payment status.
     label: "Finance",
     to: "/expense-management/finance",
@@ -279,6 +292,12 @@ export const XMS_SUBMENU = [
     // access either, so gating the entry any wider would just show a page whose actions 403.
     label: "AP Payments",
     to: "/expense-management/ap-payments/queue",
+    allowedRoles: [AP_ROLES.AP_EXECUTIVE],
+  },
+  {
+    // Supplementary claims Finance approved, waiting for AP to record the bank payment (AP_EXECUTIVE only, like the backend).
+    label: "Supplementary Payments",
+    to: "/expense-management/ap/supplementary-payments",
     allowedRoles: [AP_ROLES.AP_EXECUTIVE],
   },
   {

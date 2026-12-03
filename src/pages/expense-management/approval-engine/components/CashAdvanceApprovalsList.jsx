@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, XCircle, Eye, DollarSign, Calendar, RefreshCw, Send, AlertCircle, ChevronRight, MessageSquareWarning } from "lucide-react";
 import { ApprovalStatusBadge, cashStatusKey } from "@/pages/expense-management/approval-engine/components/approvalStatus";
 import Button from "@/components/Button/Button";
@@ -14,6 +15,46 @@ import RowActionButton, { RowActions } from "@/pages/expense-management/approval
 import { formatTripDates } from "@/pages/expense-management/pages/cash-advance/cashAdvanceDisplay";
 import { carryForwardRequest } from "@/pages/expense-management/pages/cash-advance/carryForwardRequest";
 import { useApprovalWebSocket } from "@/pages/expense-management/approval-engine/websocket/ApprovalWebSocketProvider";
+
+const EMPTY_LIST = [];
+const EMPTY_MAP = new Map();
+
+/** Root key of every /my-approvals cash advance query; invalidate it to reload the lists and the page cards. */
+export const CASH_ADVANCE_APPROVALS_KEY = ["cashAdvanceMyApprovals"];
+
+/** Pending is the server's default (everything awaiting this user); Approved/Rejected ask for that status. */
+export const tabToCashStatus = (tab) => (tab === "approved" ? "APPROVED" : tab === "rejected" ? "REJECTED" : undefined);
+
+/**
+ * Cash advances on /my-approvals for one status, as { list, total }. Used by both the list and the Approvals page
+ * cards, so each status is fetched once. The server builds the whole list whatever the page size, so asking for one
+ * row for a count saved nothing.
+ */
+export const cashAdvanceApprovalsQuery = (status) => ({
+  queryKey: [...CASH_ADVANCE_APPROVALS_KEY, status ?? "PENDING"],
+  queryFn: async () => {
+    const res = await cashAdvanceApi.getMyApprovals({ status, size: 100 });
+    const data = res.data?.data || res.data || [];
+    const list = Array.isArray(data) ? data : data.content || data.items || [];
+    return { list, total: Array.isArray(data) ? list.length : data.totalElements ?? list.length };
+  },
+  staleTime: 30_000,
+  refetchInterval: 60_000,
+});
+
+const ACTIVE_COST_CENTERS_QUERY = {
+  queryKey: ["activeCostCentersMap"],
+  queryFn: async () => {
+    const list = await lookupService.getActiveCostCenters();
+    const map = new Map();
+    (Array.isArray(list) ? list : []).forEach((cc) => {
+      const id = cc.costCenterId || cc.id || cc.uuid;
+      if (id) map.set(String(id), cc);
+    });
+    return map;
+  },
+  staleTime: 5 * 60_000,
+};
 
 const formatMoney = (amount, currencyCode = "INR") => {
   const num = Number(amount) || 0;
@@ -392,10 +433,8 @@ export const canApproveAdvance = (adv, user, hasRole) => {
 export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab = "pending", searchTerm = "", amountFilter = "ALL", embedded = false, onRowCount, onDecided, windowStart = 0, windowEnd }) {
   const { user, hasRole } = useAuth();
   const ws = useApprovalWebSocket();
-  const [advances, setAdvances] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [costCentersMap, setCostCentersMap] = useState(new Map());
 
   // Approve Confirmation Modal
   const [approvingAdvance, setApprovingAdvance] = useState(null);
@@ -411,70 +450,29 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
   const [rejectionReason, setRejectionReason] = useState("");
   const [actionLoading, setActionLoading] = useState(false);
 
-  useEffect(() => {
-    let isMounted = true;
-    lookupService
-      .getActiveCostCenters()
-      .then((list) => {
-        if (isMounted && Array.isArray(list)) {
-          const map = new Map();
-          list.forEach((cc) => {
-            const id = cc.costCenterId || cc.id || cc.uuid;
-            if (id) map.set(String(id), cc);
-          });
-          setCostCentersMap(map);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+  // One cached cost center lookup shared by every list on the page (it used to be fetched once per list).
+  const { data: costCentersMap = EMPTY_MAP } = useQuery(ACTIVE_COST_CENTERS_QUERY);
 
   // The backend already limits /my-approvals to the caller's roles and approval scope, so the
-  // list shows whatever it returns (the same rows the card counts are based on).
-  const fetchAdvances = async () => {
-    setLoading(true);
-    try {
-      // Pending: the server's default (everything awaiting this user). Approved/Rejected ask for that status.
-      const status =
-        activeTab === "approved" ? "APPROVED" : activeTab === "rejected" ? "REJECTED" : undefined;
-      const res = await cashAdvanceApi.getMyApprovals({ status, size: 100 });
-      const data = res.data?.data || res.data || [];
-      const list = Array.isArray(data) ? data : data.content || data.items || [];
-      setAdvances(list);
-    } catch (err) {
-      console.error("Failed to load cash advance approvals:", err);
-      setAdvances([]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchAdvances();
-  }, [activeTab]);
+  // list shows whatever it returns (the same rows the card counts are based on). The query is shared
+  // with the Approvals page cards, so the cards and the list cost one request per status, not two.
+  const advancesQuery = useQuery(cashAdvanceApprovalsQuery(tabToCashStatus(activeTab)));
+  const advances = advancesQuery.data?.list ?? EMPTY_LIST;
+  const loading = advancesQuery.isPending;
+  const fetchAdvances = () => queryClient.invalidateQueries({ queryKey: CASH_ADVANCE_APPROVALS_KEY });
 
   // Keep the pending list current while the approver is on the page: reload on any approval queue
-  // or notification push, and poll as a fallback in case a push is missed.
-  const latestFetch = useRef(fetchAdvances);
-  latestFetch.current = fetchAdvances;
-
+  // or notification push (the query also polls every minute in case a push is missed).
   useEffect(() => {
     if (!ws) return undefined;
-    const refresh = () => latestFetch.current();
+    const refresh = () => queryClient.invalidateQueries({ queryKey: CASH_ADVANCE_APPROVALS_KEY });
     const unsubscribeQueue = ws.subscribe("queue-update", refresh);
     const unsubscribeNotification = ws.subscribe("notification", refresh);
     return () => {
       unsubscribeQueue();
       unsubscribeNotification();
     };
-  }, [ws]);
-
-  useEffect(() => {
-    const timer = setInterval(() => latestFetch.current(), 60_000);
-    return () => clearInterval(timer);
-  }, []);
+  }, [ws, queryClient]);
 
   const filteredAdvances = useMemo(() => {
     return advances.filter((adv) => {
@@ -809,7 +807,7 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
                     <>
                       <Row sign="" label="New cash requested" value={newCash} />
                       {includesCarryForward ? (
-                        <Row sign="+" label="Carry forward brought in" help="Balance Finance carried forward; moves in on final approval, not paid out" value={broughtIn} />
+                        <Row sign="+" label="Carry forward brought in" help="Balance brought forward by Finance; credited on final approval, not disbursed" value={broughtIn} />
                       ) : (
                         <Row sign="+" label="Outstanding brought in" help="Balance the employee still holds, rolled into this advance" value={broughtIn} />
                       )}

@@ -85,12 +85,12 @@ function ScopeKpis({ group, budget, budgetLabel, cur }) {
   const e = group.expenses;
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" data-money-kpis>
-      <Kpi icon={Wallet} tone="bg-blue-50 text-blue-600" label="Advances paid out" value={money(a.paidOut, cur)}
+      <Kpi icon={Wallet} tone="bg-blue-50 text-blue-600" label="Advances disbursed" value={money(a.paidOut, cur)}
         hint={num(a.outstanding) > 0 ? `${short(a.outstanding)} still with employees` : `${plural(a.count, "advance")} · nothing outstanding`} />
       <Kpi icon={ReceiptText} tone="bg-orange-50 text-orange-600" label="Expenses claimed" value={money(e.claimed, cur)}
         hint={num(e.inApproval) > 0 ? `${short(e.inApproval)} in approval · ${plural(e.reportCount, "report")}` : plural(e.reportCount, "report")} />
-      <Kpi icon={BadgeCheck} tone="bg-emerald-50 text-emerald-600" label="Paid to employees" value={money(e.paid, cur)}
-        hint={num(e.due) > 0 ? `${short(e.due)} approved, still due` : "Nothing due"} />
+      <Kpi icon={BadgeCheck} tone="bg-emerald-50 text-emerald-600" label="Amount reimbursed" value={money(e.paid, cur)}
+        hint={num(e.due) > 0 ? `${short(e.due)} approved, still due` : "No dues"} />
       <Kpi icon={PiggyBank} tone="bg-teal-50 text-teal-600" label={budgetLabel} value={budget ? money(budget.effectiveAvailable, cur) : "No budget set"}
         hint={budget ? `${pct(budget.used, budget.budget)}% used of ${short(budget.budget)}` : "Set one under Cost Center & Budget"} />
     </div>
@@ -134,9 +134,9 @@ function FlowChart({ points, cur }) {
   const step = STEP_WORD[data[0]?.granularity] || "period";
   const empty = !data.some((p) => p.advances > 0 || p.expenses > 0);
   return (
-    <ChartCard title="Cash advances vs expenses" subtitle={`Advances paid out and expenses claimed per ${step}`} data-money-flow-chart>
+    <ChartCard title="Cash advances vs expenses" subtitle={`Advances disbursed and expenses claimed per ${step}`} data-money-flow-chart>
       {empty ? (
-        <p className="flex h-[260px] items-center justify-center text-xs text-slate-400">No advances paid out or expenses claimed in this period.</p>
+        <p className="flex h-[260px] items-center justify-center text-xs text-slate-400">No advances disbursed or expenses claimed in this period.</p>
       ) : (
         <ResponsiveContainer width="100%" height={260}>
           <LineChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
@@ -152,7 +152,7 @@ function FlowChart({ points, cur }) {
                   <ChartTooltip
                     title={p.granularity === "WEEK" ? `Week of ${p.label}` : p.label}
                     rows={[
-                      ["Advances paid out", money(p.advances, cur), ADVANCE_COLOR],
+                      ["Advances disbursed", money(p.advances, cur), ADVANCE_COLOR],
                       ["Expenses claimed", money(p.expenses, cur), EXPENSE_COLOR],
                     ]}
                   />
@@ -160,7 +160,7 @@ function FlowChart({ points, cur }) {
               }}
             />
             <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: "#52514e" }} />
-            <Line type="monotone" dataKey="advances" name="Advances paid out" stroke={ADVANCE_COLOR} strokeWidth={2}
+            <Line type="monotone" dataKey="advances" name="Advances disbursed" stroke={ADVANCE_COLOR} strokeWidth={2}
               dot={data.length <= 31 ? { r: 3, fill: ADVANCE_COLOR, stroke: CHROME.surface, strokeWidth: 2 } : false} activeDot={{ r: 5 }} />
             <Line type="monotone" dataKey="expenses" name="Expenses claimed" stroke={EXPENSE_COLOR} strokeWidth={2}
               dot={data.length <= 31 ? { r: 3, fill: EXPENSE_COLOR, stroke: CHROME.surface, strokeWidth: 2 } : false} activeDot={{ r: 5 }} />
@@ -186,7 +186,7 @@ function CostCenterChart({ groups, cur }) {
   return (
     <ChartCard
       title="Cost center flows"
-      subtitle={more > 0 ? `The ${data.length} busiest cost centers · ${more} more in the table below` : "Advances paid out and expenses claimed per cost center"}
+      subtitle={more > 0 ? `The ${data.length} busiest cost centers · ${more} more in the table below` : "Advances disbursed and expenses claimed per cost center"}
       data-money-cost-center-chart
     >
       {!data.length ? (
@@ -204,7 +204,7 @@ function CostCenterChart({ groups, cur }) {
                 if (!on || !payload?.length) return null;
                 const p = payload[0].payload;
                 const rows = [
-                  ["Advances paid out", money(p.advances, cur), ADVANCE_COLOR],
+                  ["Advances disbursed", money(p.advances, cur), ADVANCE_COLOR],
                   ["Expenses claimed", money(p.expenses, cur), EXPENSE_COLOR],
                 ];
                 if (p.budget) rows.push(["Budget left", `${money(p.budget.effectiveAvailable, cur)} (${pct(p.budget.used, p.budget.budget)}% used)`]);
@@ -212,7 +212,7 @@ function CostCenterChart({ groups, cur }) {
               }}
             />
             <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: "#52514e" }} />
-            <Bar dataKey="advances" name="Advances paid out" fill={ADVANCE_COLOR} radius={[0, 4, 4, 0]} maxBarSize={14} />
+            <Bar dataKey="advances" name="Advances disbursed" fill={ADVANCE_COLOR} radius={[0, 4, 4, 0]} maxBarSize={14} />
             <Bar dataKey="expenses" name="Expenses claimed" fill={EXPENSE_COLOR} radius={[0, 4, 4, 0]} maxBarSize={14} />
           </BarChart>
         </ResponsiveContainer>
@@ -388,32 +388,32 @@ function EmployeeDetail({ group, departmentName, cur, onBack }) {
         </button>
       </div>
       <Flow
-        title="Cash advances: where the money went"
+        title="Cash advance utilization"
         cur={cur}
         steps={[
           { label: "Requested", value: a.requested, tone: STEP.neutral },
           { label: "Approved", value: a.approved, tone: STEP.neutral },
-          { label: "Paid out", value: a.paidOut, tone: STEP.info },
-          { label: "Carried in", value: a.carriedIn, tone: STEP.advance, note: "Balance moved from an earlier advance" },
-          { label: "Used on reports", value: a.used, tone: STEP.done },
+          { label: "Disbursed", value: a.paidOut, tone: STEP.info },
+          { label: "Brought forward (B/F)", value: a.carriedIn, tone: STEP.advance, note: "Balance brought forward from an earlier advance" },
+          { label: "Utilized against expenses", value: a.used, tone: STEP.done },
           { label: "Salary deduction", value: a.salaryDeducted, tone: STEP.stop },
-          { label: "Refunded", value: a.refunded, tone: STEP.done },
+          { label: "Repaid", value: a.refunded, tone: STEP.done },
           { label: "Carried forward", value: a.carriedOut, tone: STEP.advance },
           { label: "Outstanding", value: a.outstanding, tone: STEP.owed },
         ]}
         check={`Held ${short(held)} = used ${short(a.used)} + salary ${short(a.salaryDeducted)} + refunded ${short(a.refunded)} + carried forward ${short(a.carriedOut)} + outstanding ${short(a.outstanding)}${num(a.pendingApproval) > 0 ? ` · ${short(a.pendingApproval)} still awaiting approval` : ""}`}
       />
       <Flow
-        title="Expense claims: where the money is"
+        title="Expense claim status"
         cur={cur}
         steps={[
           { label: "Claimed", value: e.claimed, tone: STEP.neutral },
-          { label: "In approval", value: e.inApproval, tone: STEP.wait },
-          { label: "Sent back", value: e.sentBack, tone: STEP.wait },
+          { label: "Pending approval", value: e.inApproval, tone: STEP.wait },
+          { label: "Returned for correction", value: e.sentBack, tone: STEP.wait },
           { label: "Rejected", value: e.rejected, tone: STEP.stop },
           { label: "Approved", value: e.approved, tone: STEP.info },
-          { label: "Covered by advance", value: e.coveredByAdvance, tone: STEP.advance },
-          { label: "No payment due", value: e.noPaymentDue, tone: STEP.neutral },
+          { label: "Adjusted against advance", value: e.coveredByAdvance, tone: STEP.advance },
+          { label: "No amount payable", value: e.noPaymentDue, tone: STEP.neutral },
           { label: "Paid", value: e.paid, tone: STEP.done },
           { label: "Due", value: e.due, tone: STEP.owed },
         ]}
@@ -561,7 +561,7 @@ export default function EmployeeMoneyView() {
   };
 
   const moneyCols = [
-    { key: "paidOut", label: "Advances paid out", num: true, cell: (g) => short(g.advances.paidOut) },
+    { key: "paidOut", label: "Advances disbursed", num: true, cell: (g) => short(g.advances.paidOut) },
     { key: "outstanding", label: "Outstanding", num: true, cell: (g) => short(g.advances.outstanding) },
     { key: "claimed", label: "Claimed", num: true, cell: (g) => short(g.expenses.claimed) },
     { key: "paid", label: "Paid", num: true, cell: (g) => short(g.expenses.paid) },
@@ -701,13 +701,13 @@ export default function EmployeeMoneyView() {
                 </div>
                 <span className="text-[11px] text-slate-400">{t.hint}</span>
               </div>
-              <MoneyTable caption={`Money by ${shownTab}`} rows={t.rows} columns={t.columns} total={t.total} onRow={t.onRow} empty={t.empty} />
+              <MoneyTable caption={`Account summary by ${shownTab}`} rows={t.rows} columns={t.columns} total={t.total} onRow={t.onRow} empty={t.empty} />
             </div>
           )}
           <TaxSection tax={scope.tax} claimed={scope.expenses.claimed} timeline={report.timeline} review={report.taxReview} cur={cur} />
 
           <p className="text-[11px] text-slate-400">
-            Amounts in {cur}. Advances by request date (paid out on the chart by pay-out date), reports by submit date; budget for fiscal year {report.fiscalYear || "—"}.
+            Amounts in {cur}. Advances by request date (disbursed on the chart by disbursement date), reports by submit date; budget for fiscal year {report.fiscalYear || "—"}.
           </p>
         </>
       )}

@@ -29,12 +29,12 @@ import { DEFAULT_PAGE_SIZE } from "@/pages/expense-management/components/common/
 import InvoiceHandoffBadge from "../../components/expense-reports/InvoiceHandoffBadge";
 import { formatMoney, formatDate } from "../../approval-engine/constants/approvalLabels";
 import Pagination from "@/components/Pagination/pagination";
-import { financeClaimService, unwrapList } from "@/pages/expense-management/api/supplementaryClaimApi";
 import RequestTypeBadge, { reportTypeOf } from "@/pages/expense-management/components/common/RequestTypeBadge";
 import TableFilterBar from "@/pages/expense-management/components/common/TableFilterBar";
 import { HeroQuickActions } from "@/pages/expense-management/components/dashboard/DashboardHero";
 import RowActionButton, { RowActions } from "../../approval-engine/components/RowActionButton";
-import { APPROVAL_STATUS_OPTIONS, ApprovalStatusBadge, cashStatusKey, expenseStatusKey } from "../../approval-engine/components/approvalStatus";
+import { APPROVAL_STATUS_OPTIONS, ApprovalStatusBadge, cashStatusKey, expenseStatusKey, suppStatusKey } from "../../approval-engine/components/approvalStatus";
+import { supplementaryApprovalsQuery } from "../../approval-engine/components/SupplementaryApprovalsList";
 
 const EMPTY_TEXT = {
   ALL: ["Nothing to show yet.", "Reports and cash advances at every stage appear here, newest first."],
@@ -58,7 +58,7 @@ const FINANCE_QUICK_ACTIONS = [
   { key: "settlement", label: "Settlement", hint: "Settle cash advance balances", icon: "Banknote", to: "/expense-management/cash-advance/settlement", primary: true },
   { key: "reports", label: "Expense reports", hint: "All expense reports, with their status", icon: "FileText", to: "/expense-management/reports", roles: ["FINANCE", "FINANCE_EXECUTIVE", "MANAGER", "ADMIN", "SUPER_ADMIN"] },
   { key: "financeDashboard", label: "Finance dashboard", hint: "Finance Management overview", icon: "ClipboardCheck", to: "/finance/dashboard" },
-  { key: "itcRegister", label: "ITC register", hint: "GST you can claim back, for the GST return", icon: "Receipt", to: "/expense-management/finance/itc-register" },
+  { key: "itcRegister", label: "ITC register", hint: "Eligible input tax credit (ITC), for the GST return", icon: "Receipt", to: "/expense-management/finance/itc-register" },
   { key: "clientBilling", label: "Client billing", hint: "Client-billable expenses to invoice", icon: "ReceiptText", to: "/expense-management/client-billing", roles: ["FINANCE_EXECUTIVE"] },
 ];
 
@@ -190,12 +190,20 @@ export default function FinancePage() {
   const pageSize = DEFAULT_PAGE_SIZE;
   const [reviewingReport, setReviewingReport] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
-  const [paymentFilter, setPaymentFilter] = useState("");
+  // ?payment=APPROVED_FOR_PAYMENT / PAYMENT_COMPLETED opens Verified on that payment stage (the dashboard links here).
+  const [paymentFilter, setPaymentFilter] = useState(() => {
+    const p = String(searchParams.get("payment") || "").toUpperCase();
+    return ["APPROVED_FOR_PAYMENT", "PAYMENT_COMPLETED"].includes(p) ? p : "";
+  });
   // Column filters, the same bar as My Expenses and My Approvals. The cards above choose the stage.
   const EMPTY_COLUMNS = { type: "", status: "", employee: "", tax: "", amount: { min: "", max: "" }, date: { from: "", to: "" } };
   // ?tax=review (the dashboard's "Review now") opens only the reports with lines that need a tax check.
   const [columnFilters, setColumnFilters] = useState(() => ({
     ...EMPTY_COLUMNS,
+    // ?type=SUPPLEMENTARY (or another request type) opens the list on that type.
+    type: TYPE_FILTER_OPTIONS.some((o) => o.value && o.value === String(searchParams.get("type") || "").toUpperCase())
+      ? String(searchParams.get("type")).toUpperCase()
+      : "",
     tax: String(searchParams.get("tax") || "").toLowerCase() === "review" ? "REVIEW" : "",
   }));
 
@@ -213,30 +221,44 @@ export default function FinancePage() {
   const { data: directory } = useEmployeeDirectory();
 
   // Cash advances for Finance sit in the same table as expense reports. One status choice drives both.
+  // my-approvals with no status returns only advances still waiting, so a decided advance would drop off the list.
+  // The APPROVED / REJECTED reads return the ones this user decided (at whatever stage they are now), so they stay.
   const advancesQuery = useQuery({
     queryKey: ["financeCashAdvances"],
     queryFn: async () => {
-      const res = await cashAdvanceApi.getMyApprovals({ size: 100 });
-      const data = res.data?.data || res.data || [];
-      return Array.isArray(data) ? data : data.content || data.items || [];
+      const read = async (status) => {
+        const res = await cashAdvanceApi.getMyApprovals({ ...(status ? { status } : {}), size: 100 });
+        const data = res.data?.data || res.data || [];
+        return Array.isArray(data) ? data : data.content || data.items || [];
+      };
+      const [pending, approved, rejected] = await Promise.all([read(), read("APPROVED"), read("REJECTED")]);
+      const byId = new Map();
+      [...approved, ...rejected].forEach((adv) => byId.set(adv.advanceId || adv.id, { ...adv, __decided: true }));
+      // A waiting advance is listed as waiting, even if this user approved an earlier level of it.
+      pending.forEach((adv) => byId.set(adv.advanceId || adv.id, adv));
+      return [...byId.values()];
     },
     staleTime: 30_000,
   });
   const allAdvances = advancesQuery.data || [];
-
-  // Supplementary claims waiting for Finance (late or missing bills on paid reports) sit in the same table. An account
-  // without the claim permission gets a 403; the table then simply shows none rather than failing.
-  const supplementaryQuery = useQuery({
-    queryKey: ["financeSupplementaryQueue"],
-    queryFn: () => financeClaimService.queue().then(unwrapList),
-    staleTime: 30_000,
-    retry: false,
-  });
-  const pendingClaims = supplementaryQuery.data || [];
-  const claimPath = (claim) => `/expense-management/finance/supplementary-claims/${claim.claimId}`;
   const advanceIsPending = (adv) => (adv.status || "").toUpperCase().includes("FINANCE");
-  const advanceIsDone = (adv) => ["APPROVED", "DISBURSED", "SETTLED"].includes((adv.status || "").toUpperCase());
+  const advanceIsRejected = (adv) => (adv.status || "").toUpperCase() === "REJECTED";
+  // Decided by this user and past Finance's approval: approved, paid out, being settled or closed.
+  const advanceIsDone = (adv) =>
+    adv.__decided
+      ? !advanceIsPending(adv) && !advanceIsRejected(adv) && (adv.status || "").toUpperCase() !== "CANCELLED"
+      : ["APPROVED", "DISBURSED", "SETTLED"].includes((adv.status || "").toUpperCase());
   const advanceRef = (adv) => adv.advanceNumber || `ADV-${String(adv.advanceId || adv.id || "").slice(0, 8).toUpperCase()}`;
+
+  // Supplementary claims for Finance sit in the same table: waiting for Finance, and the ones this user decided.
+  // Same queries as the Approvals page; refetched on opening, since Finance decides on the claim's own screen.
+  const financeRole = { isFinance: true };
+  const suppPendingQuery = useQuery({ ...supplementaryApprovalsQuery("pending", financeRole), refetchOnMount: "always" });
+  const suppApprovedQuery = useQuery({ ...supplementaryApprovalsQuery("approved", financeRole), refetchOnMount: "always" });
+  const suppRejectedQuery = useQuery({ ...supplementaryApprovalsQuery("rejected", financeRole), refetchOnMount: "always" });
+  const suppPending = suppPendingQuery.data?.rows || [];
+  const suppApproved = suppApprovedQuery.data?.rows || [];
+  const suppRejected = suppRejectedQuery.data?.rows || [];
 
   const [approvingAdvance, setApprovingAdvance] = useState(null);
   const [rejectingAdvance, setRejectingAdvance] = useState(null);
@@ -384,7 +406,7 @@ export default function FinancePage() {
   // Pending shows what Finance must act on; Verified shows what is done. Queried has only expense reports.
   const query = searchTerm.toLowerCase();
   const advanceList = isAll
-    ? allAdvances.filter((adv) => advanceIsPending(adv) || advanceIsDone(adv))
+    ? allAdvances.filter((adv) => advanceIsPending(adv) || advanceIsDone(adv) || advanceIsRejected(adv))
     : isAdvancesTab
     ? allAdvances.filter(advanceIsPending)
     : activeTab === "VERIFIED"
@@ -393,19 +415,22 @@ export default function FinancePage() {
   const advanceTabOf = (adv) => (advanceIsPending(adv) ? "PENDING" : "VERIFIED");
   const pendingAdvanceCount = allAdvances.filter(advanceIsPending).length;
   const doneAdvanceCount = allAdvances.filter(advanceIsDone).length;
-  const pendingClaimCount = pendingClaims.length;
-  const pendingReportCount = (pendingQuery.data?.totalElements ?? 0) + pendingClaimCount;
+  const rejectedAdvanceCount = allAdvances.filter(advanceIsRejected).length;
+  // Expense reports and supplementary claims waiting for Finance's check ("To verify").
+  const pendingSuppCount = suppPending.length;
+  const pendingReportCount = (pendingQuery.data?.totalElements ?? 0) + pendingSuppCount;
   const waitingCount = pendingReportCount + pendingAdvanceCount;
   const countFor = (tab) => {
     switch (tab) {
       case "ALL":
-        return sourceQueries.reduce((sum, q) => sum + (q.data?.totalElements ?? 0), 0) + pendingClaimCount + pendingAdvanceCount + doneAdvanceCount;
+        return sourceQueries.reduce((sum, q) => sum + (q.data?.totalElements ?? 0), 0) + pendingAdvanceCount + doneAdvanceCount + rejectedAdvanceCount
+          + pendingSuppCount + suppApproved.length + suppRejected.length;
       case "PENDING":
         return pendingReportCount;
       case "ADVANCES":
         return pendingAdvanceCount;
       case "VERIFIED":
-        return (verifiedQuery.data?.totalElements ?? 0) + doneAdvanceCount;
+        return (verifiedQuery.data?.totalElements ?? 0) + doneAdvanceCount + suppApproved.length;
       default:
         return queriesByTab[tab]?.data?.totalElements ?? 0;
     }
@@ -422,17 +447,25 @@ export default function FinancePage() {
       })
   );
 
-  // Supplementary claims show under All and To verify (on its first page; that tab is paged by the server).
-  const claimList = isAll || (activeTab === "PENDING" && pageFor("PENDING") === 0) ? pendingClaims : [];
-  const visibleClaims = claimList.filter(
+  // Pending supplementary claims on All and To verify; decided ones on All, approved ones also on Verified.
+  const suppList = isAll
+    ? [...suppPending.map((c) => ({ ...c, __waiting: true })), ...suppApproved, ...suppRejected]
+    : pageFor(activeTab) > 0
+    ? [] // Server-paged tabs: the claims are listed once, on the first page.
+    : activeTab === "PENDING"
+    ? suppPending.map((c) => ({ ...c, __waiting: true }))
+    : activeTab === "VERIFIED" && !paymentFilter
+    ? suppApproved
+    : [];
+  const visibleSupp = [...new Map(suppList.map((c) => [c.claimId, c])).values()].filter(
     (c) =>
-      (!query ||
-        [c.claimNumber, c.reportNumber, c.employeeId, nameOf(c.employeeId)].some((v) => (v || "").toLowerCase().includes(query))) &&
+      (!query || [c.claimNumber, c.reportNumber, c.employeeId, nameOf(c.employeeId)].some((v) => String(v || "").toLowerCase().includes(query))) &&
       matchesColumns({
-        type: "SUPPLEMENTARY", status: "PENDING_FINANCE", employeeId: c.employeeId, employeeName: nameOf(c.employeeId),
-        amount: c.totalAmount, date: c.submittedAt || c.createdAt,
+        type: "SUPPLEMENTARY", status: suppStatusKey(c.status), employeeId: c.employeeId,
+        employeeName: nameOf(c.employeeId), amount: c.totalAmount, date: c.submittedAt || c.createdAt,
       })
   );
+  const openSupp = (c) => navigate(`/expense-management/finance/supplementary-claims/${c.claimId}`);
 
   // Type column: the request type only. A row waiting for this user gets a small pulsing dot.
   const typeCell = (kind, waiting) => (
@@ -470,7 +503,7 @@ export default function FinancePage() {
       action: (() => {
         // Finance verifies line by line, so each decision opens the review. Done reports can only be viewed.
         const pending = tabOf(item) === "PENDING";
-        const done = pending ? null : tabOf(item) === "QUERIED" ? "Sent back; waiting for the employee" : "Already verified";
+        const done = pending ? null : tabOf(item) === "QUERIED" ? "Returned for correction; pending employee response" : "Already verified";
         return (
           <RowActions>
             <RowActionButton tone="view" icon={Eye} label={`View ${item.reportNumber || "report"}`} title="View the report" onClick={() => setReviewingReport(item)} />
@@ -480,24 +513,6 @@ export default function FinancePage() {
           </RowActions>
         );
       })(),
-    })),
-    // Finance decides a supplementary claim on its own page (with the bills and receipts), so every action opens it.
-    ...visibleClaims.map((c) => ({
-      key: `supp-${c.claimId}`,
-      waiting: true,
-      type: typeCell("SUPPLEMENTARY", true),
-      employee: <EmployeeCell employeeId={c.employeeId} directory={directory} />,
-      amount: amountCell(c.totalAmount, c.currencyCode),
-      status: <ApprovalStatusBadge statusKey="PENDING_FINANCE" detail={c.claimNumber} detailTone="text-slate-500" />,
-      date: dateCell(c.submittedAt || c.createdAt),
-      action: (
-        <RowActions>
-          <RowActionButton tone="view" icon={Eye} label={`View supplementary claim ${c.claimNumber}`} title="View the claim" onClick={() => navigate(claimPath(c))} />
-          <RowActionButton tone="approve" icon={CheckCircle2} label={`Approve supplementary claim ${c.claimNumber}`} title="Open the claim to approve" onClick={() => navigate(claimPath(c))} />
-          <RowActionButton tone="clarify" icon={MessageSquareWarning} label={`Ask about supplementary claim ${c.claimNumber}`} title="Open the claim to ask for clarification" onClick={() => navigate(claimPath(c))} />
-          <RowActionButton tone="reject" icon={XCircle} label={`Reject supplementary claim ${c.claimNumber}`} title="Open the claim to reject" onClick={() => navigate(claimPath(c))} />
-        </RowActions>
-      ),
     })),
     ...visibleAdvances.map((adv) => ({
       key: `adv-${adv.advanceId || adv.id}`,
@@ -519,6 +534,29 @@ export default function FinancePage() {
         );
       })(),
     })),
+    // Finance decides a supplementary claim on its own review screen (it settles against the advance or goes to AP),
+    // so each action opens that screen. Decided claims can only be viewed.
+    ...visibleSupp.map((c) => {
+      const pending = Boolean(c.__waiting);
+      const done = pending ? null : "Already decided";
+      return {
+        key: `supp-${c.claimId}`,
+        waiting: pending,
+        type: typeCell("SUPPLEMENTARY", pending),
+        employee: <EmployeeCell employeeId={c.employeeId} directory={directory} />,
+        amount: amountCell(c.totalAmount, c.currencyCode),
+        status: <ApprovalStatusBadge statusKey={suppStatusKey(c.status)} detail={c.reportNumber ? `For ${c.reportNumber}` : null} />,
+        date: dateCell(c.submittedAt || c.createdAt),
+        action: (
+          <RowActions>
+            <RowActionButton tone="view" icon={Eye} label={`View ${c.claimNumber}`} title="View the claim" onClick={() => openSupp(c)} />
+            <RowActionButton tone="approve" icon={CheckCircle2} label={`Approve ${c.claimNumber}`} title={done || "Open the claim to approve"} disabled={!pending} onClick={() => openSupp(c)} />
+            <RowActionButton tone="clarify" icon={MessageSquareWarning} label={`Ask for clarification on ${c.claimNumber}`} title={done || "Open the claim to ask for clarification"} disabled={!pending} onClick={() => openSupp(c)} />
+            <RowActionButton tone="reject" icon={XCircle} label={`Reject ${c.claimNumber}`} title={done || "Open the claim to reject"} disabled={!pending} onClick={() => openSupp(c)} />
+          </RowActions>
+        ),
+      };
+    }),
   ];
 
   const pagerTab = activeTab;

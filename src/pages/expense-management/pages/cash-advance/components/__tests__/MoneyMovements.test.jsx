@@ -42,8 +42,8 @@ describe("MoneyMovements", () => {
     expect(screen.getAllByText("Salary deduction")).toHaveLength(2); // the total box and the payroll row
     expect(screen.getByText("UTR123")).toBeInTheDocument();
     expect(screen.getByText("PAY-7")).toBeInTheDocument();
-    expect(screen.getByText("Spent on approved expenses")).toBeInTheDocument();
-    expect(screen.getByText("Left with employee")).toBeInTheDocument();
+    expect(screen.getByText("Utilised against approved expenses")).toBeInTheDocument();
+    expect(screen.getByText("Unutilised balance with employee")).toBeInTheDocument();
     expect(screen.getByText("Carried forward")).toBeInTheDocument();
     expect(screen.getByText("Still outstanding")).toBeInTheDocument();
   });
@@ -68,7 +68,7 @@ describe("MoneyMovements with expenses in approval", () => {
 
     const box = (label) => screen.getByText(label).parentElement.textContent;
     expect(box("Expenses in approval")).toContain("INR 3,450.00");
-    expect(box("Left with employee")).toContain("INR 550.00");
+    expect(box("Unutilised balance with employee")).toContain("INR 550.00");
     expect(box("Still outstanding")).toContain("INR 550.00");
   });
 });

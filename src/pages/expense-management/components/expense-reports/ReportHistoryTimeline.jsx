@@ -9,7 +9,7 @@ const EVENT_LABELS = {
   REPORT_SUBMITTED: "Submitted",
   LEVEL_ACTIVATED: "Sent for approval",
   LINE_ITEM_REVIEWED: "Line reviewed by approver",
-  REPORT_AWAITING_CORRECTION: "Sent back for correction",
+  REPORT_AWAITING_CORRECTION: "Returned for correction",
   VERIFICATION_QUERY_RAISED: "Finance requested a correction",
   LINE_ITEM_REOPENED: "Line sent for review again",
   REPORT_RESUMED: "Resubmitted after correction",

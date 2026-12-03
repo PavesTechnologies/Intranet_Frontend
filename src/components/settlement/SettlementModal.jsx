@@ -166,7 +166,7 @@ export default function SettlementModal({ isOpen, advance, loading = false, onCl
                   {balanceIsDue
                     ? "Employee repayment due"
                     : advance.owedToEmployee > 0
-                      ? `Company owes employee ${formatMoney(advance.owedToEmployee, cur)}`
+                      ? `Payable to employee: ${formatMoney(advance.owedToEmployee, cur)}`
                       : "Nothing outstanding"}
                 </p>
               </div>

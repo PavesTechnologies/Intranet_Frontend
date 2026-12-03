@@ -24,21 +24,21 @@ describe("My Advances: where each advance's money went", () => {
 
   it("salary deduction: paid out 8,000, used 5,474, salary deduction 2,526, nothing left", () => {
     expect(labels(advanceMovementLines({ ...base, disbursed: 8000, consumed: 5474, approvedConsumed: 5474, salaryDeducted: 2526 }, 0)))
-      .toEqual(["Paid out 8000", "Used on reports 5474", "Salary deduction 2526", "Remaining 0"]);
+      .toEqual(["Disbursed 8000", "Utilised against claims 5474", "Salary deduction 2526", "Remaining 0"]);
   });
 
   it("carry forward: paid out 4,000, used 3,450, 550 carried forward", () => {
     expect(labels(advanceMovementLines({ ...base, disbursed: 4000, consumed: 3450, approvedConsumed: 3450, carriedForward: 550 }, 0)))
-      .toEqual(["Paid out 4000", "Used on reports 3450", "Carried forward 550", "Remaining 0"]);
+      .toEqual(["Disbursed 4000", "Utilised against claims 3450", "Carried forward 550", "Remaining 0"]);
   });
 
   it("expenses on a draft report are shown apart and do not reduce the balance", () => {
     expect(labels(advanceMovementLines({ ...base, disbursed: 10000, consumed: 370, approvedConsumed: 0 }, 10000)))
-      .toEqual(["Paid out 10000", "Used on reports 0", "In reports not approved yet 370", "Remaining 10000"]);
+      .toEqual(["Disbursed 10000", "Utilised against claims 0", "In reports not approved yet 370", "Remaining 10000"]);
   });
 
   it("carried-in money is shown with the cash paid out", () => {
     expect(labels(advanceMovementLines({ ...base, disbursed: 2000, carriedIn: 1518 }, 3518)))
-      .toEqual(["Paid out 2000", "+ Carried in 1518", "Used on reports 0", "Remaining 3518"]);
+      .toEqual(["Disbursed 2000", "+ Brought forward 1518", "Utilised against claims 0", "Remaining 3518"]);
   });
 });

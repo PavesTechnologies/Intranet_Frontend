@@ -1467,12 +1467,12 @@ export default function CostCenterManagementPage() {
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
             {[
               ["Total Budget", budgetBreakdown.total, "text-gray-900", "Budget amount plus rollover"],
-              ["Actual Utilized", budgetBreakdown.actualUtilized, "text-red-600", "Money actually spent on expenses"],
+              ["Actual Utilized", budgetBreakdown.actualUtilized, "text-red-600", "Actual utilisation against expenses"],
               ["Reserved / Allocated", budgetBreakdown.reserved, "text-amber-700", "Submitted reports awaiting payment"],
               ["Cash Advance Amount", budgetBreakdown.cashAdvance, "text-indigo-700", "Approved advance principal"],
               ["Cash Advance Fee", budgetBreakdown.cashAdvanceFee, "text-indigo-700", "Company-paid advance fees"],
               ["Total Budget Impact", budgetBreakdown.impact, "text-indigo-900", "Advance principal plus fees, each counted once"],
-              ["Remaining Available", budgetBreakdown.remaining, "text-green-600", "Left to spend after reserved amounts"],
+              ["Remaining Available", budgetBreakdown.remaining, "text-green-600", "Available balance after reserved amounts"],
             ].map(([label, value, tone, hint]) => (
               <div key={label} title={hint} className="rounded-lg border border-gray-100 bg-gray-50 p-3">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">{label}</p>
@@ -2120,7 +2120,7 @@ export default function CostCenterManagementPage() {
               label={isBelowWarningThreshold(viewBudget) ? "Available to Spend (below warning threshold)" : "Available to Spend"}
               value={formatAmount(viewBudget.effectiveAvailable ?? viewBudget.availableBudget)}
             />
-            <DetailRow icon={<PiggyBank className="h-5 w-5" />} label="Left After Payments" value={formatAmount(viewBudget.availableBudget)} />
+            <DetailRow icon={<PiggyBank className="h-5 w-5" />} label="Available Balance" value={formatAmount(viewBudget.availableBudget)} />
             <DetailRow icon={<TrendingDown className="h-5 w-5" />} label="Reserved (awaiting approval or payment)" value={formatAmount(viewBudget.reservedAmount ?? 0)} />
             <DetailRow icon={<Wallet className="h-5 w-5" />} label="Cash Advance Allocated (approved, already deducted)" value={formatAmount(viewBudget.cashAdvanceAllocated ?? 0)} />
             <DetailRow icon={<TrendingDown className="h-5 w-5" />} label="Consumed Budget" value={formatAmount(viewConsumed)} />

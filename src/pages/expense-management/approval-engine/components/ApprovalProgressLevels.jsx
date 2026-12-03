@@ -15,8 +15,8 @@ const NODE_META = {
 const DECISION_VERB = {
   APPROVED: "Approved",
   VERIFIED: "Verified",
-  NEEDS_CORRECTION: "Sent back for correction",
-  QUERIED: "Sent back for correction",
+  NEEDS_CORRECTION: "Returned for correction",
+  QUERIED: "Returned for correction",
   REJECTED: "Rejected",
 };
 

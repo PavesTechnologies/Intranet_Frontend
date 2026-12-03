@@ -298,17 +298,7 @@ export default function SalaryDeductionPanel({ advanceId, outstanding, currencyC
                         onChange={(e) => setResult({ ...result, payrollMonthProcessed: e.target.value })}
                       />
                     </Field>
-                    <Field id={`result-ref-${request.payrollRequestId}`} label="Payroll confirmation reference" required={false}>
-                      <input
-                        id={`result-ref-${request.payrollRequestId}`}
-                        type="text"
-                        maxLength={100}
-                        className={confirmationInputClass}
-                        value={result.payrollReference}
-                        onChange={(e) => setResult({ ...result, payrollReference: e.target.value })}
-                      />
-                    </Field>
-                    <Field id={`result-evidence-type-${request.payrollRequestId}`} label="Evidence type (if no reference)" required={false} error={resultErrors.evidenceType}>
+                    <Field id={`result-evidence-type-${request.payrollRequestId}`} label="Evidence type" error={resultErrors.evidenceType}>
                       <select
                         id={`result-evidence-type-${request.payrollRequestId}`}
                         className={confirmationInputClass}
@@ -323,23 +313,13 @@ export default function SalaryDeductionPanel({ advanceId, outstanding, currencyC
                         ))}
                       </select>
                     </Field>
-                    <Field id={`result-file-${request.payrollRequestId}`} label="Evidence file (PDF, JPG or PNG)" required={false} error={resultErrors.evidence}>
+                    <Field id={`result-file-${request.payrollRequestId}`} label="Evidence file (PDF, JPG or PNG)" error={resultErrors.evidence}>
                       <input
                         id={`result-file-${request.payrollRequestId}`}
                         type="file"
                         accept=".pdf,.jpg,.jpeg,.png"
                         className={fileInputClass}
                         onChange={(e) => setResult({ ...result, evidenceFile: e.target.files?.[0] || null })}
-                      />
-                    </Field>
-                    <Field id={`result-note-${request.payrollRequestId}`} label="Evidence note" required={false}>
-                      <input
-                        id={`result-note-${request.payrollRequestId}`}
-                        type="text"
-                        maxLength={500}
-                        className={confirmationInputClass}
-                        value={result.evidenceNote}
-                        onChange={(e) => setResult({ ...result, evidenceNote: e.target.value })}
                       />
                     </Field>
                   </div>

@@ -25,6 +25,7 @@ import MyDelegateCard from "../components/MyDelegateCard";
 import ExpenseReviewPanel from "../components/ExpenseReviewPanel";
 import { DEFAULT_PAGE_SIZE } from "@/pages/expense-management/components/common/pagination";
 import Pagination from "@/components/Pagination/pagination";
+import RequestTypeBadge, { reportTypeOf } from "@/pages/expense-management/components/common/RequestTypeBadge";
 
 // Embedded in the approvals table: the page owns paging, so this list fetches a full batch and shows the slice it is given.
 const EMBEDDED_FETCH_SIZE = 100;
@@ -110,6 +111,8 @@ export default function PendingApprovalsPage({
   const pageSize = embedded ? EMBEDDED_FETCH_SIZE : DEFAULT_PAGE_SIZE;
   const [expandedReportId, setExpandedReportId] = useState(null);
   const [rejectingReport, setRejectingReport] = useState(null);
+  // A report whose lines have policy violations: approving it all at once needs one justification.
+  const [approvingFlagged, setApprovingFlagged] = useState(null);
   const [reviewingItem, setReviewingItem] = useState(null);
 
   useApprovalLiveSync();
@@ -226,12 +229,21 @@ export default function PendingApprovalsPage({
     );
   };
 
-  const handleBulkApprove = (reportId) => {
-    bulkApprove.mutate(reportId, {
-      onSuccess: () => showStatusToast("Report approved", "success"),
+  const handleBulkApprove = (reportId, justification) => {
+    bulkApprove.mutate(justification ? { reportId, justification } : reportId, {
+      onSuccess: () => {
+        showStatusToast(justification ? "Exceptions authorized and every line approved" : "Report approved", "success");
+        setApprovingFlagged(null);
+      },
       onError: (err) => showStatusToast(err.response?.data?.message || "Approve failed", "error"),
     });
   };
+
+  // The policy warnings on a report's lines, for the justification prompt.
+  const violationsOf = (item) =>
+    (item?.relevantLines || []).flatMap((l) =>
+      (l.source?.policyViolations || []).map((v) => `${l.source?.merchantName || "Line"}: ${v.message}`)
+    );
 
   const renderActions = (item) => {
     // The policy warning is already shown in the Status column, so the actions stay a single tidy row.
@@ -242,9 +254,9 @@ export default function PendingApprovalsPage({
           tone="approve"
           icon={CheckCircle2}
           label="Approve"
-          title={!item.eligibleForBulkApprove ? "Has open policy violations — review and act line-by-line instead." : "Approve"}
-          disabled={isMutating || !item.eligibleForBulkApprove}
-          onClick={() => handleBulkApprove(item.reportId)}
+          title={!item.eligibleForBulkApprove ? "Approve every line: give one justification for the policy warnings" : "Approve every line"}
+          disabled={isMutating}
+          onClick={() => (item.eligibleForBulkApprove ? handleBulkApprove(item.reportId) : setApprovingFlagged(item))}
         />
         <RowActionButton
           tone="clarify"
@@ -283,7 +295,7 @@ export default function PendingApprovalsPage({
                                 onClick={(e) => e.stopPropagation()}
                                 onChange={() => toggleSelected(item.reportId)}
                               />
-                              <span className="inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">Expense</span>
+                              <RequestTypeBadge type={reportTypeOf(item)} />
                             </div>
                           </td>
                           <td className="px-2.5 py-1.5 text-left align-middle">
@@ -327,7 +339,7 @@ export default function PendingApprovalsPage({
                             <td colSpan={9} className="bg-gray-50/60 p-0">
                               {flagged && (
                                 <p className="flex items-center gap-1.5 text-xs text-amber-700 px-4 pt-3">
-                                  <ShieldAlert className="h-3.5 w-3.5" /> Has open policy violations - not eligible for one-click Approve.
+                                  <ShieldAlert className="h-3.5 w-3.5" /> Has policy warnings. Approve lines one by one below, or use the main Approve with one justification for all of them.
                                 </p>
                               )}
                               <LineItemReviewPanel
@@ -349,6 +361,21 @@ export default function PendingApprovalsPage({
 
   const modals = createPortal(
     <>
+      <CommentPromptModal
+        key={approvingFlagged?.reportId || "approve-flagged"}
+        isOpen={!!approvingFlagged}
+        title={`Approve every line of ${approvingFlagged?.reportNumber ?? "this report"}`}
+        description={`${violationsOf(approvingFlagged).length} policy warning${violationsOf(approvingFlagged).length === 1 ? "" : "s"} on this report. Your justification is recorded as the approver's exception on each of them, the same as "Authorize Exception", and then every line is approved.`}
+        contextLabel={violationsOf(approvingFlagged).join("  •  ") || undefined}
+        placeholder="Why these exceptions are acceptable (required)"
+        minLength={20}
+        confirmLabel="Authorize & Approve All"
+        confirmVariant="success"
+        isLoading={bulkApprove.isPending}
+        onCancel={() => setApprovingFlagged(null)}
+        onConfirm={(justification) => handleBulkApprove(approvingFlagged.reportId, justification)}
+      />
+
       <CommentPromptModal
         isOpen={!!rejectingReport}
         title={`Reject report ${rejectingReport?.reportNumber ?? ""}`}

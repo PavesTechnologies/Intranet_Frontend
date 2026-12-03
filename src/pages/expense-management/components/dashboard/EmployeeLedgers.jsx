@@ -196,17 +196,17 @@ function BankSplit({ px, byKey, currency }) {
   const paid = num(byKey, `${px}Paid`);
   const shared = { byKey, currency };
   const parts = [
-    { label: "Paid", value: paid, color: COLOR.done },
-    { label: "Waiting for AP", value: waiting, color: COLOR.waiting },
-    { label: "Not yet with AP", value: toSend, color: COLOR.idle },
+    { label: "Disbursed", value: paid, color: COLOR.done },
+    { label: "Pending payment", value: waiting, color: COLOR.waiting },
+    { label: "Pending release to AP", value: toSend, color: COLOR.idle },
   ];
   return (
     <div className="mt-2">
       <Bar base={payable} parts={parts} />
       <div className="mt-1 divide-y divide-slate-100">
-        <Line kpi={`${px}ToSendAp`} label="Not yet with AP" note="Approved, not sent to AP yet" indent dot={COLOR.idle} pct={share(toSend, payable)} {...shared} />
-        <Line kpi={`${px}PendingAp`} label="Waiting for AP" note="Sent to AP, not paid yet" indent dot={COLOR.waiting} pct={share(waiting, payable)} {...shared} />
-        <Line kpi={`${px}Paid`} label="Paid" note="In your bank account" indent dot={COLOR.done} pct={share(paid, payable)} {...shared} />
+        <Line kpi={`${px}ToSendAp`} label="Pending release to AP" note="Approved, not yet released for payment" indent dot={COLOR.idle} pct={share(toSend, payable)} {...shared} />
+        <Line kpi={`${px}PendingAp`} label="Pending payment" note="Released to Accounts Payable, awaiting payment" indent dot={COLOR.waiting} pct={share(waiting, payable)} {...shared} />
+        <Line kpi={`${px}Paid`} label="Disbursed" note="Credited to your bank account" indent dot={COLOR.done} pct={share(paid, payable)} {...shared} />
       </div>
     </div>
   );
@@ -226,20 +226,20 @@ export function DirectExpenseCard({ ledger, byKey, currency }) {
       anchor={SECTION.direct}
       tile="bg-[#0A0082]/10 text-[#0A0082]"
       headline={
-        <Headline label="To your bank" value={payable} currency={currency} note={payable > 0 ? `${share(paid, payable)}% already paid` : "Nothing approved yet"} />
+        <Headline label="Reimbursable amount" value={payable} currency={currency} note={payable > 0 ? `${share(paid, payable)}% already paid` : "Nothing approved yet"} />
       }
     >
       <div className="mt-4 divide-y divide-dashed divide-slate-200">
         <div>
-          <Line kpi="drClaimed" label="Claimed" note="Bills you submitted" strong {...shared} />
-          <Line kpi="drNotApproved" label="Not approved yet" note="Pending, returned or rejected" minus {...shared} />
+          <Line kpi="drClaimed" label="Claimed amount" note="Total expenses submitted" strong {...shared} />
+          <Line kpi="drNotApproved" label="Pending approval" note="Under review, returned or rejected" minus {...shared} />
         </div>
         <div className="pt-1">
-          <Line kpi="drPayable" label="Approved, to your bank" note="AP pays all of it to you" result {...shared} />
+          <Line kpi="drPayable" label="Approved for reimbursement" note="Payable in full by Accounts Payable" result {...shared} />
         </div>
       </div>
       <div className="mt-3">
-        <SectionLabel>Where it is now</SectionLabel>
+        <SectionLabel>Payment status</SectionLabel>
         <BankSplit px="dr" {...shared} />
       </div>
     </Card>
@@ -249,23 +249,17 @@ export function DirectExpenseCard({ ledger, byKey, currency }) {
 // ---- Cash advance: the advance money, then the bills settled against it.
 export function CashAdvanceCard({ ledger, byKey, currency }) {
   const received = num(byKey, "caDisbursed");
-  // Carried in from an earlier advance: held, but not cash paid out. What was held = received + carried in.
-  const carriedIn = num(byKey, "caCarriedIn");
-  const held = received + carriedIn;
-  const cut = num(byKey, "caCut");
   const used = num(byKey, "caUsedOnBills");
   const returned = num(byKey, "caReturned");
   const carried = num(byKey, "caCarriedForward");
-  // Carried-in balance inside advances already paid out: held by you, but never new cash, so not in "received".
-  const carriedInReceived = num(byKey, "caCarriedInReceived");
+  const carriedIn = num(byKey, "caCarriedIn");
   const awaiting = num(byKey, "caAwaitingApproval");
-  const reduced = num(byKey, "caReducedOnApproval");
-  const increased = num(byKey, "caIncreasedOnApproval");
-  // The request form's total already includes the earlier balance (new cash + carried in), and the backend's "approved"
-  // includes it too. So "Requested" shows that same total as one figure: never below approved unless increased.
-  const requestedTotal = byKey.caRequested ? num(byKey, "caRequested") + carriedIn : null;
+  // An approver can only approve the full amount or less (never more), so the approval steps only ever take away.
+  const reduced = num(byKey, "caCut");
+  // Requested, approved and received are all new cash. A balance carried in from an earlier advance is not requested
+  // cash, so it is named in the note and kept out of the approval steps.
   // Approved new cash not yet paid out (approved advances awaiting disbursement, or paid out short).
-  const notPaidOut = byKey.caApproved && byKey.caDisbursed ? num(byKey, "caApproved") - carriedIn - received : 0;
+  const notPaidOut = byKey.caApproved && byKey.caDisbursed ? num(byKey, "caApproved") - received : 0;
   const outstanding = num(byKey, "caOutstanding");
   const fromAdvance = num(byKey, "avAdvanceOffset");
   const extra = num(byKey, "avPayable");
@@ -278,16 +272,16 @@ export function CashAdvanceCard({ ledger, byKey, currency }) {
   const [showApproval, setShowApproval] = useState(false);
   const [showBills, setShowBills] = useState(false);
   const parts = [
-    { label: "Used on bills", value: used, color: COLOR.done },
-    { label: "Returned", value: returned, color: COLOR.returned },
+    { label: "Utilized against expenses", value: used, color: COLOR.done },
+    { label: "Amount repaid", value: returned, color: COLOR.returned },
     ...(carried > 0 ? [{ label: "Carried forward", value: carried, color: COLOR.idle }] : []),
-    { label: "Still to settle", value: outstanding, color: COLOR.waiting },
+    { label: "Outstanding balance", value: outstanding, color: COLOR.waiting },
   ];
   const warnings = (
     <>
       {differs(gap, 0) && (
         <Warning data-record-gap>
-          Advance records differ by <b className="tabular-nums">{formatMoney(Math.abs(gap), currency)}</b>: the amount recorded as paid out
+          Advance records differ by <b className="tabular-nums">{formatMoney(Math.abs(gap), currency)}</b>: the amount recorded as disbursed
           does not match the approved advance. Ask Finance to correct it.
         </Warning>
       )}
@@ -310,18 +304,18 @@ export function CashAdvanceCard({ ledger, byKey, currency }) {
       warnings={warnings}
       headline={
         <Headline
-          label="Still to settle"
+          label="Outstanding balance"
           value={outstanding}
           currency={currency}
-          note={received > 0 ? `${share(received + carriedInReceived - outstanding, received + carriedInReceived)}% of received is accounted for` : "No advance received yet"}
+          note={received > 0 ? `${share(received - outstanding, received)}% of the disbursed amount settled` : "No advance disbursed"}
         />
       }
     >
       <div className="mt-3">
-        <SectionLabel>Advance money, where it went</SectionLabel>
+        <SectionLabel>Advance utilization</SectionLabel>
         <div className="mt-2">
-          <Bar base={received + carriedInReceived} parts={parts} />
-          <Legend parts={parts} base={received + carriedInReceived} />
+          <Bar base={received} parts={parts} />
+          <Legend parts={parts} base={received} />
         </div>
       </div>
 
@@ -330,52 +324,45 @@ export function CashAdvanceCard({ ledger, byKey, currency }) {
           <div id="ca-approval-steps" hidden={!showApproval}>
             <Line
               kpi="caRequested"
-              label="Requested"
-              note={carriedIn > 0 ? `What you asked for, including ${formatMoney(carriedIn, currency)} from your earlier advance` : "What you asked for"}
-              value={requestedTotal}
+              label="Requested amount"
+              note={carriedIn > 0 ? `New cash you asked for. The ${formatMoney(carriedIn, currency)} brought forward from your earlier advance is not counted here` : "What you asked for"}
               muted
               {...shared}
             />
             {awaiting > 0 && (
-              <Line kpi="caAwaitingApproval" label="Awaiting approval" note="Still with your manager or Finance" minus muted {...shared} />
+              <Line kpi="caAwaitingApproval" label="Pending approval" note="Under review by your manager or Finance" minus muted {...shared} />
             )}
             {reduced > 0 && (
-              <Line kpi="caReducedOnApproval" label="Reduced on approval" note="Approver approved less than you asked" minus muted {...shared} />
-            )}
-            {increased > 0 && (
-              <Line kpi="caIncreasedOnApproval" label="Increased on approval" note="Approved more than you asked" plus muted {...shared} />
+              <Line kpi="caCut" label="Approval reduction" note="Approved below the requested amount" minus muted {...shared} />
             )}
           </div>
-          <Line kpi="caApproved" label="Approved" note="Manager and Finance approved" muted {...shared} />
-          <FoldToggle open={showApproval} onToggle={() => setShowApproval((v) => !v)} label="How was this approved?" controls="ca-approval-steps" />
+          <Line kpi="caApproved" label="Approved amount" note="Approved by your manager and Finance" muted {...shared} />
+          <FoldToggle open={showApproval} onToggle={() => setShowApproval((v) => !v)} label="Approval breakdown" controls="ca-approval-steps" />
         </div>
         <div className="pt-1">
           {differs(notPaidOut, 0) && notPaidOut > 0 && (
-            <Line kpi="caNotPaidOut" label="Not yet paid out" note="Approved, still to be paid to you" value={notPaidOut} minus muted {...shared} />
+            <Line kpi="caNotPaidOut" label="Pending disbursement" note="Approved, not yet disbursed" value={notPaidOut} minus muted {...shared} />
           )}
-          <Line kpi="caDisbursed" label="Received" note="Advance paid out to you" strong {...shared} />
-          {carriedInReceived > 0 && (
-            <Line kpi="caCarriedInReceived" label="Carried in" note="Balance moved over from your earlier advance" plus {...shared} />
-          )}
-          <Line kpi="caUsedOnBills" label="Used on bills" note="Approved bills paid from it" minus dot={COLOR.done} {...shared} />
-          <Line kpi="caReturned" label="Returned by you" note="Cash you paid back" minus dot={COLOR.returned} {...shared} />
-          {carried > 0 && <Line kpi="caCarriedForward" label="Carried forward" note="Moved to your next advance" minus dot={COLOR.idle} {...shared} />}
+          <Line kpi="caDisbursed" label="Amount disbursed" note="Advance credited to you" strong {...shared} />
+          <Line kpi="caUsedOnBills" label="Utilized against expenses" note="Approved expenses adjusted against the advance" minus dot={COLOR.done} {...shared} />
+          <Line kpi="caReturned" label="Amount repaid" note="Refunded by you or recovered through payroll" minus dot={COLOR.returned} {...shared} />
+          {carried > 0 && <Line kpi="caCarriedForward" label="Carried forward" note="Held for or transferred to a subsequent advance" minus dot={COLOR.idle} {...shared} />}
         </div>
         <div className="pt-1">
-          <Line kpi="caOutstanding" label="Still to settle" note="Submit bills or return this" result {...shared} />
+          <Line kpi="caOutstanding" label="Outstanding balance" note="To be settled by expenses or repayment" result {...shared} />
         </div>
       </div>
 
       <div className="mt-4">
-        <SectionLabel>Bills against your advance</SectionLabel>
+        <SectionLabel>Expenses against advance</SectionLabel>
         <div className="mt-1 divide-y divide-dashed divide-slate-200">
           <div id="ca-bill-lines" hidden={!showBills}>
-            <Line kpi="avClaimed" label="Claimed" note="Bills linked to an advance" muted {...shared} />
-            <Line kpi="avApproved" label="Approved" note="Approved bills" strong {...shared} />
-            <Line kpi="avAdvanceOffset" label="Paid from advance" note="Not paid to your bank" minus {...shared} />
+            <Line kpi="avClaimed" label="Claimed amount" note="Expenses claimed against the advance" muted {...shared} />
+            <Line kpi="avApproved" label="Approved amount" note="Approved expenses" strong {...shared} />
+            <Line kpi="avAdvanceOffset" label="Adjusted against advance" note="Settled from the advance, not paid to your bank" minus {...shared} />
           </div>
           <div className="pt-1">
-            <Line kpi="avPayable" label="Extra, to your bank" note="Bills above your advance" result {...shared} />
+            <Line kpi="avPayable" label="Excess reimbursable" note="Expenses above the advance, paid to your bank" result {...shared} />
           </div>
         </div>
         {extra > 0 && (
@@ -386,7 +373,7 @@ export function CashAdvanceCard({ ledger, byKey, currency }) {
         <FoldToggle
           open={showBills}
           onToggle={() => setShowBills((v) => !v)}
-          label="Show bills"
+          label="Show expenses"
           controls={extra > 0 ? "ca-bill-lines ca-bill-split" : "ca-bill-lines"}
         />
       </div>
@@ -399,7 +386,7 @@ export function CashAdvanceCard({ ledger, byKey, currency }) {
           <span>
             <span className="font-semibold">{formatMoney(Math.abs(unmatched), currency)}</span>{" "}
             {unmatched > 0
-              ? "was carried into your advances but is not recorded as carried out of any other advance, so your outstanding balance may be too high by this amount."
+              ? "was brought forward into your advances but is not recorded as carried forward from any other advance, so your outstanding balance may be too high by this amount."
               : "was carried out of your advances but not into another advance."}{" "}
             Ask Finance to review the carry-forward on your advances.
           </span>
@@ -433,24 +420,24 @@ export function TotalCard({ ledger, byKey, currency }) {
     >
       <div className="mt-4 grid gap-x-8 gap-y-2 lg:grid-cols-2">
         <div className="divide-y divide-dashed divide-slate-200">
-          <SectionLabel>Approved, by flow</SectionLabel>
+          <SectionLabel>Approved, by type</SectionLabel>
           <div className="pt-1">
-            <Line kpi="drApproved" label="Direct expenses" note="Approved, not linked to an advance" {...shared} />
-            <Line kpi="avApproved" label="Against your advance" note="Approved, linked to an advance" plus {...shared} />
+            <Line kpi="drApproved" label="Direct reimbursements" note="Approved, not linked to an advance" {...shared} />
+            <Line kpi="avApproved" label="Advance-linked expenses" note="Approved, linked to an advance" plus {...shared} />
           </div>
           <div className="pt-1">
-            <Line kpi="erApproved" label="Total approved" note="Direct + against advance" result {...shared} />
+            <Line kpi="erApproved" label="Total approved" note="Direct + advance-linked" result {...shared} />
           </div>
         </div>
         <div className="divide-y divide-dashed divide-slate-200">
-          <SectionLabel>How it was paid</SectionLabel>
+          <SectionLabel>Settlement mode</SectionLabel>
           <div className="pt-1">
-            <Line kpi="erAdvanceOffset" label="Paid from advance" note="Used your cash advance" dot={COLOR.done} {...shared} />
-            <Line kpi="erPaid" label="Paid to your bank" note="Direct + extra above advance" dot={COLOR.done} {...shared} />
-            <Line kpi="erPending" label="On its way to your bank" note="Approved, not paid yet" dot={COLOR.waiting} value={pending} {...shared} />
+            <Line kpi="erAdvanceOffset" label="Adjusted against advance" note="Settled from your cash advance" dot={COLOR.done} {...shared} />
+            <Line kpi="erPaid" label="Amount reimbursed" note="Direct + excess over advance" dot={COLOR.done} {...shared} />
+            <Line kpi="erPending" label="Pending disbursement" note="Approved, not yet paid" dot={COLOR.waiting} value={pending} {...shared} />
           </div>
           <div className="pt-1">
-            <Line kpi="caOutstanding" label="Advance still to settle" note="Submit bills or return this" muted {...shared} />
+            <Line kpi="caOutstanding" label="Outstanding advance balance" note="To be settled by expenses or repayment" muted {...shared} />
           </div>
         </div>
       </div>

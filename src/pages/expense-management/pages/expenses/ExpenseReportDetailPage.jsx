@@ -27,6 +27,7 @@ import {
   ZoomOut,
   RotateCcw,
   RotateCw,
+  CreditCard,
 } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import { PageCard, PageCardContent } from "@/components/Cards/PageCard";
@@ -117,6 +118,7 @@ import { useClientPagination } from "@/pages/expense-management/components/commo
 import Pagination from "@/components/Pagination/pagination";
 import { XMS_BASE_URL } from "@/pages/expense-management/api/xmsBaseUrl";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
+import CorporateCardField, { companyCardChip, companyCardLabel, paymentMethodText } from "@/pages/expense-management/components/expense-reports/CorporateCardField";
 
 const formatDate = (value) => {
   if (!value) return "—";
@@ -212,10 +214,13 @@ export default function ExpenseReportDetailPage() {
   const [report, setReport] = useState(null);
   // The cash advance this report is linked to, shown at the top so the balance is visible while the report is reviewed.
   const [linkedAdvance, setLinkedAdvance] = useState(null);
+  // Expenses already claimed against the same advance on OTHER reports, so "not yet covered" accounts for them too.
+  const [otherReportsClaimed, setOtherReportsClaimed] = useState(0);
 
   useEffect(() => {
     if (!report?.cashAdvanceId) {
       setLinkedAdvance(null);
+      setOtherReportsClaimed(0);
       return;
     }
     let cancelled = false;
@@ -227,10 +232,23 @@ export default function ExpenseReportDetailPage() {
       .catch(() => {
         if (!cancelled) setLinkedAdvance(null);
       });
+    Promise.resolve()
+      .then(() => cashAdvanceApi.getUtilization(report.cashAdvanceId))
+      .then((res) => {
+        const usage = res?.data?.data ?? res?.data ?? null;
+        const others = (Array.isArray(usage?.linkedReports) ? usage.linkedReports : [])
+          .filter((r) => String(r?.reportId) !== String(reportId))
+          .filter((r) => !["REJECTED", "CANCELLED"].includes(String(r?.reportStatus || "").toUpperCase()))
+          .reduce((sum, r) => sum + (Number(r?.claimedAmount) || 0), 0);
+        if (!cancelled) setOtherReportsClaimed(others);
+      })
+      .catch(() => {
+        if (!cancelled) setOtherReportsClaimed(0);
+      });
     return () => {
       cancelled = true;
     };
-  }, [report?.cashAdvanceId]);
+  }, [report?.cashAdvanceId, reportId]);
   const [lineItems, setLineItems] = useState([]);
   // { [lineItemId]: ExpenseSplitResponse[] } — populated so the compact table can show a "Split"
   // badge; a line item's own list response never embeds split info, so this is fetched separately.
@@ -765,6 +783,14 @@ export default function ExpenseReportDetailPage() {
             {li.clientBillable && (
               <span className="rounded-md bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700">Client billable</span>
             )}
+            {companyCardLabel(li) && (
+              <span
+                title={`${companyCardLabel(li)}. Paid by the company, not reimbursed.`}
+                className="inline-flex items-center gap-1 rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700"
+              >
+                <CreditCard size={10} /> {companyCardChip(li)}
+              </span>
+            )}
           </div>
           {li.description && <p className="mt-1 max-w-[220px] truncate text-xs text-gray-400">{li.description}</p>}
         </div>
@@ -1013,10 +1039,38 @@ export default function ExpenseReportDetailPage() {
                     </p>
                   </div>
                 </div>
-                <div className="sm:text-right">
-                  <p className="text-[11px] text-slate-500">Advance</p>
-                  <p className="text-sm font-bold tabular-nums text-[#0a174e]">{linkedAdvance.currencyCode || ""} {formatAmount(linkedAdvance.amount)}</p>
-                </div>
+                {(() => {
+                  const cur = linkedAdvance.currencyCode || "";
+                  const thisReport = lineItems.length
+                    ? lineItems.reduce((sum, li) => sum + (Number(li.baseAmount) || 0), 0)
+                    : Number(report.totalAmount) || 0;
+                  const covered = Math.round((thisReport + otherReportsClaimed) * 100) / 100;
+                  const gap = Math.round(((Number(linkedAdvance.amount) || 0) - covered) * 100) / 100;
+                  return (
+                    <div className="grid grid-cols-3 gap-4 sm:text-right" data-advance-coverage>
+                      <div>
+                        <p className="text-[11px] text-slate-500">Advance</p>
+                        <p className="text-sm font-bold tabular-nums text-[#0a174e]">{cur} {formatAmount(linkedAdvance.amount)}</p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-slate-500">Expenses added</p>
+                        <p className="text-sm font-bold tabular-nums text-emerald-700">{cur} {formatAmount(covered)}</p>
+                        {otherReportsClaimed > 0 && (
+                          <p className="text-[10px] text-slate-400">incl. {formatAmount(otherReportsClaimed)} on other reports</p>
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-slate-500">{gap >= 0 ? "Not yet covered" : "Over the advance"}</p>
+                        <p className={`text-sm font-bold tabular-nums ${gap > 0 ? "text-amber-600" : gap < 0 ? "text-[#0A0082]" : "text-emerald-700"}`}>
+                          {cur} {formatAmount(Math.abs(gap))}
+                        </p>
+                        <p className="text-[10px] text-slate-400">
+                          {gap > 0 ? "Add expenses or return it" : gap < 0 ? "Payable to you" : "Fully covered"}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
@@ -1388,6 +1442,9 @@ export default function ExpenseReportDetailPage() {
                       <DetailField icon={<Calendar size={15} />} label="Expense Date" value={formatDate(lineItemToView.expenseDate)} />
                       <DetailField icon={<Briefcase size={15} />} label="Merchant" value={lineItemToView.merchantName || "—"} />
                       <DetailField icon={<Briefcase size={15} />} label="Cost Center" value={lineItemToView.costCenterName || "—"} />
+                      <div className="col-span-2">
+                        <DetailField icon={<CreditCard size={15} />} label="Paid with" value={paymentMethodText(lineItemToView)} />
+                      </div>
 
                       <div className="col-span-2 grid grid-cols-3 gap-3 bg-gray-50/50 p-3.5 rounded-xl border border-gray-100">
                         <div>
@@ -1624,6 +1681,7 @@ const emptyForm = (defaultCostCenterId, defaultClientId, defaultProjectId) => ({
   clientBillable: !!defaultClientId,
   clientId: defaultClientId || "",
   employeePaymentMethod: "",
+  corporateCardId: "",
   allocationReason: "",
   projectId: defaultProjectId || "",
 });
@@ -1763,6 +1821,7 @@ export function LineItemDrawer({
           clientId: lineItem.resolvedClientId || lineItem.clientId || "",
           allocationReason: lineItem.allocationReason || "",
           employeePaymentMethod: lineItem.employeePaymentMethod || "",
+          corporateCardId: lineItem.corporateCardId || "",
           projectId: lineItem.projectId || "",
         });
         setTaxPreview(null);
@@ -2022,6 +2081,10 @@ export function LineItemDrawer({
     if (crossDepartmentCostCenters.length > 0 && !(formData.allocationReason || "").trim()) {
       errors.allocationReason = "Explain why this expense is charged to another department.";
     }
+    // A company-card expense must name a card the employee held on the expense date (the server checks the same).
+    if (formData.employeePaymentMethod === "COMPANY_CARD" && !formData.corporateCardId) {
+      errors.corporateCardId = "Choose the company card you used. Only cards assigned to you on the expense date can be used.";
+    }
 
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
@@ -2086,6 +2149,7 @@ export function LineItemDrawer({
       clientBillable: !!formData.clientBillable,
       // How the employee paid: required before the report is submitted.
       employeePaymentMethod: formData.employeePaymentMethod || null,
+      corporateCardId: formData.employeePaymentMethod === "COMPANY_CARD" ? (formData.corporateCardId || null) : null,
     };
 
     try {
@@ -2335,7 +2399,16 @@ export function LineItemDrawer({
           <select
             id="employeePaymentMethod"
             value={formData.employeePaymentMethod || ""}
-            onChange={(e) => setFormData((prev) => ({ ...prev, employeePaymentMethod: e.target.value }))}
+            onChange={(e) => {
+              const method = e.target.value;
+              setFormData((prev) => ({
+                ...prev,
+                employeePaymentMethod: method,
+                // Only a company-card line carries a card.
+                corporateCardId: method === "COMPANY_CARD" ? prev.corporateCardId : "",
+              }));
+              setFormErrors((prev) => ({ ...prev, corporateCardId: "" }));
+            }}
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-[#0A0082] focus:outline-none"
           >
             <option value="">Select how you paid</option>
@@ -2346,6 +2419,21 @@ export function LineItemDrawer({
             <option value="OTHER">Other</option>
           </select>
         </div>
+
+        {formData.employeePaymentMethod === "COMPANY_CARD" && (
+          <CorporateCardField
+            reportId={reportId}
+            expenseDate={formData.expenseDate}
+            value={formData.corporateCardId}
+            keepCardId={savedLineItem?.corporateCardId || lineItem?.corporateCardId || null}
+            error={formErrors.corporateCardId}
+            disabled={submitting}
+            onChange={(cardId) => {
+              setFormData((prev) => ({ ...prev, corporateCardId: cardId }));
+              if (cardId) setFormErrors((prev) => ({ ...prev, corporateCardId: "" }));
+            }}
+          />
+        )}
 
         <div className="space-y-0.5">
           <label htmlFor="description" className="block text-xs font-semibold text-gray-600">

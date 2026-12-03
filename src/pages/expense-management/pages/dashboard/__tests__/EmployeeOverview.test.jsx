@@ -31,18 +31,18 @@ describe("employee summary banner", () => {
     const { container } = render(<EmployeeOverview byKey={byKey} currency="INR" />);
     expect(main(container, "direct")).toMatch(/INR 800/);
     expect(line(container, "drApproved")).toMatch(/Approved.*1,000/);
-    expect(line(container, "drPending")).toMatch(/On its way.*200/);
+    expect(line(container, "drPending")).toMatch(/Pending disbursement.*200/);
     expect(main(container, "advance")).toMatch(/INR 6,300/);
-    expect(line(container, "caDisbursed")).toMatch(/Received.*9,000/);
-    expect(line(container, "caAccounted")).toMatch(/Used on bills \+ returned.*2,700/);
+    expect(line(container, "caDisbursed")).toMatch(/Amount disbursed.*9,000/);
+    expect(line(container, "caAccounted")).toMatch(/Amount settled.*2,700/);
     expect(main(container, "total")).toMatch(/INR 2,500/);
-    expect(line(container, "erAdvanceOffset")).toMatch(/From advance.*1,200/);
-    expect(line(container, "erPayable")).toMatch(/To your bank.*1,300/);
+    expect(line(container, "erAdvanceOffset")).toMatch(/Adjusted against advance.*1,200/);
+    expect(line(container, "erPayable")).toMatch(/Reimbursable amount.*1,300/);
   });
 
-  it("nets out carry-forward so Received = Used on bills + returned + Still to settle", () => {
-    // 65,500 cash received; 3,018 carried in from an earlier advance sits inside the outstanding balance.
-    const carry = toByKey({ caDisbursed: 65500, caUsedOnBills: 21514, caReturned: 0, caCarriedForward: 1518, caCarriedInReceived: 3018, caOutstanding: 45486 });
+  it("uses the net carry-forward from the server, so Received = Used, returned or carried + Still to settle", () => {
+    // 65,500 cash received; the server already nets a carry between the employee's own paid-out advances.
+    const carry = toByKey({ caDisbursed: 65500, caUsedOnBills: 18496, caReturned: 0, caCarriedForward: 1518, caOutstanding: 45486 });
     const { container } = render(<EmployeeOverview byKey={carry} currency="INR" />);
     expect(line(container, "caDisbursed")).toMatch(/65,500/);
     expect(line(container, "caAccounted")).toMatch(/20,014/);
@@ -52,7 +52,7 @@ describe("employee summary banner", () => {
   it("shows a dash for a figure that has not loaded, never NaN", () => {
     const { container } = render(<EmployeeOverview byKey={{}} currency="INR" />);
     expect(main(container, "direct")).toBe("-");
-    expect(line(container, "drPending")).toMatch(/On its way-/);
+    expect(line(container, "drPending")).toMatch(/Pending disbursement-/);
     expect(container.textContent).not.toMatch(/NaN|undefined/);
   });
 
@@ -86,7 +86,7 @@ describe("report journey", () => {
     expect(container.querySelector('[data-stage="ap"]').textContent).not.toMatch(/INR/);
     expect(container.querySelector('[data-stage="draft"]').textContent).toMatch(/0 reports/);
     expect(screen.getByText(/moving through approval/).textContent).toMatch(/3 reports/);
-    expect(screen.getByText(/Sent back to you/).textContent).toMatch(/500/);
+    expect(screen.getByText(/Returned to you for correction/).textContent).toMatch(/500/);
   });
 
   it("ends approved reports in Paid or Settled, and counts the reports sent back", () => {
@@ -103,7 +103,7 @@ describe("report journey", () => {
 
     const settled = container.querySelector('[data-stage="settled"]');
     expect(settled.textContent).toMatch(/Settled/);
-    expect(settled.textContent).toMatch(/Covered by your advance/);
+    expect(settled.textContent).toMatch(/Adjusted against advance/);
     expect(settled.textContent).toMatch(/4 reports/);
     // "action" is a callout, not a step on the line.
     expect(container.querySelector('[data-stage="action"]')).toBeNull();

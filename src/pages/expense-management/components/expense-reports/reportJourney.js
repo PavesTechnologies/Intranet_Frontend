@@ -29,7 +29,7 @@ export const STATUS_LABELS = {
   SUBMITTED: "Submitted",
   PENDING_APPROVAL: "Waiting for approval",
   PENDING_FINANCE_VERIFICATION: "Finance is checking it",
-  AWAITING_CORRECTION: "Sent back - needs your fix",
+  AWAITING_CORRECTION: "Returned for correction - action required",
   QUERY_RAISED: "Question for you - reply needed",
   POLICY_REJECTED: "Against policy - edit and resubmit",
   APPROVED: "Approved",

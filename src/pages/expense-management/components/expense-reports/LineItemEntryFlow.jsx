@@ -34,6 +34,7 @@ import { expenseDateError, expenseDateHint, useExpenseDateRange } from "@/pages/
 import { toIsoDate } from "@/pages/expense-management/pages/reports/reportUtils";
 import CurrencyConversionCard from "@/pages/expense-management/components/expense-reports/CurrencyConversionCard";
 import LivePolicyWarnings, { usePolicyPreview } from "@/pages/expense-management/components/expense-reports/LivePolicyWarnings";
+import CorporateCardField from "@/pages/expense-management/components/expense-reports/CorporateCardField";
 
 const MAX_RECEIPTS = 10;
 
@@ -297,6 +298,7 @@ export default function LineItemEntryFlow({
     clientId: "",
     allocationReason: "",
     employeePaymentMethod: "",
+    corporateCardId: "",
     projectId: "",
     ocrReceiptId: null,
     confidenceScore: null,
@@ -501,6 +503,7 @@ export default function LineItemEntryFlow({
       clientId: report?.clientId || "",
       allocationReason: "",
       employeePaymentMethod: "",
+      corporateCardId: "",
       projectId: report?.projectId || "",
       ocrReceiptId: receiptId,
       confidenceScore: confidence,
@@ -772,6 +775,10 @@ export default function LineItemEntryFlow({
     if (!ocrReviewData.categoryId) errors.categoryId = "Category is required.";
     // The server refuses to submit a report with a line that has no payment method, so say so before saving.
     if (!ocrReviewData.employeePaymentMethod) errors.employeePaymentMethod = "Choose how you paid for this expense.";
+    // A company-card expense must name a card the employee held on the expense date (the server checks the same).
+    if (ocrReviewData.employeePaymentMethod === "COMPANY_CARD" && !ocrReviewData.corporateCardId) {
+      errors.corporateCardId = "Choose the company card you used. Only cards assigned to you on the expense date can be used.";
+    }
     if (!ocrReviewData.costCenterId) errors.costCenterId = "Cost center is required.";
     const expenseDateProblem = expenseDateError(ocrReviewData.expenseDate, dateRange);
     if (expenseDateProblem) errors.expenseDate = expenseDateProblem;
@@ -813,6 +820,7 @@ export default function LineItemEntryFlow({
       clientBillable: !!ocrReviewData.clientBillable,
       allocationReason: ocrCrossDepartmentCostCenters.length > 0 ? (ocrReviewData.allocationReason || "").trim() || null : null,
       employeePaymentMethod: ocrReviewData.employeePaymentMethod || null,
+      corporateCardId: ocrReviewData.employeePaymentMethod === "COMPANY_CARD" ? (ocrReviewData.corporateCardId || null) : null,
     };
 
     try {
@@ -1224,7 +1232,11 @@ export default function LineItemEntryFlow({
                         id="ocrEmployeePaymentMethod"
                         name="employeePaymentMethod"
                         value={ocrReviewData.employeePaymentMethod || ""}
-                        onChange={(e) => handleOcrSelectChange("employeePaymentMethod", e.target.value)}
+                        onChange={(e) => {
+                          handleOcrSelectChange("employeePaymentMethod", e.target.value);
+                          // Only a company-card line carries a card.
+                          if (e.target.value !== "COMPANY_CARD") handleOcrSelectChange("corporateCardId", "");
+                        }}
                         disabled={ocrSubmitting}
                         className={`w-full px-2.5 py-1.5 rounded-md border text-xs transition focus:outline-none focus:ring-2 ${
                           ocrReviewErrors.employeePaymentMethod
@@ -1243,6 +1255,18 @@ export default function LineItemEntryFlow({
                         <span className="text-[11px] text-red-600 block mt-0.5">{ocrReviewErrors.employeePaymentMethod}</span>
                       )}
                     </div>
+
+                    {ocrReviewData.employeePaymentMethod === "COMPANY_CARD" && (
+                      <CorporateCardField
+                        name="corporateCardId"
+                        reportId={reportId}
+                        expenseDate={ocrReviewData.expenseDate}
+                        value={ocrReviewData.corporateCardId}
+                        error={ocrReviewErrors.corporateCardId}
+                        disabled={ocrSubmitting}
+                        onChange={(cardId) => handleOcrSelectChange("corporateCardId", cardId)}
+                      />
+                    )}
 
                     {/* Cost Center */}
                     <div className="space-y-1">

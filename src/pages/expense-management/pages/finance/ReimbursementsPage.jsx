@@ -530,8 +530,8 @@ export default function ReimbursementsPage() {
     { label: "All Statuses", value: "ALL" },
     { label: "Settlement Pending", value: "SETTLEMENT_PENDING" },
     { label: "Settled / Closed", value: "CLOSED" },
-    { label: "Repayment Due (Employee owes)", value: "REPAYMENT_DUE" },
-    { label: "Additional Reimbursement Due (Company owes)", value: "REIMBURSEMENT_DUE" },
+    { label: "Repayment Due (Recoverable from Employee)", value: "REPAYMENT_DUE" },
+    { label: "Additional Reimbursement Due (Payable to Employee)", value: "REIMBURSEMENT_DUE" },
   ];
 
   return (

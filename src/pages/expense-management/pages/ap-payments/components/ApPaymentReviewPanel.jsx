@@ -12,6 +12,7 @@ import ApprovalStatusPill from "../../../approval-engine/components/ApprovalStat
 import ApprovalProgressLevels from "../../../approval-engine/components/ApprovalProgressLevels";
 import { formatMoney, formatDate } from "../../../approval-engine/constants/approvalLabels";
 import { useApPaymentDetails, useCompletePayment } from "../hooks/useApPayments";
+import { isCompanyCard, paidByLabel, paymentBreakdown } from "../paymentBreakdown";
 
 const Section = ({ icon: Icon, title, aside, children, className = "" }) => (
   <section className={`rounded-xl border border-gray-200 bg-white ${className}`}>
@@ -44,6 +45,19 @@ const SummaryStat = ({ icon: Icon, label, children }) => (
     </div>
   </div>
 );
+
+/** How the employee paid a line. Company-card lines are marked as not reimbursed: the company already paid them. */
+const PaidByBadge = ({ line }) =>
+  isCompanyCard(line) ? (
+    <span className="inline-flex flex-col rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+      Company card
+      <span className="text-[10px] font-normal text-slate-500">Not paid to employee</span>
+    </span>
+  ) : (
+    <span className="inline-flex rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+      {paidByLabel(line)}
+    </span>
+  );
 
 const BreakdownRow = ({ label, value, hint, strong, negative }) => (
   <div className={`flex items-baseline justify-between gap-3 py-1.5 ${strong ? "border-t border-gray-200 pt-2.5" : ""}`}>
@@ -99,7 +113,8 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
   const taxTotal = queueItem?.taxAmount ?? sumLines((l) => l.tax?.baseTaxAmount);
   const recoverableTotal = queueItem?.recoverableTaxAmount ?? sumLines((l) => l.tax?.baseRecoverableTaxAmount);
   const reimbursableAmount = queueItem?.reimbursableAmount ?? report?.reimbursableAmount ?? totalAmount;
-  const advanceAdjustment = Number(totalAmount) - Number(reimbursableAmount);
+  // Why the employee is paid less than the total claimed: company card, cash advance, write-off (see paymentBreakdown.js).
+  const breakdown = paymentBreakdown({ ...queueItem, grossAmount: totalAmount, reimbursableAmount }, lineItems);
   const approvedAt = queueItem?.approvedAt || report?.approvedAt || queueItem?.createdAt || queueItem?.submittedAt || report?.createdAt;
   const reportStatus = approvalStatus?.reportStatus || queueItem?.reportStatus || report?.reportStatus || "APPROVED";
   // Real PaymentRoutingStatus values: NONE, APPROVED_FOR_PAYMENT, PAYMENT_COMPLETED,
@@ -192,9 +207,16 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
                   {isPaid ? "Paid to employee" : "Amount to pay employee"}
                 </p>
                 <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 sm:text-3xl">{formatMoney(reimbursableAmount, currencyCode)}</p>
-                {advanceAdjustment > 0.004 && (
-                  <p className="mt-0.5 text-xs text-gray-500">
-                    {formatMoney(totalAmount, currencyCode)} claimed, less {formatMoney(advanceAdjustment, currencyCode)} cash advance
+                {breakdown.deductions.length > 0 && (
+                  <p className="mt-0.5 text-xs text-gray-500" data-ap-summary-why>
+                    {formatMoney(totalAmount, currencyCode)} claimed
+                    {breakdown.deductions.map((d) => (
+                      <span key={d.key}>
+                        {" "}
+                        {d.plus ? "+" : "−"} {formatMoney(d.amount, currencyCode)} {d.label.toLowerCase()}
+                      </span>
+                    ))}
+                    . See the payment breakdown.
                   </p>
                 )}
               </div>
@@ -234,6 +256,7 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
                           <tr>
                             <th className="px-4 py-2">Date</th>
                             <th className="px-4 py-2">Expense</th>
+                            <th className="px-4 py-2">Paid by</th>
                             <th className="px-4 py-2 text-right">Amount</th>
                             <th className="px-4 py-2 text-right">Tax</th>
                             <th className="px-4 py-2">Policy</th>
@@ -261,8 +284,13 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
                                   </span>
                                 )}
                               </td>
+                              <td className="whitespace-nowrap px-4 py-3" data-line-paid-by>
+                                <PaidByBadge line={line} />
+                              </td>
                               <td className="whitespace-nowrap px-4 py-3 text-right font-mono">
-                                <p className="font-semibold text-gray-900">{formatMoney(line.baseAmount ?? line.amount, line.baseCurrencyCode || line.currencyCode)}</p>
+                                <p className={`font-semibold ${isCompanyCard(line) ? "text-gray-400 line-through" : "text-gray-900"}`}>
+                                  {formatMoney(line.baseAmount ?? line.amount, line.baseCurrencyCode || line.currencyCode)}
+                                </p>
                                 {showForeign(line) && <p className="text-[11px] text-gray-400">{formatMoney(line.amount, line.currencyCode)}</p>}
                               </td>
                               <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-gray-700">
@@ -300,6 +328,7 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
                             </p>
                           </div>
                           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-500">
+                            <PaidByBadge line={line} />
                             {line.taxAmount != null && Number(line.taxAmount) > 0 && (
                               <span>
                                 Tax {formatMoney(line.taxAmount, line.currencyCode)}
@@ -342,11 +371,34 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
             {/* Side column */}
             <div className="space-y-4">
               <Section icon={Wallet} title="Payment Breakdown">
-                <BreakdownRow label="Total claimed" hint="Gross, including tax" value={formatMoney(totalAmount, currencyCode)} />
-                {advanceAdjustment > 0.004 && (
-                  <BreakdownRow label="Less cash advance" hint="Already paid out in advance" value={`− ${formatMoney(advanceAdjustment, currencyCode)}`} negative />
-                )}
-                <BreakdownRow label="Reimbursable to employee" value={formatMoney(reimbursableAmount, currencyCode)} strong />
+                <div data-ap-breakdown>
+                  <BreakdownRow
+                    label="Total claimed"
+                    hint={lineItems.length ? `All ${lineItems.length} line${lineItems.length === 1 ? "" : "s"} on the report, including tax` : "Every line on the report, including tax"}
+                    value={formatMoney(totalAmount, currencyCode)}
+                  />
+                  {breakdown.deductions.map((d) => (
+                    <BreakdownRow
+                      key={d.key}
+                      label={`${d.plus ? "Plus" : "Less"}: ${d.label}`}
+                      hint={d.hint}
+                      value={`${d.plus ? "+" : "−"} ${formatMoney(d.amount, currencyCode)}`}
+                      negative={!d.plus}
+                    />
+                  ))}
+                  <BreakdownRow
+                    label={isPaid ? "Paid to employee" : "Amount to pay employee"}
+                    hint={breakdown.deductions.length ? "Total claimed less the items above" : "Nothing taken off: the full claim is owed"}
+                    value={formatMoney(reimbursableAmount, currencyCode)}
+                    strong
+                  />
+                  {breakdown.paidSoFar > 0.004 && !isPaid && (
+                    <>
+                      <BreakdownRow label="Already paid (batch payments)" value={`− ${formatMoney(breakdown.paidSoFar, currencyCode)}`} negative />
+                      <BreakdownRow label="Still to pay" value={formatMoney(breakdown.remaining, currencyCode)} strong />
+                    </>
+                  )}
+                </div>
                 <div className="mt-3 rounded-lg bg-gray-50 px-3 py-2">
                   <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">Tax (included above)</p>
                   <BreakdownRow label="Total tax" value={formatMoney(taxTotal, currencyCode)} />

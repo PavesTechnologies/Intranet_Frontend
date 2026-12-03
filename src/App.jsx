@@ -24,7 +24,7 @@ const Calendar = lazy(() => import("./pages/Calendar"));
 
 // Finance Management (Application Switcher landing page)
 const FinanceDashboard = lazy(() => import("./pages/finance/FinanceDashboard"));
-import { FINANCE_ALL_ROLES, AR_MAKER_ROLES, AR_CHECKER_ROLES, AR_ALL_ROLES, XMS_APPROVALS_PAGE_ROLES } from "./config/sidebarConfig";
+import { FINANCE_ALL_ROLES, AR_MAKER_ROLES, AR_CHECKER_ROLES, AR_ALL_ROLES, AR_FINANCE_ROLES, XMS_APPROVALS_PAGE_ROLES } from "./config/sidebarConfig";
 
 // Accounts Payable
 import { AP_ROUTES } from "./pages/accounts-payable/constants/routes";
@@ -264,6 +264,7 @@ const XmsGlAccountsPage = lazy(() => import("./pages/expense-management/pages/ma
 const XmsCostCenterManagementPage = lazy(() => import("./pages/expense-management/pages/masters/CostCenterManagementPage.jsx"));
 const XmsCurrencyManagementPage = lazy(() => import("./pages/expense-management/pages/masters/CurrencyManagementPage.jsx"));
 const XmsTaxConfigurationPage = lazy(() => import("./pages/expense-management/pages/masters/TaxConfigurationPage.jsx"));
+const XmsCorporateCardsPage = lazy(() => import("./pages/expense-management/pages/masters/CorporateCardsPage.jsx"));
 const XmsPolicyDashboardPage = lazy(() => import("./pages/expense-management/pages/PolicyDashboard.jsx"));
 const XmsPolicyBundlesPage = lazy(() => import("./pages/expense-management/pages/PolicyBundles.jsx"));
 const XmsPolicyRulesPage = lazy(() => import("./pages/expense-management/pages/PolicyRules.jsx"));
@@ -337,6 +338,10 @@ const NewConfigurationWizard = lazy(() => import("./pages/account_receivable/pag
 const BillingApprovals = lazy(() => import("./pages/account_receivable/pages/BillingApprovals.jsx"));
 const BillingDataAcquisition = lazy(() => import("./pages/account_receivable/pages/BillingDataAcquisition.jsx"));
 const AcquisitionDetail = lazy(() => import("./pages/account_receivable/pages/AcquisitionDetail.jsx"));
+// Redesigned period-schedule workspace for billing-data-acquisition/:projectId.
+// TO REVERT: set USE_PERIOD_BILLING_WORKSPACE to false — the old page is untouched.
+const PeriodBillingWorkspace = lazy(() => import("./pages/account_receivable/pages/PeriodBillingWorkspace.jsx"));
+const USE_PERIOD_BILLING_WORKSPACE = true;
 const TaxCalculationPage = lazy(() => import("./pages/account_receivable/pages/TaxCalculation.jsx"));
 const InvoiceGeneration = lazy(() => import("./pages/account_receivable/pages/InvoiceGeneration.jsx"));
 const InvoiceGenerationDetail = lazy(() => import("./pages/account_receivable/pages/InvoiceGenerationDetail.jsx"));
@@ -344,9 +349,22 @@ const InvoiceApproval = lazy(() => import("./pages/account_receivable/pages/Invo
 const InvoiceDetail = lazy(() => import("./pages/account_receivable/pages/InvoiceDetail.jsx"));
 const Receivables = lazy(() => import("./pages/account_receivable/pages/Receivables.jsx"));
 const Payments = lazy(() => import("./pages/account_receivable/pages/Payments.jsx"));
-const CustomerLedger = lazy(() => import("./pages/account_receivable/pages/CustomerLedger.jsx"));
 const AdjustmentNotes = lazy(() => import("./pages/account_receivable/pages/AdjustmentNotes.jsx"));
 const Collections = lazy(() => import("./pages/account_receivable/pages/Collections.jsx"));
+const IncomingEmails = lazy(() => import("./pages/account_receivable/pages/IncomingEmails.jsx"));
+const PaymentConfirmations = lazy(() => import("./pages/account_receivable/pages/PaymentConfirmations.jsx"));
+const CustomerIssues = lazy(() => import("./pages/account_receivable/pages/CustomerIssues.jsx"));
+const CustomerIssueDetail = lazy(() => import("./pages/account_receivable/pages/CustomerIssueDetail.jsx"));
+const PaymentTracking = lazy(() => import("./pages/account_receivable/pages/PaymentTracking.jsx"));
+const PaymentRecord = lazy(() => import("./pages/account_receivable/pages/PaymentRecord.jsx"));
+const PaymentTrackingDetail = lazy(() => import("./pages/account_receivable/pages/PaymentDetail.jsx"));
+// Outstanding Receivables reporting — due-date aging and customer ledger (read-only).
+const AgingDashboard = lazy(() => import("./pages/account_receivable/pages/reporting/AgingDashboard.jsx"));
+const CustomerAging = lazy(() => import("./pages/account_receivable/pages/reporting/CustomerAging.jsx"));
+const InvoiceAging = lazy(() => import("./pages/account_receivable/pages/reporting/InvoiceAging.jsx"));
+const OverdueInvoices = lazy(() => import("./pages/account_receivable/pages/reporting/OverdueInvoices.jsx"));
+const CustomerLedgerPicker = lazy(() => import("./pages/account_receivable/pages/reporting/CustomerLedgerPicker.jsx"));
+const CustomerLedgerDetail = lazy(() => import("./pages/account_receivable/pages/reporting/CustomerLedgerDetail.jsx"));
 const Configurations = lazy(() => import("./pages/account_receivable/pages/Configurations.jsx"));
 const MasterDataOverview = lazy(() => import("./pages/account_receivable/pages/master-data/MasterDataOverview.jsx"));
 const BillingTypeMasterPage = lazy(() => import("./pages/account_receivable/pages/master-data/BillingTypeMasterPage.jsx"));
@@ -1029,7 +1047,11 @@ const AppRoutes = () => {
             />
             <Route
               path="billing-data-acquisition/:projectId"
-              element={<ProtectedRoute allowedRoles={AR_MAKER_ROLES}><AcquisitionDetail /></ProtectedRoute>}
+              element={
+                <ProtectedRoute allowedRoles={AR_MAKER_ROLES}>
+                  {USE_PERIOD_BILLING_WORKSPACE ? <PeriodBillingWorkspace /> : <AcquisitionDetail />}
+                </ProtectedRoute>
+              }
             />
             <Route
               path="tax-configuration"
@@ -1068,14 +1090,75 @@ const AppRoutes = () => {
               path="receivables"
               element={<ProtectedRoute allowedRoles={AR_ALL_ROLES}><Receivables /></ProtectedRoute>}
             />
+            {/* Received client emails (IMAP) — Finance roles only, matching the backend's @AnyFinanceRole. */}
+            <Route
+              path="incoming-emails"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><IncomingEmails /></ProtectedRoute>}
+            />
+            <Route
+              path="payment-confirmations"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><PaymentConfirmations /></ProtectedRoute>}
+            />
+            <Route
+              path="customer-issues"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><CustomerIssues /></ProtectedRoute>}
+            />
+            <Route
+              path="customer-issues/:issueId"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><CustomerIssueDetail /></ProtectedRoute>}
+            />
+            {/* Payment Tracking — Finance roles only, as the backend enforces. */}
+            <Route
+              path="payment-tracking"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><PaymentTracking /></ProtectedRoute>}
+            />
+            <Route
+              path="payment-tracking/new"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><PaymentRecord /></ProtectedRoute>}
+            />
+            <Route
+              path="payment-tracking/:paymentId"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><PaymentTrackingDetail /></ProtectedRoute>}
+            />
+            <Route
+              path="payment-tracking/:paymentId/edit"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><PaymentRecord /></ProtectedRoute>}
+            />
+            {/* Outstanding Receivables reporting — Finance roles only, matching the backend's @AnyFinanceRole. */}
+            <Route
+              path="outstanding-receivables"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><AgingDashboard /></ProtectedRoute>}
+            />
+            <Route
+              path="outstanding-receivables/customers"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><CustomerAging /></ProtectedRoute>}
+            />
+            <Route
+              path="outstanding-receivables/invoices"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><InvoiceAging /></ProtectedRoute>}
+            />
+            <Route
+              path="outstanding-receivables/overdue"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><OverdueInvoices /></ProtectedRoute>}
+            />
+            <Route
+              path="outstanding-receivables/ledger"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><CustomerLedgerPicker /></ProtectedRoute>}
+            />
+            <Route
+              path="customer-ledger/:customerId"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><CustomerLedgerDetail /></ProtectedRoute>}
+            />
             {/* Post-invoice flow — payments, ledger & aging, credit/debit notes, reminders & collections. */}
             <Route
               path="payments"
               element={<ProtectedRoute allowedRoles={AR_ALL_ROLES}><Payments /></ProtectedRoute>}
             />
             <Route
+              // Legacy entry point: the customer ledger now lives in Outstanding Receivables. Only the bare path
+              // redirects; customer-ledger/:customerId (above) is the customer-specific page, so there is no loop.
               path="customer-ledger"
-              element={<ProtectedRoute allowedRoles={AR_ALL_ROLES}><CustomerLedger /></ProtectedRoute>}
+              element={<Navigate to="/account-receivable/outstanding-receivables/ledger" replace />}
             />
             <Route
               path="adjustment-notes"
@@ -2028,6 +2111,8 @@ const AppRoutes = () => {
           <Route path="/expense-management/masters/cost-center-management" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin"]}><XmsCostCenterManagementPage /></ProtectedRoute>} />
           <Route path="/expense-management/masters/currency-management" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin"]}><XmsCurrencyManagementPage /></ProtectedRoute>} />
           <Route path="/expense-management/masters/tax-configuration" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin"]}><XmsTaxConfigurationPage /></ProtectedRoute>} />
+          {/* Corporate cards: the page adapts to the role (manage / view / team / my cards); the backend enforces each action. */}
+          <Route path="/expense-management/corporate-cards" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin", "Finance", "Finance_Executive", "Manager", "General"]}><XmsCorporateCardsPage /></ProtectedRoute>} />
 
           <Route path="/expense-management/policy-engine/dashboard" element={<ProtectedRoute allowedRoles={POLICY_VIEW_ROLES}><XmsPolicyDashboardPage /></ProtectedRoute>} />
           <Route path="/expense-management/policy-engine/bundles" element={<ProtectedRoute allowedRoles={POLICY_VIEW_ROLES}><XmsPolicyBundlesPage /></ProtectedRoute>} />

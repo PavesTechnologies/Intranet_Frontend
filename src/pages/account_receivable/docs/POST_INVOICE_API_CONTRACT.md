@@ -2,7 +2,7 @@
 
 **For:** AR backend (`Account_Receivable`) developers
 **Status:** Frontend built against this contract; endpoints not yet implemented
-**Frontend services:** `src/pages/account_receivable/services/` — `paymentService.js`, `adjustmentNoteService.js`, `customerLedgerService.js`, `collectionsService.js`
+**Frontend services:** `src/pages/account_receivable/services/` — `paymentService.js`, `adjustmentNoteService.js`, `collectionsService.js` (customer ledger: `receivablesReportingService.js`, see §3)
 
 This covers everything after **Send to Client** in the AR flow: payments, credit/debit notes, the customer ledger, reminders and collections. It builds on what already exists — `InvoiceDelivery`, `Receivable`, `GET /api/v1/receivables/outstanding` and `GET /api/v1/receivables/{id}` — and does not change those.
 
@@ -163,31 +163,13 @@ Query (all optional): `noteType` (`CREDIT | DEBIT`), `clientId`, `receivableId`.
 
 ## 3. Customer ledger
 
-### `GET /api/v1/customers/{clientId}/ledger`
-Query: `currencyCode` (required when the client is billed in more than one currency), `fromDate`, `toDate` (optional).
+Superseded. The proposed `GET /api/v1/customers/{clientId}/ledger` was never implemented by the backend.
+The customer ledger uses the implemented read-only APIs instead (frontend: `receivablesReportingService.js`,
+screens under Receivables → Aging & Customer Ledger):
 
-**Response `data`:**
-```json
-{
-  "clientId": "uuid",
-  "clientName": "Acme Corp",
-  "currencyCode": "INR",
-  "openingBalance": 0.00,
-  "closingBalance": 113000.00,
-  "totals": { "invoiced": 236000.00, "received": 118000.00, "credited": 5000.00, "debited": 0.00 },
-  "entries": [
-    { "entryId": "uuid", "entryDate": "2026-09-30", "entryType": "INVOICE", "reference": "INV-2026-0041", "description": "Invoice sent", "debit": 118000.00, "credit": 0.00, "runningBalance": 118000.00, "invoiceId": "uuid" },
-    { "entryId": "uuid", "entryDate": "2026-10-15", "entryType": "PAYMENT", "reference": "PAY-2026-00012", "description": "Bank transfer UTR123456", "debit": 0.00, "credit": 100000.00, "runningBalance": 18000.00, "invoiceId": null }
-  ]
-}
-```
-
-- `entryType`: `INVOICE | PAYMENT | CREDIT_NOTE | DEBIT_NOTE`
-- Invoices and debit notes are debits; payments and credit notes are credits.
-- Entries are in date order, oldest first, with `runningBalance` after each entry.
-- Only invoices that have a receivable (i.e. were sent) appear.
-
-**Aging needs no new endpoint.** The frontend computes per-client aging buckets (Current, 1–30, 31–60, 61–90, 90+) from the existing `GET /api/v1/receivables/outstanding`, using `daysOverdue`.
+- `GET /api/v1/customer-ledger/{customerId}` — transactions with running balances and opening balances.
+- `GET /api/v1/customer-ledger/{customerId}/summary` — current financial position per currency.
+- `GET /api/v1/receivables/aging/...` and `GET /api/v1/receivables/overdue` — due-date aging as of a reporting date.
 
 ---
 

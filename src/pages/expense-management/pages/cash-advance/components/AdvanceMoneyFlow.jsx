@@ -109,10 +109,10 @@ export default function AdvanceMoneyFlow({ advance, outstanding }) {
   }
 
   return (
-    <section aria-label="Money flow" className="rounded-lg border border-gray-200 bg-white p-3">
+    <section aria-label="Fund flow" className="rounded-lg border border-gray-200 bg-white p-3">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-[#0a174e]">Money flow</h4>
-        <p className="text-[11px] text-gray-500">From the employee's request to the cash paid out</p>
+        <h4 className="text-xs font-bold uppercase tracking-wider text-[#0a174e]">Fund flow</h4>
+        <p className="text-[11px] text-gray-500">From the employee's request to the amount disbursed</p>
       </div>
       <ol className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:flex md:items-stretch md:gap-1.5">
         <Step testId="flow-requested" label="Requested" value={money(m.requested)} note="Asked for by the employee" state="done" />

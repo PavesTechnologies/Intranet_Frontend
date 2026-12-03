@@ -7,7 +7,7 @@ import { JOURNEY_STEPS, TONE_CLASSES, reportJourney } from "./reportJourney";
 // My Expenses uses, so a report reads the same on both pages.
 
 const STEP_ICONS = [FilePen, UserCheck, ShieldCheck, Landmark, BadgeCheck];
-const STEP_CAPTIONS = ["Report created", "Manager approval", "Finance verification", "Sent for payment", "Money received"];
+const STEP_CAPTIONS = ["Report created", "Manager approval", "Finance verification", "Sent for payment", "Amount credited"];
 
 const fmtDate = (value) => {
   if (!value) return null;

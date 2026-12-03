@@ -31,47 +31,49 @@ const scopeStorageKey = (user) =>
 const VIEWS = [
   {
     view: "employee",
-    label: "My money",
+    label: "Account summary",
     roles: ["GENERAL", "MANAGER", "REPORTING_MANAGER", "FINANCE", "FINANCE_EXECUTIVE", "AP_EXECUTIVE", "ADMIN", "SUPER_ADMIN"],
     subtitle: "What you have claimed, what is still owed, and what has been paid to you.",
     steps: [
-      { key: "advanceBalance", label: "Advance still owed", help: "Advance you still have to account for.", tone: "amber" },
+      { key: "advanceBalance", label: "Outstanding advance", help: "Advance balance yet to be settled.", tone: "amber" },
       { key: "claimed", label: "Total claimed", help: "All expense reports you have submitted.", tone: "indigo" },
-      { key: "payment", label: "Waiting for payment", help: "Approved. AP is paying this to you.", tone: "blue" },
-      { key: "paid", label: "Paid to you", help: "Reimbursement already received.", tone: "emerald" },
+      { key: "payment", label: "Pending payment", help: "Approved and released to Accounts Payable.", tone: "blue" },
+      { key: "paid", label: "Amount reimbursed", help: "Reimbursement credited to you.", tone: "emerald" },
     ],
     // The employee's ledgers: one per money flow (direct expenses, cash advance), then the total of both.
     // The lines themselves are laid out in EmployeeLedgers; each ledger's checks say which figures must add up.
     ledgers: {
       direct: {
         title: "Direct expense ledger",
-        caption: "Bills you paid yourself, paid back to your bank",
-        checks: [{ label: "To your bank = Not yet with AP + Waiting for AP + Paid", total: "drPayable", parts: ["drToSendAp", "drPendingAp", "drPaid"] }],
+        caption: "Out-of-pocket expenses reimbursed to your bank account",
+        checks: [{ label: "Reimbursable amount = Pending release to AP + Pending payment + Disbursed", total: "drPayable", parts: ["drToSendAp", "drPendingAp", "drPaid"] }],
       },
       advance: {
         title: "Cash advance ledger",
-        caption: "The advance you received, and the bills settled against it",
+        caption: "Advance disbursed to you and expenses settled against it",
         checks: [
+          // An approver approves the full amount or less, never more, so approval only takes away from what was asked.
           {
-            label: "Approved = Requested − Awaiting approval + Carried in − Reduced + Increased",
+            label: "Approved amount = Requested amount − Pending approval − Approval reduction",
             total: "caApproved",
-            parts: ["caRequested", "caCarriedIn", "caIncreasedOnApproval"],
-            minus: ["caAwaitingApproval", "caReducedOnApproval"],
+            parts: ["caRequested"],
+            minus: ["caAwaitingApproval", "caCut"],
           },
+          // Carried forward is the net carry: a carry between two paid-out advances leaves one and arrives in the
+          // other, so it is not counted twice.
           {
-            label: "Received = Used on bills + Returned + Carried forward + Still to settle − Carried in",
+            label: "Amount disbursed = Utilized against expenses + Amount repaid + Carried forward + Outstanding balance",
             total: "caDisbursed",
             parts: ["caUsedOnBills", "caReturned", "caCarriedForward", "caOutstanding"],
-            minus: ["caCarriedInReceived"],
           },
         ],
       },
       total: {
-        title: "Total",
-        caption: "Direct expenses and cash advance together",
+        title: "Consolidated",
+        caption: "Direct reimbursements and cash advances combined",
         checks: [
-          { label: "Total approved = Direct + Against advance", total: "erApproved", parts: ["drApproved", "avApproved"] },
-          { label: "Paid to your bank = Direct + Extra above advance", total: "erPaid", parts: ["drPaid", "avPaid"] },
+          { label: "Total approved = Direct + Advance-linked", total: "erApproved", parts: ["drApproved", "avApproved"] },
+          { label: "Amount reimbursed = Direct + Excess over advance", total: "erPaid", parts: ["drPaid", "avPaid"] },
         ],
       },
     },
@@ -103,7 +105,7 @@ const VIEWS = [
       { key: "pending", label: "Waiting for you", help: "Requests and reports for your decision.", tone: "amber" },
       { key: "pendingValue", label: "Value waiting", help: "Total amount waiting for your decision.", tone: "blue" },
       { key: "approved30", label: "Approved, 30 days", help: "Items you approved in the last 30 days.", tone: "emerald" },
-      { key: "sentBack30", label: "Sent back, 30 days", help: "Items you returned for correction.", tone: "rose" },
+      { key: "sentBack30", label: "Returned for correction, 30 days", help: "Items you returned for correction.", tone: "rose" },
     ],
     attentionTitle: "Waiting for your decision",
     attentionEmpty: "No approvals waiting.",
@@ -143,7 +145,7 @@ const VIEWS = [
       { key: "approvals", label: "Open approvals", hint: "Cash advances and supplementary claims waiting for you", icon: "Inbox", to: "/expense-management/approvals", roles: ["FINANCE", "FINANCE_EXECUTIVE"] },
       { key: "settlement", label: "Settlement", hint: "Settle cash advance balances", icon: "Banknote", to: "/expense-management/cash-advance/settlement", roles: ["FINANCE", "FINANCE_EXECUTIVE"] },
       { key: "reports", label: "Expense reports", hint: "All reports, with their status", icon: "FileText", to: "/expense-management/reports", roles: ["FINANCE", "FINANCE_EXECUTIVE"] },
-      { key: "itcRegister", label: "ITC register", hint: "GST you can claim back, for the GST return", icon: "Receipt", to: "/expense-management/finance/itc-register", roles: ["FINANCE", "FINANCE_EXECUTIVE"] },
+      { key: "itcRegister", label: "ITC register", hint: "Eligible input tax credit (ITC), for the GST return", icon: "Receipt", to: "/expense-management/finance/itc-register", roles: ["FINANCE", "FINANCE_EXECUTIVE"] },
       { key: "clientBilling", label: "Client billing", hint: "Client-billable expenses to invoice", icon: "ReceiptText", to: "/expense-management/client-billing", roles: ["FINANCE_EXECUTIVE"] },
     ],
     actions: [],
