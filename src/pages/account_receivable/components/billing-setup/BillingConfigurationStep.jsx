@@ -4451,9 +4451,12 @@ export function MilestonePlanForm({
   if (isFullPayment) {
     if (!entries[0]?.billingDate) saveBlockers.push("Select the billing date");
   } else if (isMilestones) {
+    // No "select at least one milestone" blocker: the panel materialises an
+    // entry for every billable milestone, and when PMS reports none of them as
+    // ready it falls back to all of them — so a plan is empty only when PMS
+    // returned no milestones at all, which the blocker above already states.
     if (!milestonesLoaded) saveBlockers.push("PMS milestones are not loaded");
     else if (milestonesState.milestones.length === 0) saveBlockers.push("No milestones found in PMS");
-    else if (entries.length === 0) saveBlockers.push("Select at least one milestone");
     if (entries.some((entry) => entry.percentage === "" || entry.percentage === null || entry.percentage === undefined)) {
       saveBlockers.push("Enter a billing percentage for every selected milestone");
     }
