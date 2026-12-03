@@ -22,6 +22,7 @@ const PriorityDistribution = lazy(
   () => import("../../../components/Summary/widgets/PriorityDistribution"),
 );
 const EpicProgress = lazy(() => import("../../../components/Summary/widgets/EpicProgress"));
+const ProjectHeader = lazy(() => import("../../../components/Summary/widgets/ProjectHeader"));
 
 // Summary unmounts whenever the user switches project tabs (Summary/Backlog/
 // Board), so without a cache every return trip re-ran all 5 fetches (project
@@ -53,6 +54,7 @@ const EMPTY_PROJECT_DATA = {
   statuses: null,
   users: null,
   stage: null,
+  project: null,
 };
 
 const Summary = ({ projectId, projectName }) => {
@@ -87,7 +89,10 @@ const Summary = ({ projectId, projectName }) => {
     const requests = [
       api
         .get(`${base}/api/projects/${projectId}`, { headers })
-        .then((res) => ({ stage: res.data?.currentStage || "INITIATION" })),
+        .then((res) => ({
+          stage: res.data?.currentStage || "INITIATION",
+          project: res.data || null,
+        })),
       api
         .get(`${base}/api/projects/${projectId}/epics`, { headers })
         .then((res) => ({ epics: res.data || [] })),
@@ -162,33 +167,25 @@ const Summary = ({ projectId, projectName }) => {
 
   return (
     <motion.div
-      className="bg-white mt-2 bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px]"
+      className="mt-2"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.36 }}
     >
       {/* HEADER */}
-      {!projectData.stage ? (
-        <HeaderSkeleton />
-      ) : (
-        <div className="mb-6 px-1">
-          <div className="flex items-center justify-between">
-            <div>
-              {/* <h1 className="text-2xl font-semibold text-slate-800 tracking-tight">
-                {projectName || "Project"}
-              </h1>
-              <p className="text-sm text-slate-500 mt-0.5">
-                Overview & progress at a glance
-              </p> */}
-            </div>
-            <div>
-              <span className="px-3 py-1 text-xs font-medium rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-                Stage: {projectData.stage}
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
+      <div className="mb-4">
+        {!projectData.stage ? (
+          <HeaderSkeleton />
+        ) : (
+          <Suspense fallback={<HeaderSkeleton />}>
+            <ProjectHeader
+              projectName={projectName}
+              project={projectData.project}
+              stage={projectData.stage}
+            />
+          </Suspense>
+        )}
+      </div>
 
       {/* SCOPE */}
       <div className="mb-4">

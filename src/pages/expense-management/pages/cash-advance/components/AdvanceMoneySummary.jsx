@@ -42,12 +42,12 @@ export default function AdvanceMoneySummary({ advance, figures: f }) {
   const inApproval = openLinkedReports(f.reports).reduce((t, r) => t + Number(r.claimedAmount || 0), 0);
 
   return (
-    <section aria-label="Money summary" className="rounded-xl border border-gray-200 bg-white shadow-sm">
+    <section aria-label="Account summary" className="rounded-xl border border-gray-200 bg-white shadow-sm">
       <div className="flex items-center gap-2 border-b border-gray-100 px-4 py-3">
         <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#0A0082]/10 text-[#0A0082]">
           <Wallet size={15} aria-hidden="true" />
         </span>
-        <h3 className="text-sm font-bold text-[#0a174e]">Money</h3>
+        <h3 className="text-sm font-bold text-[#0a174e]">Account summary</h3>
       </div>
 
       <div className="divide-y divide-dashed divide-gray-200 px-4">
@@ -58,7 +58,7 @@ export default function AdvanceMoneySummary({ advance, figures: f }) {
               label="Carry forward added"
               value={`+ ${money(cf.carry)}`}
               tone="text-violet-700"
-              note={cf.moved ? "Moved in from your earlier advance. Not paid out again." : "Moves in when Finance gives final approval. Not paid out again."}
+              note={cf.moved ? "Brought forward from your earlier advance. Not disbursed again." : "Credited when Finance gives final approval. Not disbursed again."}
             />
             <Row label="Total advance" value={money(cf.total)} strong />
           </>
@@ -78,23 +78,23 @@ export default function AdvanceMoneySummary({ advance, figures: f }) {
                 : null
           }
         />
-        <Row label="Paid to you" value={later(f.disbursed)} muted={!f.paidOut} tone="text-indigo-700" note={f.paidOut ? null : "Not paid yet"} />
+        <Row label="Amount disbursed" value={later(f.disbursed)} muted={!f.paidOut} tone="text-indigo-700" note={f.paidOut ? null : "Pending disbursement"} />
 
         {f.carriedIn > 0 && (
-          <Row label="Owed" value={later(f.owed)} muted={!f.paidOut} note={`incl. ${money(f.carriedIn)} brought in`} />
+          <Row label="Outstanding" value={later(f.owed)} muted={!f.paidOut} note={`incl. ${money(f.carriedIn)} brought forward`} />
         )}
         <Row
-          label="Spent on expenses"
+          label="Utilised against expenses"
           value={later(f.consumed)}
           muted={!f.paidOut}
           tone="text-sky-700"
           note={f.paidOut && f.approvedConsumed !== null && f.consumed > 0 ? `${money(f.approvedConsumed)} approved` : "Expenses added"}
         />
         <Row
-          label="Left with you"
+          label="Unutilised balance"
           value={later(f.remaining)}
           muted={!f.paidOut}
-          note={f.paidOut && f.owedToEmployee > 0 ? `Company owes ${money(f.owedToEmployee)}` : "Paid − spent"}
+          note={f.paidOut && f.owedToEmployee > 0 ? `Payable to you: ${money(f.owedToEmployee)}` : "Disbursed − utilised"}
         />
         <Row
           label="Carried forward"

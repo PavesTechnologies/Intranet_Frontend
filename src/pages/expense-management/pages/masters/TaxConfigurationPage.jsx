@@ -601,7 +601,7 @@ export default function TaxConfigurationPage() {
                 error={formErrors.itcRecoverablePercent}
               />
               {!formErrors.itcRecoverablePercent && (
-                <p className="mt-1 text-[11px] text-gray-500">Share of this tax the company can claim back.</p>
+                <p className="mt-1 text-[11px] text-gray-500">Eligible input tax credit (ITC) share of this tax.</p>
               )}
             </div>
             <FormSelect

@@ -58,7 +58,7 @@ export default function ApDashboard({ data, config, currency }) {
       <SectionCard title={config.attentionTitle} subtitle={config.attentionSubtitle} icon={Inbox} tone="amber">
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
           <div className="lg:col-span-3">
-            <QueueTable items={queue} currency={currency} to={QUEUE} actionLabel="Pay" waitLabel="Approved" emptyTitle={config.attentionEmpty} emptyText="Approved reports waiting for payment show up here." />
+            <QueueTable items={queue} currency={currency} to={QUEUE} actionLabel="Pay" waitLabel="Approved" emptyTitle={config.attentionEmpty} emptyText="Approved reports pending payment appear here." />
           </div>
           <div className="space-y-5 lg:col-span-2 lg:border-l lg:border-slate-100 lg:pl-5">
             <div>

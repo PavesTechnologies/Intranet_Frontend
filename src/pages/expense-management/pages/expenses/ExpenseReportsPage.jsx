@@ -107,7 +107,7 @@ export default function ExpenseReportsPage() {
     { title: "Claimed", value: money(summary?.claimedAmount), icon: Wallet, subtitle: "Excludes rejected & cancelled" },
     { title: "In Progress", value: money(summary?.inProgressAmount), icon: Hourglass, textColor: "text-amber-600", subtitle: "With approvers, Finance or employee" },
     { title: "Approved", value: money(summary?.approvedAmount), icon: CheckCircle2, textColor: "text-indigo-600", subtitle: "Awaiting payment" },
-    { title: "Reimbursed", value: money(summary?.reimbursedAmount), icon: Landmark, textColor: "text-emerald-600", subtitle: "Paid out" },
+    { title: "Reimbursed", value: money(summary?.reimbursedAmount), icon: Landmark, textColor: "text-emerald-600", subtitle: "Disbursed" },
   ];
 
   const tableRows = pageItems.map((m) => ({

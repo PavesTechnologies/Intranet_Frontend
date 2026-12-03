@@ -1168,6 +1168,109 @@ export async function createIncrementalBatch(billingConfigurationId, { billingPe
   }
 }
 
+function requireSnapshotId(billingSnapshotId) {
+  if (!isValidUuid(billingSnapshotId)) {
+    const err = new Error("A valid Billing Snapshot ID is required.");
+    err.status = 400;
+    throw err;
+  }
+  return String(billingSnapshotId).trim();
+}
+
+function normalizeRefreshPreview(dto) {
+  const d = dto && typeof dto === "object" ? dto : {};
+  return {
+    snapshotId: d.snapshotId ?? null,
+    snapshotNumber: d.snapshotNumber ?? null,
+    batchSequence: Number.isFinite(Number(d.batchSequence)) ? Number(d.batchSequence) : null,
+    status: d.status ?? null,
+    billingPeriodStart: d.billingPeriodStart ?? null,
+    billingPeriodEnd: d.billingPeriodEnd ?? null,
+    // The backend reports "you cannot refresh this one, and here is why" as a
+    // successful response, not an error — it is a normal state, not a failure.
+    refreshAllowed: Boolean(d.refreshAllowed),
+    blockingReason: d.blockingReason ?? null,
+    changed: Boolean(d.changed),
+    addedLineCount: Number(d.addedLineCount) || 0,
+    removedLineCount: Number(d.removedLineCount) || 0,
+    repricedLineCount: Number(d.repricedLineCount) || 0,
+    currentSubtotal: d.currentSubtotal ?? null,
+    currentExpenseAmount: d.currentExpenseAmount ?? null,
+    currentTotalAmount: d.currentTotalAmount ?? null,
+    revisedSubtotal: d.revisedSubtotal ?? null,
+    revisedExpenseAmount: d.revisedExpenseAmount ?? null,
+    revisedTotalAmount: d.revisedTotalAmount ?? null,
+    changes: Array.isArray(d.changes) ? d.changes.filter(Boolean) : [],
+    summary: d.summary ?? null,
+    confirmationToken: d.confirmationToken ?? null,
+  };
+}
+
+/**
+ * GET /api/v1/billing-snapshots/{id}/refresh-preview
+ * Read-only: what re-reading the source systems would change on a snapshot
+ * that has not been taxed yet. Creates nothing and claims no timesheet.
+ *
+ * A snapshot past READY_FOR_TAX, or already invoiced, comes back as
+ * refreshAllowed=false with a blockingReason — that is HTTP 200, not an error.
+ * The returned confirmationToken is what applySnapshotRefresh requires.
+ */
+export async function fetchSnapshotRefreshPreview(billingSnapshotId) {
+  const id = requireSnapshotId(billingSnapshotId);
+  const endpoint = `${AR_BASE_URL}/api/v1/billing-snapshots/${encodeURIComponent(id)}/refresh-preview`;
+  try {
+    const response = await api.get(endpoint);
+    const json = response?.data;
+    if (json && json.success === false) {
+      const err = new Error(json.message || "The refresh preview could not be loaded.");
+      err.status = 200;
+      throw err;
+    }
+    const dto = json && typeof json === "object" && "data" in json ? json.data : json;
+    return normalizeRefreshPreview(dto);
+  } catch (err) {
+    if (err?.status === 200) throw err;
+    throw wrapBackendError(err, "The refresh preview could not be loaded. Please try again.");
+  }
+}
+
+// Backend wording for a token that no longer matches the live source data
+// (BillingSnapshotServiceImpl: nothing is changed, preview again).
+const REFRESH_STALE_MESSAGE = /changed since this refresh was previewed/i;
+
+/**
+ * POST /api/v1/billing-snapshots/{id}/refresh
+ * Body: { confirmationToken }. Applies exactly the previewed outcome.
+ *
+ * Returns { success, message, stale, snapshot }. success=false arrives as
+ * HTTP 200 and changes nothing; stale=true means the source data moved since
+ * the preview, so the user must review the new outcome before confirming.
+ * HTTP failures throw; err.outcomeUnknown marks failures where the refresh
+ * may still have been applied (network / 5xx).
+ */
+export async function applySnapshotRefresh(billingSnapshotId, confirmationToken) {
+  const id = requireSnapshotId(billingSnapshotId);
+  const token = typeof confirmationToken === "string" ? confirmationToken.trim() : "";
+  if (!token) {
+    throw new Error("Preview the refresh before confirming it.");
+  }
+  const endpoint = `${AR_BASE_URL}/api/v1/billing-snapshots/${encodeURIComponent(id)}/refresh`;
+  try {
+    const response = await api.post(endpoint, { confirmationToken: token });
+    const json = response?.data || {};
+    const message = typeof json.message === "string" ? json.message : "";
+    if (json.success === false) {
+      return { success: false, message, stale: REFRESH_STALE_MESSAGE.test(message), snapshot: null };
+    }
+    const snapshot = json.data && typeof json.data === "object" ? json.data : null;
+    return { success: true, message, stale: false, snapshot };
+  } catch (err) {
+    const wrapped = wrapBackendError(err, "The Billing Snapshot could not be refreshed. Please try again.");
+    wrapped.outcomeUnknown = !err?.response || err.response.status >= 500;
+    throw wrapped;
+  }
+}
+
 /**
  * GET /api/v1/billing-snapshots?billingConfigurationId=… — every batch
  * (snapshot) of the configuration as full BillingSnapshotResponseDto objects.

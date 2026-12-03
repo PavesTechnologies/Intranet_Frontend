@@ -4,6 +4,8 @@ import {
   ArrowLeftRight,
   Ban,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   CreditCard,
   History,
   Info,
@@ -51,6 +53,8 @@ import {
  */
 const MANAGE_ROLES = ["Admin", "Super_Admin", "Finance"];
 const VIEW_ALL_ROLES = [...MANAGE_ROLES, "Finance_Executive"];
+// Edit, assign and unassign: Finance Executive too (server: CorporateCardController). Add, block, close and delete stay MANAGE_ROLES.
+const ASSIGN_ROLES = VIEW_ALL_ROLES;
 
 const FILTERS = [
   { key: "ALL", label: "All" },
@@ -110,6 +114,7 @@ const IconAction = ({ title, onClick, className, children, disabled }) => (
 export default function CorporateCardsPage() {
   const { hasRole } = useAuth();
   const canManage = hasRole(MANAGE_ROLES);
+  const canAssign = hasRole(ASSIGN_ROLES);
   const canViewAll = hasRole(VIEW_ALL_ROLES);
   const isManager = hasRole(["Manager"]);
 
@@ -125,7 +130,8 @@ export default function CorporateCardsPage() {
   const [assignCard, setAssignCard] = useState(null);
   const [unassignCard, setUnassignCard] = useState(null);
   const [statusChange, setStatusChange] = useState(null); // { card, status }
-  const [historyCard, setHistoryCard] = useState(null);
+  const [expandedId, setExpandedId] = useState(null); // card whose assignment history is open under its row
+  const [historyVersion, setHistoryVersion] = useState(0); // bumps after a change so the open history reloads
   const [deleteCard, setDeleteCard] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -169,6 +175,7 @@ export default function CorporateCardsPage() {
   }, [loadCards, loadMine, loadTeam]);
 
   const refreshAll = () => {
+    setHistoryVersion((v) => v + 1);
     loadCards();
     loadMine();
     loadTeam();
@@ -232,7 +239,9 @@ export default function CorporateCardsPage() {
           <p className="mt-1 text-sm text-gray-500">
             {canManage
               ? "Register company cards, hand them to travellers and take them back. Card spend is paid by the company and never reimbursed."
-              : canViewAll
+              : canAssign
+                ? "Every company card and who holds it. You can edit, assign and unassign cards; only Admin and Finance can add, block, close or delete them."
+                : canViewAll
                 ? "Every company card and who holds it. Only Admin and Finance can change cards."
                 : "The company cards assigned to you. Choose one under “How did you pay?” when you add a company-card expense."}
           </p>
@@ -306,9 +315,30 @@ export default function CorporateCardsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 bg-white">
-                  {visibleCards.map((card) => (
-                    <tr key={card.cardId} className="align-middle hover:bg-gray-50/60">
-                      <td className="px-3 py-3"><CardIdentity card={card} /></td>
+                  {visibleCards.map((card) => {
+                    const expanded = expandedId === card.cardId;
+                    const toggle = () => setExpandedId(expanded ? null : card.cardId);
+                    return (
+                    <React.Fragment key={card.cardId}>
+                    <tr
+                      className={`cursor-pointer align-middle ${expanded ? "bg-indigo-50/40" : "hover:bg-gray-50/60"}`}
+                      onClick={(e) => { if (!e.target.closest("button, a, input")) toggle(); }}
+                      aria-expanded={expanded}
+                    >
+                      <td className="px-3 py-3">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={toggle}
+                            aria-label={expanded ? "Hide assignment history" : "Show assignment history"}
+                            title={expanded ? "Hide assignment history" : "Show assignment history"}
+                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-gray-500 hover:bg-gray-100"
+                          >
+                            {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                          </button>
+                          <CardIdentity card={card} />
+                        </div>
+                      </td>
                       <td className="px-3 py-3 text-xs text-gray-600">
                         {CARD_TYPES.find((t) => t.value === card.cardType)?.label || card.cardType}
                       </td>
@@ -333,20 +363,17 @@ export default function CorporateCardsPage() {
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex items-center justify-end gap-1">
-                          {canManage && card.status === "ACTIVE" && !card.currentHolder && (
+                          {canAssign && card.status === "ACTIVE" && !card.currentHolder && (
                             <Button type="button" variant="primary" size="small" className="h-8 whitespace-nowrap px-2.5 text-xs" onClick={() => setAssignCard(card)}>
                               <UserCheck size={14} /> Assign
                             </Button>
                           )}
-                          {canManage && card.currentHolder && (
+                          {canAssign && card.currentHolder && (
                             <Button type="button" variant="outline" size="small" className="h-8 whitespace-nowrap px-2.5 text-xs" onClick={() => setUnassignCard(card)}>
                               <UserMinus size={14} /> Unassign
                             </Button>
                           )}
-                          <IconAction title="Assignment history" onClick={() => setHistoryCard(card)} className="text-gray-600 hover:bg-gray-100">
-                            <History size={16} />
-                          </IconAction>
-                          {canManage && card.status !== "CLOSED" && (
+                          {canAssign && card.status !== "CLOSED" && (
                             <IconAction title="Edit card" onClick={() => setCardModal({ card })} className="text-blue-600 hover:bg-blue-50">
                               <Pencil size={16} />
                             </IconAction>
@@ -379,7 +406,16 @@ export default function CorporateCardsPage() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    {expanded && (
+                      <tr className="bg-indigo-50/20">
+                        <td colSpan={6} className="px-4 pb-4 pt-1">
+                          <AssignmentHistory card={card} version={historyVersion} />
+                        </td>
+                      </tr>
+                    )}
+                    </React.Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -422,7 +458,6 @@ export default function CorporateCardsPage() {
       {statusChange && (
         <StatusModal {...statusChange} onClose={() => setStatusChange(null)} onSaved={() => { setStatusChange(null); refreshAll(); }} />
       )}
-      {historyCard && <HistoryModal card={historyCard} onClose={() => setHistoryCard(null)} />}
 
       <ConfirmationModal
         isOpen={!!deleteCard}
@@ -879,47 +914,90 @@ function StatusModal({ card, status, onClose, onSaved }) {
   );
 }
 
-function HistoryModal({ card, onClose }) {
+/** Days a card was held, both ends counted (an open assignment counts up to today). */
+const daysHeld = (from, to) => {
+  if (!from) return null;
+  const start = new Date(`${from}T00:00:00`);
+  const end = new Date(`${to || todayIso()}T00:00:00`);
+  const days = Math.round((end - start) / 86400000) + 1;
+  return Number.isFinite(days) && days > 0 ? days : null;
+};
+
+/** The card's assignment history, shown under its row: who held it, when, and who handed it over and took it back. */
+function AssignmentHistory({ card, version }) {
   const [rows, setRows] = useState(null);
 
   useEffect(() => {
+    let live = true;
+    setRows(null);
     corporateCardApi
       .history(card.cardId)
-      .then((data) => setRows(Array.isArray(data) ? data : []))
+      .then((data) => live && setRows(Array.isArray(data) ? data : []))
       .catch((err) => {
+        if (!live) return;
         showStatusToast(errorMessage(err, "Could not load the card history."), "error");
         setRows([]);
       });
-  }, [card.cardId]);
+    return () => { live = false; };
+  }, [card.cardId, version]);
 
   return (
-    <Modal isOpen onClose={onClose} title="Assignment history" subtitle={`${card.nickname} · ${card.maskedNumber}`} size="lg" fullScreenMobile>
+    <div className="rounded-lg border border-gray-200 bg-white p-3">
+      <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-[#0a174e]">
+        <History size={14} /> Assignment history
+        {Array.isArray(rows) && rows.length > 0 && (
+          <span className="font-normal normal-case tracking-normal text-gray-500">
+            · assigned {rows.length} time{rows.length === 1 ? "" : "s"}
+          </span>
+        )}
+      </p>
       {rows === null ? (
-        <div className="py-10"><LoadingSpinner text="Loading history..." /></div>
+        <div className="py-6"><LoadingSpinner text="Loading history..." /></div>
       ) : rows.length === 0 ? (
-        <p className="py-8 text-center text-sm text-gray-500">This card has never been assigned.</p>
+        <p className="py-4 text-center text-xs text-gray-500">This card has never been assigned.</p>
       ) : (
-        <ol className="relative space-y-4 border-l border-gray-200 py-2 pl-5">
-          {rows.map((r) => (
-            <li key={r.assignmentId} className="relative">
-              <span className={`absolute -left-[27px] top-1 h-3 w-3 rounded-full ring-4 ring-white ${r.current ? "bg-emerald-500" : "bg-gray-300"}`} />
-              <p className="text-sm font-semibold text-gray-800">
-                {r.employeeName || r.employeeId} <span className="font-normal text-gray-400">({r.employeeId})</span>
-                {r.current && <span className={`${pillClass} ml-2 bg-emerald-50 text-emerald-700 ring-emerald-600/20`}>Holds it now</span>}
-              </p>
-              <p className="text-xs text-gray-600">
-                {formatCardDate(r.assignedFrom)} – {r.assignedTo ? formatCardDate(r.assignedTo) : "now"}
-              </p>
-              <p className="mt-0.5 text-[11px] text-gray-400">
-                Assigned by {r.assignedBy}
-                {r.unassignedBy ? ` · returned to ${r.unassignedBy}` : ""}
-              </p>
-              {r.notes && <p className="mt-1 text-xs text-gray-500">Note: {r.notes}</p>}
-              {r.unassignReason && <p className="mt-0.5 text-xs text-gray-500">Return note: {r.unassignReason}</p>}
-            </li>
-          ))}
-        </ol>
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-xs">
+            <thead className="text-left text-[10px] font-semibold uppercase tracking-wide text-gray-500">
+              <tr className="border-b border-gray-100">
+                <th className="px-2 py-1.5">Assigned to</th>
+                <th className="px-2 py-1.5">From</th>
+                <th className="px-2 py-1.5">To</th>
+                <th className="px-2 py-1.5 text-right">Days</th>
+                <th className="px-2 py-1.5">Assigned by</th>
+                <th className="px-2 py-1.5">Returned to</th>
+                <th className="px-2 py-1.5">Notes</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {rows.map((r) => (
+                <tr key={r.assignmentId} className="align-top">
+                  <td className="px-2 py-2">
+                    <p className="font-semibold text-gray-800">{r.employeeName || r.employeeId}</p>
+                    <p className="text-[11px] text-gray-400">{r.employeeId}</p>
+                  </td>
+                  <td className="whitespace-nowrap px-2 py-2 text-gray-700">{formatCardDate(r.assignedFrom)}</td>
+                  <td className="whitespace-nowrap px-2 py-2">
+                    {r.current || !r.assignedTo ? (
+                      <span className={`${pillClass} bg-emerald-50 text-emerald-700 ring-emerald-600/20`}>Holds it now</span>
+                    ) : (
+                      <span className="text-gray-700">{formatCardDate(r.assignedTo)}</span>
+                    )}
+                  </td>
+                  <td className="px-2 py-2 text-right tabular-nums text-gray-700">{daysHeld(r.assignedFrom, r.assignedTo) ?? "—"}</td>
+                  <td className="px-2 py-2 text-gray-700">{r.assignedBy || "—"}</td>
+                  <td className="px-2 py-2 text-gray-700">{r.unassignedBy || "—"}</td>
+                  <td className="max-w-[260px] px-2 py-2 text-gray-600">
+                    {r.notes && <p><span className="text-gray-400">Assign:</span> {r.notes}</p>}
+                    {r.unassignReason && <p><span className="text-gray-400">Return:</span> {r.unassignReason}</p>}
+                    {!r.notes && !r.unassignReason && "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
-    </Modal>
+    </div>
   );
 }

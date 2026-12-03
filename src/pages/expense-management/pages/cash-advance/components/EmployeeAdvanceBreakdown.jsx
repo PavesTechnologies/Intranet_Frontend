@@ -66,7 +66,7 @@ export default function EmployeeAdvanceBreakdown({ rows, selectedKey = "", onSel
               <tr>
                 <th className="px-5 py-2.5">Employee</th>
                 <th className="px-4 py-2.5 text-right">Advances</th>
-                <th className="px-4 py-2.5 text-right">Owed</th>
+                <th className="px-4 py-2.5 text-right">Outstanding</th>
                 <th className="px-4 py-2.5 text-right">Consumed</th>
                 <th className="px-4 py-2.5 text-right">Recovered</th>
                 <th className="px-5 py-2.5 text-right">Outstanding</th>

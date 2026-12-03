@@ -80,7 +80,7 @@ describe("employee ledgers", () => {
   it("warns when money was carried in without being carried out of another advance", () => {
     const flagged = { ...byKey, caCarryUnmatched: { key: "caCarryUnmatched", value: 968 } };
     const { container } = render(<EmployeeLedgers ledgers={ledgers} byKey={flagged} currency="INR" />);
-    expect(container.querySelector("[data-carry-unmatched]").textContent).toMatch(/INR 968.00 was carried into your advances.*Ask Finance/);
+    expect(container.querySelector("[data-carry-unmatched]").textContent).toMatch(/INR 968.00 was brought forward into your advances.*Ask Finance/);
   });
 
   it("shows no carried-in row and no warning when there is no carry-forward", () => {
@@ -98,7 +98,7 @@ describe("employee ledgers", () => {
     const { container } = render(<EmployeeLedgers ledgers={ledgers} byKey={carry} currency="INR" />);
     const advance = ledger(container, "em-advance-ledger");
     expect(amount(advance, "caRequested")).toMatch(/70,500/);
-    expect(advance.querySelector('[data-kpi="caRequested"]').textContent).toMatch(/INR 3,018.00 carried in from your earlier advance is not counted here/);
+    expect(advance.querySelector('[data-kpi="caRequested"]').textContent).toMatch(/INR 3,018.00 brought forward from your earlier advance is not counted here/);
     expect(advance.querySelector('[data-kpi="caCarriedIn"]')).toBeNull();
     expect(amount(advance, "caCut")).toMatch(/^−.*1,500/);
     expect(amount(advance, "caApproved")).toMatch(/69,000/);

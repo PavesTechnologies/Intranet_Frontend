@@ -131,11 +131,11 @@ const advanceTrip = (adv) => ({ tripStartDate: adv.expectedTripStartDate, tripEn
 /** Matches the Owed / Consumed / Balance columns: where the advance's money stands now. */
 const MONEY_OPTIONS = [
   { label: "Any", value: "" },
-  { label: "Not paid yet", value: "NOT_PAID" },
-  { label: "Balance with employee", value: "BALANCE" },
-  { label: "Fully used", value: "USED" },
-  { label: "Company owes employee", value: "OWED_TO_EMPLOYEE" },
-  { label: "Cut at approval", value: "CUT" },
+  { label: "Pending disbursement", value: "NOT_PAID" },
+  { label: "Unutilised balance with employee", value: "BALANCE" },
+  { label: "Fully utilised", value: "USED" },
+  { label: "Payable to employee", value: "OWED_TO_EMPLOYEE" },
+  { label: "Reduced at approval", value: "CUT" },
 ];
 
 const PERIOD_OPTIONS = [
@@ -635,7 +635,7 @@ export default function SettlementPage() {
       {/* Money summary: where the disbursed cash went, for the advances on the list */}
       {/* Until the advances and their figures are loaded, the global spinner instead of a summary full of zeros. */}
       {loading || figuresLoading ? (
-        <section aria-label="Money summary" aria-busy="true" className="flex min-h-[14rem] items-center justify-center rounded-xl border border-gray-200 bg-white shadow-sm" data-overview-loading>
+        <section aria-label="Account summary" aria-busy="true" className="flex min-h-[14rem] items-center justify-center rounded-xl border border-gray-200 bg-white shadow-sm" data-overview-loading>
           <LoadingSpinner size="lg" text={loading ? "Loading cash advances..." : "Working out where the advance money went..."} />
         </section>
       ) : (
@@ -653,8 +653,8 @@ export default function SettlementPage() {
           { key: "search", label: "Search", type: "search", placeholder: "Title, purpose, advance ID or employee" },
           ...(isFinanceExecutive ? [{ key: "employee", label: "Employee", type: "select", options: employeeOptions }] : []),
           { key: "status", label: "Status", type: "select", options: statusOptions },
-          { key: "money", label: "Money", type: "select", options: MONEY_OPTIONS },
-          { key: "amount", label: "Owed amount", type: "amountRange" },
+          { key: "money", label: "Utilisation", type: "select", options: MONEY_OPTIONS },
+          { key: "amount", label: "Outstanding amount", type: "amountRange" },
           { key: "trip", label: "Trip dates", type: "dateRange" },
           { key: "period", label: "Requested", type: "select", options: PERIOD_OPTIONS },
           { key: "sort", label: "Sort by", type: "select", options: SORT_OPTIONS },
@@ -696,11 +696,11 @@ export default function SettlementPage() {
               <thead className="bg-gray-50 text-[11px] font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">
                 <tr>
                   {isFinanceExecutive && <th className="py-3 px-4">Employee Name</th>}
-                  <th className="py-3 px-4">Title & Money Usage</th>
+                  <th className="py-3 px-4">Title & Fund Utilisation</th>
                   <th className="py-3 px-4">Trip Dates</th>
-                  <th className="py-3 px-4 text-right" title="Disbursed plus any outstanding brought into this advance">Owed</th>
+                  <th className="py-3 px-4 text-right" title="Disbursed plus any outstanding brought forward into this advance">Outstanding</th>
                   <th className="py-3 px-4 text-right" title="Expenses on approved reports, set against this advance">Used</th>
-                  <th className="py-3 px-4 text-right" title="Owed minus consumed on this advance">Balance</th>
+                  <th className="py-3 px-4 text-right" title="Outstanding minus utilised on this advance">Balance</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
