@@ -17,14 +17,14 @@ describe('AdvanceMoneySummary: Cash Advance + Carry Forward', () => {
     expect(screen.getByText('Carry forward added')).toBeInTheDocument();
     expect(screen.getByText(/^\+ .*550\.00$/)).toBeInTheDocument();
     expect(screen.getByText(/2,550\.00$/)).toBeInTheDocument();
-    expect(screen.getByText(/Moves in when Finance gives final approval/)).toBeInTheDocument();
+    expect(screen.getByText(/Credited when Finance gives final approval/)).toBeInTheDocument();
   });
 
   it('after approval shows what actually moved in, with no false reduction', () => {
     const approved = { ...pending, status: 'APPROVED', amount: 2550, approvedAmount: 2550, carriedInAmount: 550 };
     render(<AdvanceMoneySummary advance={approved} figures={figuresForAdvance(approved, null, 0)} />);
 
-    expect(screen.getByText(/Moved in from your earlier advance/)).toBeInTheDocument();
+    expect(screen.getByText(/Brought forward from your earlier advance/)).toBeInTheDocument();
     expect(screen.queryByText(/Reduced by/)).not.toBeInTheDocument();
   });
 

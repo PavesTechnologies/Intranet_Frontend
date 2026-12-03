@@ -15,16 +15,16 @@ describe("Where the advance money went: flow", () => {
   it("shows the cut off as its own step between Requested and Approved", () => {
     render(<AdvanceMoneyOverview totals={totals()} />);
     const steps = [...document.querySelectorAll("[data-pipeline-value]")].map((n) => n.dataset.pipelineValue);
-    expect(steps).toEqual(["Requested", "Cut off", "Approved", "Disbursed", "Owed"]);
-    expect(value("Cut off")).toMatch(/− .*1,500\.00/);
-    expect(note("Cut off")).toBe("Reduced by approvers on 1 advance");
-    expect(note("Approved")).toBe("Requested − cut off");
-    expect(note("Disbursed")).toMatch(/3,500\.00 approved, not paid yet/);
+    expect(steps).toEqual(["Requested", "Reduction", "Approved", "Disbursed", "Outstanding"]);
+    expect(value("Reduction")).toMatch(/− .*1,500\.00/);
+    expect(note("Reduction")).toBe("Reduced by approvers on 1 advance");
+    expect(note("Approved")).toBe("Sanctioned: requested − reduction");
+    expect(note("Disbursed")).toMatch(/3,500\.00 approved, pending disbursement/);
   });
 
   it("says nothing was reduced when every advance was approved as asked", () => {
     render(<AdvanceMoneyOverview totals={totals({ cut: 0, cutCount: 0, approved: 7000 })} />);
-    expect(note("Cut off")).toBe("Nothing reduced");
-    expect(value("Cut off")).not.toMatch(/−/);
+    expect(note("Reduction")).toBe("Nothing reduced");
+    expect(value("Reduction")).not.toMatch(/−/);
   });
 });

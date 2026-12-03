@@ -33,9 +33,9 @@ export function advanceMovementLines(f, serverOutstanding) {
   const pending = Math.max(0, (f.consumed || 0) - used);
   const outstanding = serverOutstanding ?? f.outstanding;
   const lines = [
-    { key: "paid", label: "Paid out", value: f.disbursed, tone: "text-gray-900" },
-    f.carriedIn > 0 && { key: "carriedIn", label: "+ Carried in", value: f.carriedIn, tone: "text-violet-700", note: "from an earlier advance" },
-    { key: "used", label: "Used on reports", value: used, tone: "text-sky-700", note: "Expenses on approved reports, set against this advance" },
+    { key: "paid", label: "Disbursed", value: f.disbursed, tone: "text-gray-900" },
+    f.carriedIn > 0 && { key: "carriedIn", label: "+ Brought forward", value: f.carriedIn, tone: "text-violet-700", note: "from an earlier advance" },
+    { key: "used", label: "Utilised against claims", value: used, tone: "text-sky-700", note: "Expenses on approved reports, set against this advance" },
     pending > 0 && { key: "pending", label: "In reports not approved yet", value: pending, tone: "text-gray-500", note: "Will reduce the balance once approved" },
     f.salaryDeducted > 0 && { key: "salary", label: "Salary deduction", value: f.salaryDeducted, tone: "text-rose-700" },
     f.otherRepaid > 0 && { key: "refund", label: "Refunded by you", value: f.otherRepaid, tone: "text-teal-700" },
@@ -45,7 +45,7 @@ export function advanceMovementLines(f, serverOutstanding) {
     },
   ].filter(Boolean);
   const remaining = f.owedToEmployee > 0
-    ? { key: "owedToYou", label: "Company owes you", value: f.owedToEmployee, tone: "text-emerald-700" }
+    ? { key: "owedToYou", label: "Payable to you", value: f.owedToEmployee, tone: "text-emerald-700" }
     : { key: "remaining", label: "Remaining", value: outstanding, tone: outstanding > 0 ? "text-amber-700" : "text-emerald-700" };
   return [...lines, remaining];
 }

@@ -375,7 +375,7 @@ export default function CashAdvanceDetailPage() {
 
           {isSettlementView && settlement && (
             <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-              <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-[#0a174e]">Money movement</h4>
+              <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-[#0a174e]">Transaction history</h4>
               <MoneyMovements
                 settlement={settlement}
                 currencyCode={currencyCode}

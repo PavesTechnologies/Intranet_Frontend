@@ -87,13 +87,13 @@ export function TrendChart({ points, currency, mode = "money", countLabel = "Ite
             cursor={{ fill: "rgba(42,120,214,0.06)" }}
             content={({ active, payload, label }) =>
               active && payload?.length ? (
-                <TooltipBox title={label} rows={[["Approved", payload[0].payload.count, SERIES[0]], ["Sent back", payload[0].payload.secondary, SERIES[1]]]} />
+                <TooltipBox title={label} rows={[["Approved", payload[0].payload.count, SERIES[0]], ["Returned for correction", payload[0].payload.secondary, SERIES[1]]]} />
               ) : null
             }
           />
           <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: "#52514e" }} />
           <Bar dataKey="count" name="Approved" stackId="d" fill={SERIES[0]} stroke={CHROME.surface} strokeWidth={2} />
-          <Bar dataKey="secondary" name="Sent back" stackId="d" fill={SERIES[1]} stroke={CHROME.surface} strokeWidth={2} radius={[4, 4, 0, 0]} />
+          <Bar dataKey="secondary" name="Returned for correction" stackId="d" fill={SERIES[1]} stroke={CHROME.surface} strokeWidth={2} radius={[4, 4, 0, 0]} />
         </BarChart>
       </ResponsiveContainer>
     );

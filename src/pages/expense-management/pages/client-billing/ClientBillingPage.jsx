@@ -34,7 +34,7 @@ const sortTime = (item) => new Date(item.__status === HANDED_OFF ? item.handedOf
 const StatusBadge = ({ status }) =>
   status === HANDED_OFF ? (
     <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-      Handed off
+      Forwarded for invoicing
     </span>
   ) : (
     <span className="inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
@@ -129,7 +129,7 @@ export default function ClientBillingPage() {
           reason: reprocess ? reprocessReason.trim() : null,
         },
       });
-      showStatusToast(`Handed off to invoicing: ${target.reportNumber}`, "success");
+      showStatusToast(`Forwarded for invoicing: ${target.reportNumber}`, "success");
       setTarget(null);
     } catch (err) {
       const status = err.response?.status;
@@ -217,7 +217,7 @@ export default function ClientBillingPage() {
           icon={Building2}
         />
         <StatCard
-          title="Handed off"
+          title="Forwarded for invoicing"
           value={summary ? summary.handedOffCount : "—"}
           subtitle="All time"
           icon={BadgeCheck}

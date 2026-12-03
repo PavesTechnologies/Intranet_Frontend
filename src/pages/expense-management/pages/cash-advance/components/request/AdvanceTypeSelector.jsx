@@ -19,7 +19,7 @@ const OPTIONS = [
   {
     value: ADVANCE_TYPE.ADVANCE_PLUS_CARRY_FORWARD,
     title: "Cash Advance + Carry Forward",
-    help: "Enter only the new cash you need. The balance Finance carried forward moves into this advance when it is approved.",
+    help: "Enter only the new cash you need. The balance Finance carried forward is credited to this advance when it is approved.",
     needsCarryForward: true,
   },
 ];

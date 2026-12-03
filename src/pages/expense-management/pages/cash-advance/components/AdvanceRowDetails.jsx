@@ -131,7 +131,7 @@ function Fact({ label, children }) {
  * The money of one advance in the order it moves, with how the owed amount was used. Used under an opened table row
  * and on the advance's detail page. {@code figures} comes from figuresForAdvance() / useAdvanceFigures().figuresOf.
  */
-export function MoneyFlowSteps({ advance, figures: f, loading = false, title = "Money flow", showReports = false }) {
+export function MoneyFlowSteps({ advance, figures: f, loading = false, title = "Fund flow", showReports = false }) {
   const cur = advance.currencyCode || "INR";
   const money = (v) => formatMoney(v, cur);
   const paid = f.paidOut && !loading;
@@ -139,7 +139,7 @@ export function MoneyFlowSteps({ advance, figures: f, loading = false, title = "
   const cashApproved = f.approved - f.carriedIn;
 
   return (
-      <section aria-label="Money flow">
+      <section aria-label="Fund flow">
         <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[#0a174e]">{title}</p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-9">
           <Step label="Requested" value={money(f.requested)} note="Asked for" />
@@ -156,15 +156,15 @@ export function MoneyFlowSteps({ advance, figures: f, loading = false, title = "
                   : "By Finance"
             }
           />
-          <Step label="Disbursed" value={later(f.disbursed)} muted={!f.paidOut} tone="indigo" note={f.paidOut ? "Cash paid" : "Not paid yet"} />
+          <Step label="Disbursed" value={later(f.disbursed)} muted={!f.paidOut} tone="indigo" note={f.paidOut ? "Amount disbursed" : "Pending disbursement"} />
           <Step
-            label="Owed"
+            label="Outstanding"
             value={later(f.owed)}
             muted={!f.paidOut}
-            note={f.carriedIn > 0 ? `incl. ${money(f.carriedIn)} brought in` : "Disbursed + brought in"}
+            note={f.carriedIn > 0 ? `incl. ${money(f.carriedIn)} brought forward` : "Disbursed + brought forward"}
           />
           <Step
-            label="Consumed"
+            label="Utilised"
             value={later(f.consumed)}
             muted={!f.paidOut}
             tone="sky"
@@ -174,7 +174,7 @@ export function MoneyFlowSteps({ advance, figures: f, loading = false, title = "
             label="Balance"
             value={later(f.remaining)}
             muted={!f.paidOut}
-            note={paid && f.owedToEmployee > 0 ? `Company owes ${money(f.owedToEmployee)}` : "Owed − consumed"}
+            note={paid && f.owedToEmployee > 0 ? `Payable to employee: ${money(f.owedToEmployee)}` : "Outstanding − utilised"}
           />
           <Step
             label="Carried forward"

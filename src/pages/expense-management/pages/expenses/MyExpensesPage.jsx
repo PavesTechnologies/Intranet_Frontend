@@ -265,7 +265,7 @@ export function reportKpiCards(rows) {
     { key: "claimed", label: "Claimed", value: amt(sum(submitted, (r) => Number(r.totalAmount) || 0)), hint: `${plural(submitted.length, "submitted report")}${mixed}`, icon: ReceiptText, tone: "bg-indigo-50 text-indigo-600" },
     { key: "paid", label: "Paid to you", value: amt(sum(paid, (s) => s.paid)), hint: plural(paid.length, "report"), icon: BadgeCheck, tone: "bg-emerald-50 text-emerald-600" },
     { key: "advance", label: "From advance", value: amt(sum(advance, (s) => s.againstAdvance)), hint: `${plural(advance.length, "report")}, not paid to bank`, icon: Wallet, tone: "bg-sky-50 text-sky-600" },
-    { key: "due", label: "Due to you", value: amt(sum(due, (s) => s.due)), hint: due.length ? "Approved, not paid yet" : "Nothing due", icon: Clock3, tone: "bg-amber-50 text-amber-600" },
+    { key: "due", label: "Due to you", value: amt(sum(due, (s) => s.due)), hint: due.length ? "Approved, pending disbursement" : "No dues", icon: Clock3, tone: "bg-amber-50 text-amber-600" },
     { key: "action", label: "Needs your action", value: String(drafts + returned), hint: `${plural(drafts, "draft")} · ${returned} returned`, icon: Inbox, tone: "bg-rose-50 text-rose-600" },
   ];
 }
@@ -334,10 +334,10 @@ function AdvanceFlowPanel({ report, linked }) {
       {!advance || !loaded ? (
         <p className="mt-2 text-xs text-slate-400">Loading the advance…</p>
       ) : !lines ? (
-        <p className="mt-2 text-xs text-slate-500">This advance has not been paid out yet, so no money has moved.</p>
+        <p className="mt-2 text-xs text-slate-500">This advance has not been disbursed yet, so there are no transactions.</p>
       ) : (
         <>
-          <ol className="mt-3 flex flex-wrap items-stretch gap-1.5" aria-label="Advance money flow">
+          <ol className="mt-3 flex flex-wrap items-stretch gap-1.5" aria-label="Advance fund flow">
             {lines.map((l, i) => {
               const styleKey = l.key === "remaining" && !(l.value > 0) ? "settledZero" : l.key;
               return (

@@ -36,7 +36,7 @@ export default function ReportJourney({ pipeline = [], byKey, currency }) {
         {(returnedCount > 0 || returnedValue > 0) && (
           <span data-testid="journey-sent-back" className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-3 py-1 text-rose-700">
             <Undo2 size={12} aria-hidden="true" />
-            Sent back to you:{" "}
+            Returned to you for correction:{" "}
             <span className="font-semibold tabular-nums">
               {returnedCount > 0 ? `${returnedCount} report${returnedCount === 1 ? "" : "s"}` : formatMoney(returnedValue, currency)}
             </span>

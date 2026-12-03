@@ -31,7 +31,7 @@ const scopeStorageKey = (user) =>
 const VIEWS = [
   {
     view: "employee",
-    label: "My money",
+    label: "Account summary",
     roles: ["GENERAL", "MANAGER", "REPORTING_MANAGER", "FINANCE", "FINANCE_EXECUTIVE", "AP_EXECUTIVE", "ADMIN", "SUPER_ADMIN"],
     subtitle: "What you have claimed, what is still owed, and what has been paid to you.",
     steps: [
@@ -105,7 +105,7 @@ const VIEWS = [
       { key: "pending", label: "Waiting for you", help: "Requests and reports for your decision.", tone: "amber" },
       { key: "pendingValue", label: "Value waiting", help: "Total amount waiting for your decision.", tone: "blue" },
       { key: "approved30", label: "Approved, 30 days", help: "Items you approved in the last 30 days.", tone: "emerald" },
-      { key: "sentBack30", label: "Sent back, 30 days", help: "Items you returned for correction.", tone: "rose" },
+      { key: "sentBack30", label: "Returned for correction, 30 days", help: "Items you returned for correction.", tone: "rose" },
     ],
     attentionTitle: "Waiting for your decision",
     attentionEmpty: "No approvals waiting.",
@@ -145,7 +145,7 @@ const VIEWS = [
       { key: "approvals", label: "Open approvals", hint: "Cash advances and supplementary claims waiting for you", icon: "Inbox", to: "/expense-management/approvals", roles: ["FINANCE", "FINANCE_EXECUTIVE"] },
       { key: "settlement", label: "Settlement", hint: "Settle cash advance balances", icon: "Banknote", to: "/expense-management/cash-advance/settlement", roles: ["FINANCE", "FINANCE_EXECUTIVE"] },
       { key: "reports", label: "Expense reports", hint: "All reports, with their status", icon: "FileText", to: "/expense-management/reports", roles: ["FINANCE", "FINANCE_EXECUTIVE"] },
-      { key: "itcRegister", label: "ITC register", hint: "GST you can claim back, for the GST return", icon: "Receipt", to: "/expense-management/finance/itc-register", roles: ["FINANCE", "FINANCE_EXECUTIVE"] },
+      { key: "itcRegister", label: "ITC register", hint: "Eligible input tax credit (ITC), for the GST return", icon: "Receipt", to: "/expense-management/finance/itc-register", roles: ["FINANCE", "FINANCE_EXECUTIVE"] },
       { key: "clientBilling", label: "Client billing", hint: "Client-billable expenses to invoice", icon: "ReceiptText", to: "/expense-management/client-billing", roles: ["FINANCE_EXECUTIVE"] },
     ],
     actions: [],

@@ -35,20 +35,20 @@ export default function AdvanceMoneyTracker({ figures, serverOutstanding, curren
   const requestSteps = withRequest
     ? [
         { key: "requested", label: "Requested", value: f.requested || 0, note: "Cash you asked for" },
-        cut > 0 && { key: "cut", label: "Cut off", value: cut, note: "Reduced by the approvers", minus: true },
+        cut > 0 && { key: "cut", label: "Reduction", value: cut, note: "Reduced by the approvers", minus: true },
         f.approvedKnown
           ? { key: "approved", label: "Approved", value: f.approved || 0, note: "Cash approved" }
           : { key: "waiting", label: "Approved", value: null, note: "Waiting for approval" },
       ].filter(Boolean)
     : [];
   const moved = advanceMovementLines(figures, serverOutstanding);
-  if (!moved && !withRequest) return <p className="text-xs text-slate-500">This advance has not been paid out yet, so no money has moved.</p>;
+  if (!moved && !withRequest) return <p className="text-xs text-slate-500">This advance has not been disbursed yet, so there are no transactions.</p>;
   const lines = [...requestSteps, ...(moved || [])];
   const remaining = lines.find((l) => l.key === "remaining");
   const owed = lines.find((l) => l.key === "owedToYou");
   return (
     <div data-advance-tracker>
-      <ol className="flex flex-wrap items-stretch gap-1.5" aria-label="Advance money flow">
+      <ol className="flex flex-wrap items-stretch gap-1.5" aria-label="Advance fund flow">
         {lines.map((l, i) => {
           const styleKey = l.key === "remaining" && !(l.value > 0) ? "settledZero" : l.key;
           return (
@@ -66,10 +66,10 @@ export default function AdvanceMoneyTracker({ figures, serverOutstanding, curren
       </ol>
       {!moved ? (
         <p className="mt-2 text-[11px] text-slate-500">
-          {f.approvedKnown ? "Approved, not paid out yet, so no money has moved." : "Waiting for approval. Nothing is paid out until it is approved."}
+          {f.approvedKnown ? "Approved, pending disbursement, so there are no transactions." : "Pending approval. Nothing is disbursed until it is approved."}
         </p>
       ) : owed ? (
-        <p className="mt-2 text-[11px] text-emerald-700">Your expenses are more than the advance: the company owes you {formatMoney(owed.value, currency)}.</p>
+        <p className="mt-2 text-[11px] text-emerald-700">Your expenses exceed the advance: {formatMoney(owed.value, currency)} is payable to you.</p>
       ) : remaining && remaining.value > 0 ? (
         <p className="mt-2 text-[11px] text-amber-700">
           {formatMoney(remaining.value, currency)} is still with you. Settle it by adding bills to a report, refunding it, or Finance can

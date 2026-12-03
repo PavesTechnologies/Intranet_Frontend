@@ -807,7 +807,7 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
                     <>
                       <Row sign="" label="New cash requested" value={newCash} />
                       {includesCarryForward ? (
-                        <Row sign="+" label="Carry forward brought in" help="Balance Finance carried forward; moves in on final approval, not paid out" value={broughtIn} />
+                        <Row sign="+" label="Carry forward brought in" help="Balance brought forward by Finance; credited on final approval, not disbursed" value={broughtIn} />
                       ) : (
                         <Row sign="+" label="Outstanding brought in" help="Balance the employee still holds, rolled into this advance" value={broughtIn} />
                       )}

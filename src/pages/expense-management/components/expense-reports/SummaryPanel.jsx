@@ -57,7 +57,7 @@ export default function SummaryPanel({ report, lineItems = [] }) {
       <div className="relative overflow-hidden bg-gradient-to-br from-[#0A0082] via-[#18208f] to-[#2f3f9e] p-5 text-white">
         <span aria-hidden="true" className="pointer-events-none absolute -right-10 -top-12 h-36 w-36 rounded-full bg-white/[0.07]" />
         <div className="relative flex items-center justify-between gap-2">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/60">Money summary</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/60">Account summary</p>
           {report?.status && <StatusBadge label={report.status} size="sm" />}
         </div>
         <p className="relative mt-3 text-[11px] font-medium text-white/60">Total in {baseCurrencyCode}</p>
