@@ -1626,11 +1626,16 @@ function TimeAndMaterialForm({
 
     let resolvedConfigId = billingConfigurationId;
     try {
-      if (!resolvedConfigId) {
-        resolvedConfigId = await ensureBillingConfigurationId?.(
-          billingConfigurationPayload,
-        );
-      }
+      // The draft parent record is auto-created as soon as client/project/billing type
+      // are known, which can be while a different billing type is still selected. Always
+      // re-push the current wizard selection (not just when the id is missing) so the
+      // parent is Time & Material by the time the rate card is created against it —
+      // otherwise the backend rejects it with "Time & Material Rate Cards can only be
+      // created for Time & Material billing." Mirrors the Role-Based path below.
+      const syncedConfigId = await ensureBillingConfigurationId?.(
+        billingConfigurationPayload,
+      );
+      if (syncedConfigId) resolvedConfigId = syncedConfigId;
       if (!resolvedConfigId) {
         showStatusToast(
           "Unable to save rate card: billing configuration id is missing.",
@@ -6015,6 +6020,7 @@ export default function BillingConfigurationStep({
   projectInfo = {},
   onProjectInfoChange = () => {},
   ensureBillingConfigurationId,
+  billingTypeLocked = false,
 }) {
   const isExisting = false; // Billing mode and rates are always configurable for new billing setups
   const billingType = value.billingType || "";
@@ -6338,6 +6344,26 @@ export default function BillingConfigurationStep({
           </label>
           {loadingBillingData ? (
             <p className="text-sm text-slate-500">Loading…</p>
+          ) : billingTypeLocked ? (
+            // Read-only once the configuration has left Draft — see billingTypeLocked
+            // in NewConfigurationWizard. Falls back to the stored billingType label
+            // so the field still reads correctly if master data has not resolved.
+            <div>
+              <ReadOnlyField
+                label=""
+                value={
+                  billingTypeOptionsForContext.find(
+                    (type) => String(type.billingTypeId) === String(billingTypeId),
+                  )?.label ||
+                  BILLING_TYPE_LABELS[billingType] ||
+                  billingType
+                }
+              />
+              <p className="mt-1 text-xs text-slate-400">
+                Billing Type cannot be changed after a configuration is submitted. Create a new
+                configuration to bill this project a different way.
+              </p>
+            </div>
           ) : (
             <PillSelectGroup
               name="billingTypeId"

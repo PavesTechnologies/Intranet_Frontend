@@ -279,7 +279,16 @@ export default function Overview() {
                 {
                   label: "Edit",
                   icon: <Pencil className="h-4 w-4 text-gray-600" />,
-                  hidden: config.approvalStatus === "DRAFT",
+                  // Hidden for three cases, each for its own reason:
+                  //  - DRAFT: "Continue Draft" above is the edit path for those.
+                  //  - REJECTED (active or inactive): a rejected configuration is a
+                  //    closed decision, not a work-in-progress to amend.
+                  //  - APPROVED + INACTIVE: deactivated billing is history; editing
+                  //    it would silently change a configuration no longer in use.
+                  hidden:
+                    config.approvalStatus === "DRAFT" ||
+                    config.approvalStatus === "REJECTED" ||
+                    (config.approvalStatus === "APPROVED" && config.billingStatus === "INACTIVE"),
                   onClick: () => handleEdit(config),
                 },
                 {
