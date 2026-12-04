@@ -13,6 +13,7 @@ import SettleBalancePanel from "@/pages/expense-management/pages/cash-advance/co
 import MoneyMovements from "@/pages/expense-management/pages/cash-advance/components/MoneyMovements";
 import { SETTLEMENT_LOCK, useSettlementLock } from "@/pages/expense-management/pages/cash-advance/components/settlementLock";
 import CashAdvanceWorkflowStepper from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceWorkflowStepper";
+import RequestCardForTrip from "@/pages/expense-management/components/expense-reports/RequestCardForTrip";
 import CashAdvanceAdjustmentCard from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceAdjustmentCard";
 import CashAdvanceApprovalPanel from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceApprovalPanel";
 import DecisionNotice from "@/pages/expense-management/pages/cash-advance/components/DecisionNotice";
@@ -226,9 +227,15 @@ export default function CashAdvanceDetailPage() {
           </div>
         </div>
 
-        <Button variant="outline" onClick={() => navigate(backPath)} className="shrink-0 text-xs">
-          <ArrowLeft size={13} className="mr-1.5" /> {backLabel}
-        </Button>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {/* Only on the owner's own view; the server also refuses anyone else */}
+          {!isApprovalView && !isSettlementView && !!user?.employeeId && user.employeeId === advance.employeeId && (
+            <RequestCardForTrip tripType="CASH_ADVANCE" tripId={advance.advanceId || advanceId} />
+          )}
+          <Button variant="outline" onClick={() => navigate(backPath)} className="shrink-0 text-xs">
+            <ArrowLeft size={13} className="mr-1.5" /> {backLabel}
+          </Button>
+        </div>
       </div>
 
       {closedWithBalance && (

@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import Select from "react-select";
 import {
   ArrowLeftRight,
@@ -9,6 +10,7 @@ import {
   CreditCard,
   History,
   Info,
+  Link2,
   Lock,
   Pencil,
   Plus,
@@ -41,6 +43,9 @@ import {
   errorMessage,
   formatCardDate,
   todayIso,
+  TRIP_TYPE_LABELS,
+  tripDates,
+  tripLabel,
 } from "@/pages/expense-management/api/corporateCardApi";
 
 /**
@@ -98,6 +103,26 @@ const CardIdentity = ({ card }) => (
   </div>
 );
 
+/** Under the holder's name: the trip the card was given for, and when it is due back (red once overdue). */
+const HolderTrip = ({ holder }) => {
+  if (!holder) return null;
+  return (
+    <>
+      {holder.trip && (
+        <p className="max-w-[240px] truncate text-indigo-700" title={`${tripLabel(holder.trip)} ${tripDates(holder.trip)}`}>
+          Trip: {tripLabel(holder.trip)}
+        </p>
+      )}
+      {holder.expectedReturnDate && (
+        <p className={holder.overdue ? "font-semibold text-red-600" : "text-gray-500"}>
+          {holder.overdue ? "Overdue: was due back " : "Due back "}
+          {formatCardDate(holder.expectedReturnDate)}
+        </p>
+      )}
+    </>
+  );
+};
+
 const IconAction = ({ title, onClick, className, children, disabled }) => (
   <button
     type="button"
@@ -118,9 +143,43 @@ export default function CorporateCardsPage() {
   const canViewAll = hasRole(VIEW_ALL_ROLES);
   const isManager = hasRole(["Manager"]);
 
+  // Opened from an employee's card request notification, either
+  //   ?cardRequestFor=<employeeId>&tripType=CASH_ADVANCE&tripId=..   (asked from a cash advance), or
+  //   ?cardRequestId=<id>                                             (asked for an upcoming trip, dates only).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const cardRequestId = canAssign ? searchParams.get("cardRequestId") : null;
+  const [plannedRequest, setPlannedRequest] = useState(null);
+  useEffect(() => {
+    if (!cardRequestId) {
+      setPlannedRequest(null);
+      return undefined;
+    }
+    let live = true;
+    setPlannedRequest(null); // never show the previous request's employee while the next one loads
+    corporateCardApi
+      .cardRequest(cardRequestId)
+      .then((data) => live && setPlannedRequest(data))
+      .catch((err) => live && showStatusToast(errorMessage(err, "Could not open the card request."), "error"));
+    return () => { live = false; };
+  }, [cardRequestId]);
+  const cardRequest = useMemo(() => {
+    const employeeId = searchParams.get("cardRequestFor");
+    if (canAssign && employeeId) {
+      return { employeeId, tripType: searchParams.get("tripType"), tripId: searchParams.get("tripId") };
+    }
+    return plannedRequest ? { employeeId: plannedRequest.employeeId, planned: plannedRequest } : null;
+  }, [searchParams, canAssign, plannedRequest]);
+  const clearCardRequest = () => {
+    const next = new URLSearchParams(searchParams);
+    ["cardRequestFor", "tripType", "tripId", "cardRequestId"].forEach((k) => next.delete(k));
+    setSearchParams(next, { replace: true });
+  };
+
   const [cards, setCards] = useState([]);
   const [loading, setLoading] = useState(canViewAll);
-  const [filter, setFilter] = useState("ALL");
+  const [filter, setFilter] = useState(
+    canAssign && (searchParams.get("cardRequestFor") || searchParams.get("cardRequestId")) ? "AVAILABLE" : "ALL"
+  );
   const [search, setSearch] = useState("");
 
   const [myCards, setMyCards] = useState([]);
@@ -129,6 +188,7 @@ export default function CorporateCardsPage() {
   const [cardModal, setCardModal] = useState(null); // { card | null }
   const [assignCard, setAssignCard] = useState(null);
   const [unassignCard, setUnassignCard] = useState(null);
+  const [linkTripCard, setLinkTripCard] = useState(null); // held card whose trip link is being set
   const [statusChange, setStatusChange] = useState(null); // { card, status }
   const [expandedId, setExpandedId] = useState(null); // card whose assignment history is open under its row
   const [historyVersion, setHistoryVersion] = useState(0); // bumps after a change so the open history reloads
@@ -148,6 +208,32 @@ export default function CorporateCardsPage() {
       setLoading(false);
     }
   }, [canViewAll]);
+
+  // Employees' card requests waiting for a card (Admin / Finance / Finance Executive).
+  const [pendingRequests, setPendingRequests] = useState([]);
+  const loadRequests = useCallback(async () => {
+    if (!canAssign) return;
+    try {
+      const data = await corporateCardApi.pendingRequests();
+      setPendingRequests(Array.isArray(data) ? data : []);
+    } catch {
+      setPendingRequests([]);
+    }
+  }, [canAssign]);
+
+  /** Open a waiting request: same as arriving from its notification (banner + prefilled Assign). */
+  const openRequest = (r) => {
+    const next = new URLSearchParams();
+    if (r.kind === "UPCOMING_TRIP") {
+      next.set("cardRequestId", r.requestId);
+    } else {
+      next.set("cardRequestFor", r.employeeId);
+      next.set("tripType", r.kind);
+      next.set("tripId", r.tripId);
+    }
+    setSearchParams(next, { replace: true });
+    setFilter("AVAILABLE");
+  };
 
   const loadMine = useCallback(async () => {
     try {
@@ -172,13 +258,15 @@ export default function CorporateCardsPage() {
     loadCards();
     loadMine();
     loadTeam();
-  }, [loadCards, loadMine, loadTeam]);
+    loadRequests();
+  }, [loadCards, loadMine, loadTeam, loadRequests]);
 
   const refreshAll = () => {
     setHistoryVersion((v) => v + 1);
     loadCards();
     loadMine();
     loadTeam();
+    loadRequests();
   };
 
   const stats = useMemo(() => {
@@ -252,6 +340,16 @@ export default function CorporateCardsPage() {
           </Button>
         )}
       </div>
+
+      {cardRequest && <CardRequestBanner request={cardRequest} onDismiss={clearCardRequest} />}
+
+      {canAssign && pendingRequests.length > 0 && (
+        <CardRequestsPanel
+          requests={pendingRequests}
+          activeKey={searchParams.get("cardRequestId") || searchParams.get("tripId")}
+          onOpen={openRequest}
+        />
+      )}
 
       {canViewAll && <HowItWorks />}
 
@@ -347,6 +445,7 @@ export default function CorporateCardsPage() {
                           <div className="text-xs">
                             <p className="font-semibold text-gray-800">{card.currentHolder.employeeName || card.currentHolder.employeeId}</p>
                             <p className="text-gray-500">since {formatCardDate(card.currentHolder.assignedFrom)}</p>
+                            <HolderTrip holder={card.currentHolder} />
                           </div>
                         ) : (
                           <span className="text-xs text-gray-400">{card.status === "ACTIVE" ? "With Finance (available)" : "—"}</span>
@@ -366,6 +465,11 @@ export default function CorporateCardsPage() {
                           {canAssign && card.status === "ACTIVE" && !card.currentHolder && (
                             <Button type="button" variant="primary" size="small" className="h-8 whitespace-nowrap px-2.5 text-xs" onClick={() => setAssignCard(card)}>
                               <UserCheck size={14} /> Assign
+                            </Button>
+                          )}
+                          {canAssign && card.currentHolder && (
+                            <Button type="button" variant="outline" size="small" className="h-8 whitespace-nowrap px-2.5 text-xs" onClick={() => setLinkTripCard(card)}>
+                              <Link2 size={14} /> {card.currentHolder.trip ? "Change trip" : "Link trip"}
                             </Button>
                           )}
                           {canAssign && card.currentHolder && (
@@ -434,9 +538,10 @@ export default function CorporateCardsPage() {
               {teamCards.map((c) => (
                 <li key={c.cardId} className="flex flex-col gap-1 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                   <CardIdentity card={c} />
-                  <span className="text-xs text-gray-600">
-                    <b>{c.currentHolder?.employeeName || c.currentHolder?.employeeId}</b> since {formatCardDate(c.currentHolder?.assignedFrom)}
-                  </span>
+                  <div className="text-xs text-gray-600 sm:text-right">
+                    <p><b>{c.currentHolder?.employeeName || c.currentHolder?.employeeId}</b> since {formatCardDate(c.currentHolder?.assignedFrom)}</p>
+                    <HolderTrip holder={c.currentHolder} />
+                  </div>
                 </li>
               ))}
             </ul>
@@ -450,7 +555,15 @@ export default function CorporateCardsPage() {
         <CardFormModal card={cardModal.card} onClose={() => setCardModal(null)} onSaved={() => { setCardModal(null); refreshAll(); }} />
       )}
       {assignCard && (
-        <AssignModal card={assignCard} onClose={() => setAssignCard(null)} onSaved={() => { setAssignCard(null); refreshAll(); }} />
+        <AssignModal
+          card={assignCard}
+          prefill={cardRequest}
+          onClose={() => setAssignCard(null)}
+          onSaved={() => { setAssignCard(null); if (cardRequest) clearCardRequest(); refreshAll(); }}
+        />
+      )}
+      {linkTripCard && (
+        <LinkTripModal card={linkTripCard} onClose={() => setLinkTripCard(null)} onSaved={() => { setLinkTripCard(null); refreshAll(); }} />
       )}
       {unassignCard && (
         <UnassignModal card={unassignCard} onClose={() => setUnassignCard(null)} onSaved={() => { setUnassignCard(null); refreshAll(); }} />
@@ -476,11 +589,131 @@ export default function CorporateCardsPage() {
 
 // ---------------------------------------------------------------------------------------------- sections
 
+const REQUEST_KIND_LABELS = { UPCOMING_TRIP: "Upcoming trip", CASH_ADVANCE: "Cash advance", EXPENSE_REPORT: "Expense report" };
+
+/** Finance: employees' card requests still waiting for a card, oldest first. "Assign a card" opens the request. */
+function CardRequestsPanel({ requests, activeKey, onOpen }) {
+  return (
+    <section className="rounded-xl border border-amber-200 bg-white p-4 shadow-sm">
+      <h2 className="flex items-center gap-2 text-sm font-bold text-[#0a174e]">
+        <UserCheck size={16} /> Card requests
+        <span className={`${pillClass} bg-amber-50 text-amber-700 ring-amber-600/20`}>{requests.length} waiting</span>
+      </h2>
+      <p className="mt-0.5 text-xs text-gray-500">
+        Employees asking for a company card before a trip. A request leaves this list once a card is assigned for it,
+        or when its trip ends.
+      </p>
+      <div className="mt-3 w-full overflow-x-auto rounded-lg border border-gray-100">
+        <table className="min-w-full divide-y divide-gray-100 text-sm">
+          <thead className="bg-gray-50 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+            <tr>
+              <th className="px-3 py-2">Employee</th>
+              <th className="px-3 py-2">Trip</th>
+              <th className="px-3 py-2">Dates</th>
+              <th className="px-3 py-2">Asked on</th>
+              <th className="px-3 py-2 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100 bg-white">
+            {requests.map((r) => {
+              const active = activeKey && activeKey === r.requestId;
+              return (
+                <tr key={`${r.kind}:${r.requestId}`} className={`align-top ${active ? "bg-indigo-50/50" : ""}`}>
+                  <td className="px-3 py-2.5 text-xs">
+                    <p className="font-semibold text-gray-800">{r.employeeName || r.employeeId}</p>
+                    <p className="text-gray-500">{r.employeeId}</p>
+                  </td>
+                  <td className="max-w-[280px] px-3 py-2.5 text-xs">
+                    <p className="truncate font-medium text-gray-800" title={r.title}>{r.title}</p>
+                    <p className="text-gray-500">{REQUEST_KIND_LABELS[r.kind] || r.kind}</p>
+                    {r.note && <p className="mt-0.5 truncate italic text-gray-500" title={r.note}>“{r.note}”</p>}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-xs text-gray-600">
+                    {formatCardDate(r.startDate)} – {formatCardDate(r.endDate)}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-xs text-gray-600">
+                    {formatCardDate((r.requestedAt || "").slice(0, 10))}
+                  </td>
+                  <td className="px-3 py-2.5 text-right">
+                    <Button type="button" variant={active ? "outline" : "primary"} size="small" className="h-8 whitespace-nowrap px-2.5 text-xs" onClick={() => onOpen(r)}>
+                      {active ? "Selected" : "Assign a card"}
+                    </Button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/** Shown when Finance opens the page from an employee's card request: who asked, for which trip, and what to do. */
+function CardRequestBanner({ request, onDismiss }) {
+  const { data: employees = [] } = useEmployeeList();
+  const [trip, setTrip] = useState(null);
+  const planned = request.planned;
+
+  useEffect(() => {
+    if (planned) return undefined;
+    let live = true;
+    corporateCardApi
+      .tripOptions(request.employeeId)
+      .then((data) => live && setTrip((data || []).find((t) => t.type === request.tripType && t.id === request.tripId) || null))
+      .catch(() => live && setTrip(null));
+    return () => { live = false; };
+  }, [planned, request.employeeId, request.tripType, request.tripId]);
+
+  const name = planned?.employeeName || employees.find((e) => e.employeeId === request.employeeId)?.name || request.employeeId;
+
+  if (planned) {
+    return (
+      <div className="flex flex-col gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex min-w-0 items-start gap-3">
+          <CreditCard size={18} className="mt-0.5 shrink-0" />
+          <div className="min-w-0">
+            <p className="font-semibold">{name} requested a company card for an upcoming trip</p>
+            <p className="mt-0.5 text-indigo-800">
+              <span className="font-medium">{planned.purpose}</span> ({formatCardDate(planned.startDate)} – {formatCardDate(planned.endDate)}).
+              {planned.note ? <> Note: “{planned.note}”.</> : null}
+            </p>
+            <p className="mt-1 text-indigo-800">
+              {planned.assignedCard
+                ? <>Already handled: <span className="font-medium">{planned.assignedCard}</span> was assigned for these dates.</>
+                : <>Click <span className="font-medium">Assign</span> on an available card; the employee and dates are filled in. No trip link is needed: the expense report they raise after the trip can use the card.</>}
+            </p>
+          </div>
+        </div>
+        <Button type="button" variant="outline" size="small" onClick={onDismiss} className="shrink-0 bg-white">Dismiss</Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex min-w-0 items-start gap-3">
+        <CreditCard size={18} className="mt-0.5 shrink-0" />
+        <div className="min-w-0">
+          <p className="font-semibold">{name} requested a company card</p>
+          <p className="mt-0.5 text-indigo-800">
+            {trip
+              ? <>For trip <span className="font-medium">{tripLabel(trip)}</span>{tripDates(trip) ? ` (${tripDates(trip)})` : ""}. </>
+              : "The trip is no longer open, so assign without a trip or check with the employee. "}
+            Click <span className="font-medium">Assign</span> on an available card; the employee and trip are filled in.
+          </p>
+        </div>
+      </div>
+      <Button type="button" variant="outline" size="small" onClick={onDismiss} className="shrink-0 bg-white">Dismiss</Button>
+    </div>
+  );
+}
+
 function HowItWorks() {
   const steps = [
     { icon: <Plus size={14} />, title: "1. Add the card", text: "Bank, network and the last 4 digits only." },
-    { icon: <UserCheck size={14} />, title: "2. Assign before the trip", text: "Pick the employee and the date they get the card." },
-    { icon: <CreditCard size={14} />, title: "3. Employee selects it", text: "On each expense: How did you pay? → Company card → the card." },
+    { icon: <UserCheck size={14} />, title: "2. Assign before the trip", text: "Pick the employee and their trip (report or cash advance); dates fill in from the trip." },
+    { icon: <CreditCard size={14} />, title: "3. Employee selects it", text: "On that trip's expenses: How did you pay? → Company card → the card." },
     { icon: <UserMinus size={14} />, title: "4. Unassign on return", text: "The card is free for the next traveller; history is kept." },
   ];
   return (
@@ -527,16 +760,52 @@ function EmptyState({ title, text }) {
 function MyCardsSection({ cards }) {
   const current = cards.filter((c) => c.current);
   const past = cards.filter((c) => !c.current);
+  const [requests, setRequests] = useState([]);
+  const [requestOpen, setRequestOpen] = useState(false);
+
+  const loadRequests = useCallback(() => {
+    corporateCardApi
+      .myUpcomingTripRequests()
+      .then((data) => setRequests(Array.isArray(data) ? data : []))
+      .catch(() => setRequests([]));
+  }, []);
+  useEffect(() => { loadRequests(); }, [loadRequests]);
+
   return (
     <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-      <h2 className="flex items-center gap-2 text-sm font-bold text-[#0a174e]"><CreditCard size={16} /> My cards</h2>
-      <p className="mt-0.5 text-xs text-gray-500">
-        Use a company card only for business expenses. When you add the expense, choose <b>Company card</b> under “How did you pay?” and
-        then the card. It is not added to your reimbursement.
-      </p>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-2 text-sm font-bold text-[#0a174e]"><CreditCard size={16} /> My cards</h2>
+          <p className="mt-0.5 text-xs text-gray-500">
+            Use a company card only for business expenses. When you add the expense, choose <b>Company card</b> under “How did you pay?” and
+            then the card. It is not added to your reimbursement. A card given for a trip can only be used on that trip's expense report.
+          </p>
+        </div>
+        <Button type="button" variant="primary" size="small" onClick={() => setRequestOpen(true)} className="w-full shrink-0 whitespace-nowrap sm:w-auto">
+          <Plus size={14} /> Request card for a trip
+        </Button>
+      </div>
+
+      {requests.length > 0 && (
+        <div className="mt-3 space-y-1.5">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">My card requests</p>
+          {requests.map((r) => (
+            <div key={r.requestId} className="flex flex-col gap-1 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between">
+              <span className="min-w-0 truncate text-gray-700">
+                <span className="font-medium">{r.purpose}</span> · {formatCardDate(r.startDate)} – {formatCardDate(r.endDate)}
+              </span>
+              <span className={`${pillClass} shrink-0 ${r.assignedCard ? "bg-emerald-50 text-emerald-700 ring-emerald-600/20" : "bg-amber-50 text-amber-700 ring-amber-600/20"}`}>
+                {r.assignedCard ? `Card assigned: ${r.assignedCard}` : `Waiting for Finance · asked ${formatCardDate((r.requestedAt || "").slice(0, 10))}`}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {cards.length === 0 ? (
         <p className="mt-3 rounded-lg bg-gray-50 px-3 py-4 text-center text-xs text-gray-500">
-          No company card has been assigned to you. If you need one for a trip, ask Finance.
+          No company card has been assigned to you. Going on a trip? Click <b>Request card for a trip</b> before you
+          travel, or use <b>Request company card</b> on the trip's cash advance.
         </p>
       ) : (
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -552,6 +821,14 @@ function MyCardsSection({ cards }) {
                 </span>
               </div>
               <p className="mt-4 font-mono text-lg tracking-widest">{c.maskedNumber}</p>
+              {c.trip && (
+                <p className="mt-1 truncate text-[11px] text-white/90" title={`${tripLabel(c.trip)} ${tripDates(c.trip)}`}>
+                  For trip: {tripLabel(c.trip)}
+                </p>
+              )}
+              {c.current && c.expectedReturnDate && (
+                <p className="text-[11px] text-white/80">Return to Finance by {formatCardDate(c.expectedReturnDate)}</p>
+              )}
               <div className="mt-2 flex items-end justify-between text-[11px] text-white/80">
                 <span>{c.issuingBank} · {c.network}</span>
                 <span>
@@ -562,11 +839,147 @@ function MyCardsSection({ cards }) {
           ))}
         </div>
       )}
+
+      {requestOpen && (
+        <UpcomingTripRequestModal onClose={() => setRequestOpen(false)} onSent={() => { setRequestOpen(false); loadRequests(); }} />
+      )}
     </section>
   );
 }
 
 // ---------------------------------------------------------------------------------------------- modals
+
+/**
+ * Employee: ask Finance for a card before a trip. The expense report comes after the trip, so either pick the trip's
+ * cash advance (the card is then linked to it) or give the dates and purpose.
+ */
+function UpcomingTripRequestModal({ onClose, onSent }) {
+  const [form, setForm] = useState({ startDate: "", endDate: "", purpose: "", note: "" });
+  const [advances, setAdvances] = useState(null); // null = loading
+  const [advanceId, setAdvanceId] = useState(""); // "" = no cash advance for this trip
+  const [errors, setErrors] = useState({});
+  const [sending, setSending] = useState(false);
+  const onInput = (e) => {
+    const { name, value } = e.target;
+    setForm((p) => ({ ...p, [name]: value }));
+    setErrors((p) => ({ ...p, [name]: "" }));
+  };
+
+  useEffect(() => {
+    let live = true;
+    corporateCardApi
+      .requestableAdvances()
+      .then((data) => live && setAdvances(Array.isArray(data) ? data : []))
+      .catch(() => live && setAdvances([]));
+    return () => { live = false; };
+  }, []);
+
+  const advance = useMemo(() => (advances || []).find((a) => a.id === advanceId) || null, [advances, advanceId]);
+
+  // Picking an advance shows its dates and title (read only); clearing it gives the fields back to the employee.
+  const chooseAdvance = (id) => {
+    setAdvanceId(id);
+    setErrors({});
+    const a = (advances || []).find((x) => x.id === id);
+    setForm((p) => (a
+      ? { ...p, startDate: a.startDate || "", endDate: a.endDate || "", purpose: tripLabel(a) }
+      : { ...p, startDate: "", endDate: "", purpose: "" }));
+  };
+
+  const submit = async (ev) => {
+    ev.preventDefault();
+    if (advance) {
+      try {
+        setSending(true);
+        await corporateCardApi.requestCard({ tripType: "CASH_ADVANCE", tripId: advance.id, note: form.note.trim() || null });
+        showStatusToast(`Finance has been asked for a company card for ${tripLabel(advance)}.`, "success");
+        onSent();
+      } catch (err) {
+        showStatusToast(errorMessage(err, "Could not send the request."), "error", 8000);
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+    const e = {};
+    if (!form.startDate) e.startDate = "Choose the first day of the trip.";
+    if (!form.endDate) e.endDate = "Choose the last day of the trip.";
+    else if (form.endDate < todayIso()) e.endDate = "This trip has already ended. Cards are requested before the trip.";
+    if (form.startDate && form.endDate && form.endDate < form.startDate) e.endDate = "The trip can't end before it starts.";
+    if (!form.purpose.trim()) e.purpose = "Say where and why, e.g. Client visit, Pune.";
+    setErrors(e);
+    if (Object.keys(e).length) return;
+    try {
+      setSending(true);
+      await corporateCardApi.requestUpcomingTrip({
+        startDate: form.startDate,
+        endDate: form.endDate,
+        purpose: form.purpose.trim(),
+        note: form.note.trim() || null,
+      });
+      showStatusToast("Finance has been asked for a company card for your trip.", "success");
+      onSent();
+    } catch (err) {
+      showStatusToast(errorMessage(err, "Could not send the request."), "error", 8000);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <Modal
+      isOpen
+      onClose={() => !sending && onClose()}
+      title="Request a company card for a trip"
+      subtitle="Ask before you travel. Finance chooses the card and hands it to you."
+      size="md"
+      fullScreenMobile
+      closeOnBackdrop={false}
+      footer={<ModalFooter onCancel={onClose} submitting={sending} formId="upcoming-trip-card-form" label="Send request" />}
+    >
+      <form id="upcoming-trip-card-form" onSubmit={submit} className="space-y-4 py-2">
+        <div className="space-y-1">
+          <label htmlFor="request-advance" className="block text-sm font-medium text-gray-700">Cash advance for this trip (optional)</label>
+          <select
+            id="request-advance"
+            value={advanceId}
+            onChange={(e) => chooseAdvance(e.target.value)}
+            disabled={sending || advances === null}
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-[#0A0082] focus:ring-2 focus:ring-[#0A0082]/20"
+          >
+            <option value="">
+              {advances === null ? "Loading your cash advances..." : advances.length === 0 ? "You have no open cash advance" : "No cash advance - I'll enter the trip dates"}
+            </option>
+            {(advances || []).map((a) => (
+              <option key={a.id} value={a.id}>
+                {tripLabel(a)}{tripDates(a) ? ` (${tripDates(a)})` : ""}
+              </option>
+            ))}
+          </select>
+          <p className="text-xs text-gray-500">
+            {advance
+              ? "The card will be linked to this advance. Raise your expense report against it after the trip."
+              : "Pick the trip's cash advance to link the card to it, or leave this empty and enter the dates."}
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormInput label="Trip starts" name="startDate" type="date" value={form.startDate} onChange={onInput} requiredMark={!advance}
+            error={errors.startDate} disabled={sending || !!advance} />
+          <FormInput label="Trip ends" name="endDate" type="date" value={form.endDate} onChange={onInput} requiredMark={!advance}
+            min={form.startDate || todayIso()} error={errors.endDate} disabled={sending || !!advance} />
+        </div>
+        <FormInput label="Purpose" name="purpose" value={form.purpose} onChange={onInput} requiredMark={!advance} maxLength={200}
+          placeholder="e.g. Client visit, Pune" error={errors.purpose} disabled={sending || !!advance} />
+        <FormTextArea label="Note for Finance (optional)" name="note" value={form.note} onChange={onInput} maxLength={500}
+          placeholder="e.g. Hotel and flights to be booked on the card" disabled={sending} />
+        <p className="rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-900">
+          After the trip, add the card expenses to your expense report as usual (How did you pay? → Company card).
+          Card spend is paid by the company: it is not reimbursed to you and does not use up your cash advance.
+        </p>
+      </form>
+    </Modal>
+  );
+}
 
 function ModalFooter({ onCancel, submitting, formId, label, variant = "primary" }) {
   return (
@@ -718,11 +1131,18 @@ function CardFormModal({ card, onClose, onSaved }) {
   );
 }
 
-function AssignModal({ card, onClose, onSaved }) {
+function AssignModal({ card, prefill, onClose, onSaved }) {
   const { data: employees = [], isLoading } = useEmployeeList();
+  const planned = prefill?.planned;
   const [employee, setEmployee] = useState(null);
-  const [assignedFrom, setAssignedFrom] = useState(todayIso());
-  const [notes, setNotes] = useState("");
+  // An upcoming-trip request fills the dates in (hand-over no earlier than today) and leaves the trip empty.
+  const [assignedFrom, setAssignedFrom] = useState(() =>
+    planned?.startDate && planned.startDate > todayIso() ? planned.startDate : todayIso()
+  );
+  const [expectedReturnDate, setExpectedReturnDate] = useState(planned?.endDate || "");
+  const [notes, setNotes] = useState(planned?.purpose ? `Requested for: ${planned.purpose}`.slice(0, 500) : "");
+  const [trips, setTrips] = useState(null); // null = not loaded (no employee yet)
+  const [tripKey, setTripKey] = useState(""); // `${type}:${id}`, "" = no trip
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
 
@@ -731,16 +1151,71 @@ function AssignModal({ card, onClose, onSaved }) {
     [employees]
   );
 
+  // The chosen employee's open trips (expense reports and cash advances).
+  useEffect(() => {
+    setTripKey("");
+    if (!employee) {
+      setTrips(null);
+      return undefined;
+    }
+    let live = true;
+    setTrips(null);
+    corporateCardApi
+      .tripOptions(employee.value)
+      .then((data) => live && setTrips(Array.isArray(data) ? data : []))
+      .catch(() => live && setTrips([]));
+    return () => { live = false; };
+  }, [employee]);
+
+  const trip = useMemo(() => (trips || []).find((t) => `${t.type}:${t.id}` === tripKey) || null, [trips, tripKey]);
+
+  const chooseTrip = (key) => {
+    setTripKey(key);
+    const t = (trips || []).find((x) => `${x.type}:${x.id}` === key);
+    if (!t) return;
+    // The card is handed over for the trip: start no earlier than today's hand-over unless the trip started already.
+    if (t.startDate) setAssignedFrom(t.startDate < todayIso() ? todayIso() : t.startDate);
+    if (t.endDate) setExpectedReturnDate(t.endDate);
+  };
+
+  // From an employee's card request: pick that employee once the list loads, then their trip once it loads.
+  const pendingEmployee = useRef(prefill?.employeeId || null);
+  const pendingTrip = useRef(prefill?.tripType && prefill?.tripId ? `${prefill.tripType}:${prefill.tripId}` : "");
+  useEffect(() => {
+    if (!pendingEmployee.current || options.length === 0) return;
+    const match = options.find((o) => o.value === pendingEmployee.current);
+    pendingEmployee.current = null;
+    if (match) setEmployee(match);
+    else pendingTrip.current = "";
+  }, [options]);
+  useEffect(() => {
+    if (!trips || !pendingTrip.current) return;
+    const key = pendingTrip.current;
+    pendingTrip.current = "";
+    if (trips.some((t) => `${t.type}:${t.id}` === key)) chooseTrip(key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trips]);
+
   const submit = async (ev) => {
     ev.preventDefault();
     const e = {};
     if (!employee) e.employee = "Choose who gets the card.";
     if (!assignedFrom) e.assignedFrom = "Choose the date they get the card.";
+    if (expectedReturnDate && assignedFrom && expectedReturnDate < assignedFrom) {
+      e.expectedReturnDate = "The return date can't be before the card is handed over.";
+    }
     setErrors(e);
     if (Object.keys(e).length) return;
     try {
       setSubmitting(true);
-      await corporateCardApi.assign(card.cardId, { employeeId: employee.value, assignedFrom, notes: notes.trim() || null });
+      await corporateCardApi.assign(card.cardId, {
+        employeeId: employee.value,
+        assignedFrom,
+        notes: notes.trim() || null,
+        tripReportId: trip?.type === "EXPENSE_REPORT" ? trip.id : null,
+        tripCashAdvanceId: trip?.type === "CASH_ADVANCE" ? trip.id : null,
+        expectedReturnDate: expectedReturnDate || null,
+      });
       showStatusToast(`${card.nickname} assigned to ${employee.label.split(" (")[0]}.`, "success");
       onSaved();
     } catch (err) {
@@ -778,10 +1253,48 @@ function AssignModal({ card, onClose, onSaved }) {
           {errors.employee && <p className="text-xs text-red-600">{errors.employee}</p>}
         </div>
 
-        <FormInput label="Assigned from" name="assignedFrom" type="date" value={assignedFrom} requiredMark error={errors.assignedFrom}
-          onChange={(e) => setAssignedFrom(e.target.value)} disabled={submitting} />
+        <div className="space-y-1">
+          <label htmlFor="assign-trip" className="block text-sm font-medium text-gray-700">Trip (optional)</label>
+          <select
+            id="assign-trip"
+            value={tripKey}
+            onChange={(e) => chooseTrip(e.target.value)}
+            disabled={submitting || !employee || trips === null}
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-[#0A0082] focus:ring-2 focus:ring-[#0A0082]/20 disabled:bg-gray-50"
+          >
+            <option value="">
+              {!employee ? "Choose the employee first" : trips === null ? "Loading their trips..." : trips.length === 0 ? "No open trips - assign without a trip" : "No trip - any of their expenses"}
+            </option>
+            {["EXPENSE_REPORT", "CASH_ADVANCE"].map((type) => {
+              const list = (trips || []).filter((t) => t.type === type);
+              if (!list.length) return null;
+              return (
+                <optgroup key={type} label={`${TRIP_TYPE_LABELS[type]}s`}>
+                  {list.map((t) => (
+                    <option key={t.id} value={`${t.type}:${t.id}`}>
+                      {tripLabel(t)}{tripDates(t) ? ` (${tripDates(t)})` : ""}{t.status ? ` · ${t.status.replace(/_/g, " ").toLowerCase()}` : ""}
+                    </option>
+                  ))}
+                </optgroup>
+              );
+            })}
+          </select>
+          <p className="text-xs text-gray-500">
+            {trip
+              ? "The card can only be charged on this trip's expense report (or a report raised against this cash advance)."
+              : "Link the card to the employee's expense report or cash advance for the trip. Dates fill in from the trip."}
+          </p>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FormInput label="Assigned from" name="assignedFrom" type="date" value={assignedFrom} requiredMark error={errors.assignedFrom}
+            onChange={(e) => setAssignedFrom(e.target.value)} disabled={submitting} />
+          <FormInput label="Due back (optional)" name="expectedReturnDate" type="date" value={expectedReturnDate} min={assignedFrom || undefined}
+            error={errors.expectedReturnDate} onChange={(e) => { setExpectedReturnDate(e.target.value); setErrors((p) => ({ ...p, expectedReturnDate: "" })); }}
+            disabled={submitting} />
+        </div>
         <p className="-mt-2 text-xs text-gray-500">
-          Usually the trip start date. The employee can only use this card on expenses dated on or after it.
+          The employee can only use this card on expenses dated on or after the assigned-from date. Past the due-back date the card is flagged as overdue.
         </p>
 
         <FormTextArea label="Notes (optional)" name="notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500}
@@ -791,6 +1304,106 @@ function AssignModal({ card, onClose, onSaved }) {
           <Info size={14} className="mt-0.5 shrink-0" />
           <span>Only one person can hold a card at a time. When the card comes back, use <b>Unassign</b> so the next traveller can get it.</span>
         </div>
+      </form>
+    </Modal>
+  );
+}
+
+/**
+ * Link a held card to one of the holder's open trips (cash advance or expense report), change it, or remove it,
+ * without taking the card back. Linking limits the card to that trip's report; the server refuses it when the card
+ * was already charged on a report outside that trip.
+ */
+function LinkTripModal({ card, onClose, onSaved }) {
+  const holder = card.currentHolder;
+  const currentKey = holder?.trip && !holder.trip.removed ? `${holder.trip.type}:${holder.trip.id}` : "";
+  const [trips, setTrips] = useState(null);
+  const [tripKey, setTripKey] = useState(currentKey);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    corporateCardApi
+      .tripOptions(holder.employeeId)
+      .then((data) => live && setTrips(Array.isArray(data) ? data : []))
+      .catch(() => live && setTrips([]));
+    return () => { live = false; };
+  }, [holder.employeeId]);
+
+  // The current trip may no longer be open (so not in the list); keep it selectable so saving never drops it by accident.
+  const currentMissing = !!currentKey && trips !== null && !trips.some((t) => `${t.type}:${t.id}` === currentKey);
+  const trip = useMemo(
+    () => (trips || []).find((t) => `${t.type}:${t.id}` === tripKey) || (tripKey && tripKey === currentKey ? holder.trip : null),
+    [trips, tripKey, currentKey, holder.trip]
+  );
+
+  const submit = async (ev) => {
+    ev.preventDefault();
+    if (tripKey === currentKey) {
+      onClose(); // nothing changed
+      return;
+    }
+    try {
+      setSubmitting(true);
+      await corporateCardApi.linkTrip(card.cardId, {
+        tripReportId: trip?.type === "EXPENSE_REPORT" ? trip.id : null,
+        tripCashAdvanceId: trip?.type === "CASH_ADVANCE" ? trip.id : null,
+      });
+      showStatusToast(trip ? `${card.nickname} is now linked to ${tripLabel(trip)}.` : `${card.nickname} is no longer linked to a trip.`, "success");
+      onSaved();
+    } catch (err) {
+      showStatusToast(errorMessage(err, "Could not change the card's trip."), "error", 8000);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={holder.trip ? "Change the card's trip" : "Link the card to a trip"}
+      subtitle={`${card.nickname} · with ${holder.employeeName || holder.employeeId} since ${formatCardDate(holder.assignedFrom)}`}
+      size="md"
+      fullScreenMobile
+      closeOnBackdrop={false}
+      footer={<ModalFooter onCancel={onClose} submitting={submitting} formId="link-trip-form" label={trip ? "Link trip" : "Save without trip"} />}
+    >
+      <form id="link-trip-form" onSubmit={submit} className="space-y-4 py-2">
+        <div className="space-y-1">
+          <label htmlFor="link-trip" className="block text-sm font-medium text-gray-700">Trip</label>
+          <select
+            id="link-trip"
+            value={tripKey}
+            onChange={(e) => setTripKey(e.target.value)}
+            disabled={submitting || trips === null}
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-[#0A0082] focus:ring-2 focus:ring-[#0A0082]/20"
+          >
+            <option value="">{trips === null ? "Loading their trips..." : "No trip - any of their expenses"}</option>
+            {currentMissing && <option value={currentKey}>{tripLabel(holder.trip)} (current)</option>}
+            {Object.keys(TRIP_TYPE_LABELS).map((type) => {
+              const list = (trips || []).filter((t) => t.type === type);
+              if (list.length === 0) return null;
+              return (
+                <optgroup key={type} label={`${TRIP_TYPE_LABELS[type]}s`}>
+                  {list.map((t) => (
+                    <option key={t.id} value={`${t.type}:${t.id}`}>
+                      {tripLabel(t)}{tripDates(t) ? ` (${tripDates(t)})` : ""}
+                    </option>
+                  ))}
+                </optgroup>
+              );
+            })}
+          </select>
+          {trips !== null && trips.length === 0 && (
+            <p className="text-xs text-gray-500">{holder.employeeName || "This employee"} has no open cash advance or expense report yet.</p>
+          )}
+        </div>
+        <p className="rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-900">
+          {trip
+            ? "The card stays with the employee. From now on it can only be charged on this trip's expense report (or a report raised against this cash advance)."
+            : "Without a trip, the card can be charged on any of the employee's reports, for expenses dated while they hold it."}
+        </p>
       </form>
     </Modal>
   );
@@ -923,7 +1536,40 @@ const daysHeld = (from, to) => {
   return Number.isFinite(days) && days > 0 ? days : null;
 };
 
-/** The card's assignment history, shown under its row: who held it, when, and who handed it over and took it back. */
+const formatAmount = (amount, currency) => {
+  const n = Number(amount) || 0;
+  const text = n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return currency ? `${currency} ${text}` : text;
+};
+
+/** Where the card was charged during one assignment: one line per expense report. */
+function CardUsage({ usage }) {
+  if (!usage || usage.length === 0) {
+    return <p className="rounded-md bg-gray-50 px-2 py-1.5 text-[11px] text-gray-400">Not used on any expense in this period.</p>;
+  }
+  return (
+    <div className="rounded-md bg-gray-50 px-2 py-1.5">
+      <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">Used on</p>
+      <ul className="space-y-0.5">
+        {usage.map((u) => (
+          <li key={u.reportId} className="flex flex-wrap items-baseline justify-between gap-x-3 text-[11px]">
+            <span className="min-w-0 text-gray-700">
+              <b>{u.reportNumber || "Report"}</b>{u.title ? ` · ${u.title}` : ""}
+              <span className="text-gray-400">
+                {" "}· {u.lineCount} expense{u.lineCount === 1 ? "" : "s"}, {formatCardDate(u.firstExpenseDate)}
+                {u.lastExpenseDate && u.lastExpenseDate !== u.firstExpenseDate ? ` – ${formatCardDate(u.lastExpenseDate)}` : ""}
+                {u.reportStatus ? ` · ${u.reportStatus.replace(/_/g, " ").toLowerCase()}` : ""}
+              </span>
+            </span>
+            <span className="font-semibold tabular-nums text-gray-800">{formatAmount(u.amount, u.currencyCode)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** The card's assignment history, shown under its row: who held it, for which trip, when, and where it was used. */
 function AssignmentHistory({ card, version }) {
   const [rows, setRows] = useState(null);
 
@@ -961,6 +1607,7 @@ function AssignmentHistory({ card, version }) {
             <thead className="text-left text-[10px] font-semibold uppercase tracking-wide text-gray-500">
               <tr className="border-b border-gray-100">
                 <th className="px-2 py-1.5">Assigned to</th>
+                <th className="px-2 py-1.5">Trip</th>
                 <th className="px-2 py-1.5">From</th>
                 <th className="px-2 py-1.5">To</th>
                 <th className="px-2 py-1.5 text-right">Days</th>
@@ -971,10 +1618,23 @@ function AssignmentHistory({ card, version }) {
             </thead>
             <tbody className="divide-y divide-gray-100">
               {rows.map((r) => (
-                <tr key={r.assignmentId} className="align-top">
+                <React.Fragment key={r.assignmentId}>
+                <tr className="align-top">
                   <td className="px-2 py-2">
                     <p className="font-semibold text-gray-800">{r.employeeName || r.employeeId}</p>
                     <p className="text-[11px] text-gray-400">{r.employeeId}</p>
+                  </td>
+                  <td className="max-w-[220px] px-2 py-2">
+                    {r.trip ? (
+                      <>
+                        <p className={`truncate ${r.trip.removed ? "text-gray-400" : "font-medium text-indigo-700"}`} title={tripLabel(r.trip)}>{tripLabel(r.trip)}</p>
+                        <p className="text-[11px] text-gray-400">
+                          {TRIP_TYPE_LABELS[r.trip.type]}{tripDates(r.trip) ? ` · ${tripDates(r.trip)}` : ""}
+                        </p>
+                      </>
+                    ) : (
+                      <span className="text-gray-400">Not linked</span>
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-2 py-2 text-gray-700">{formatCardDate(r.assignedFrom)}</td>
                   <td className="whitespace-nowrap px-2 py-2">
@@ -982,6 +1642,11 @@ function AssignmentHistory({ card, version }) {
                       <span className={`${pillClass} bg-emerald-50 text-emerald-700 ring-emerald-600/20`}>Holds it now</span>
                     ) : (
                       <span className="text-gray-700">{formatCardDate(r.assignedTo)}</span>
+                    )}
+                    {r.expectedReturnDate && (
+                      <p className={`mt-0.5 text-[11px] ${r.overdue ? "font-semibold text-red-600" : "text-gray-400"}`}>
+                        {r.overdue ? "Overdue, due " : "Due "}{formatCardDate(r.expectedReturnDate)}
+                      </p>
                     )}
                   </td>
                   <td className="px-2 py-2 text-right tabular-nums text-gray-700">{daysHeld(r.assignedFrom, r.assignedTo) ?? "—"}</td>
@@ -993,6 +1658,12 @@ function AssignmentHistory({ card, version }) {
                     {!r.notes && !r.unassignReason && "—"}
                   </td>
                 </tr>
+                <tr>
+                  <td colSpan={8} className="px-2 pb-3 pt-0">
+                    <CardUsage usage={r.usage} />
+                  </td>
+                </tr>
+                </React.Fragment>
               ))}
             </tbody>
           </table>
