@@ -1,156 +1,101 @@
 import React from "react";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/pages/expense-management/api/cashAdvanceApi", () => ({
   cashAdvanceApi: { approvalBalance: vi.fn() },
 }));
-vi.mock("@/pages/expense-management/api/carryForwardApi", () => ({
-  carryForwardApi: { getReady: vi.fn(), markReady: vi.fn() },
-}));
-vi.mock("@/components/toastfy/toast", () => ({ showStatusToast: vi.fn() }));
 vi.mock("@/pages/expense-management/approval-engine/components/EmployeeLabel", () => ({
   default: ({ employeeId }) => <span>{employeeId === "5100023" ? "Rama Durgam" : employeeId}</span>,
 }));
 
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
-import { carryForwardApi } from "@/pages/expense-management/api/carryForwardApi";
-import ManagerDecisionSummary from "../ManagerDecisionSummary";
+import ManagerDecisionSummary, { payoutOf } from "../ManagerDecisionSummary";
 
 const SOURCE = "aaaaaaaa-1111-2222-3333-444444444444";
 const NEW = "bbbbbbbb-1111-2222-3333-444444444444";
 
 const balanceWith = (overrides = {}) => ({
   advanceId: NEW,
-  employeeId: "E001",
   currencyCode: "INR",
-  requestedAmount: 8000,
-  pendingBalanceTotal: 3000,
-  committedAmount: 0,
-  potentialExposure: 11000,
+  requestedAmount: 2000,
+  pendingBalanceTotal: 0,
+  committedAmount: 2000,
+  potentialExposure: 4000,
   exposureLimit: null,
   excessOverLimit: 0,
   exceedsLimit: false,
-  otherOpenAdvances: [{ advanceId: SOURCE, title: "Pune client visit", status: "DISBURSED", amount: 10000, outstandingBalance: 3000 }],
+  otherOpenAdvances: [{ advanceId: SOURCE, title: "Hyderabad client workshop", status: "SETTLEMENT_PENDING", amount: 2000, outstandingBalance: 0 }],
   managerDecision: null,
   ...overrides,
 });
 
-const advance = { advanceId: NEW, currencyCode: "INR" };
+const setOff = (extra = {}) => ({
+  treatment: "SET_OFF", justification: "use the earlier balance", decidedBy: "5100023", decidedAt: "2026-12-03T09:00:00",
+  setOffSourceAdvanceId: SOURCE, setOffAmount: 500, setOffNow: 500, ...extra,
+});
+
+const advance = { advanceId: NEW, currencyCode: "INR", amount: 2000, requestedAmount: 2000 };
 
 describe("manager decision summary for Finance", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    carryForwardApi.getReady.mockResolvedValue({ readyAmount: 0 });
-    carryForwardApi.markReady.mockResolvedValue({ readyAmount: 3000 });
+  beforeEach(() => vi.clearAllMocks());
+
+  it("set-off: Finance sees only the cash after the manager's set-off, with nothing to propose or change", async () => {
+    cashAdvanceApi.approvalBalance.mockResolvedValue(balanceWith({ managerDecision: setOff() }));
+    const onPayout = vi.fn();
+    render(<ManagerDecisionSummary advance={advance} onPayout={onPayout} />);
+
+    expect(await screen.findByTestId("cash-on-approval")).toHaveTextContent("INR 1,500.00");
+    expect(screen.getByText("Set off from Hyderabad client workshop")).toBeInTheDocument();
+    await waitFor(() => expect(onPayout).toHaveBeenLastCalledWith(1500));
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByText(/Set off INR 500.00 from Hyderabad client workshop/)).toBeInTheDocument();
+    expect(screen.getByText("Rama Durgam")).toBeInTheDocument();
   });
 
-  it("shows the live exposure and says no recommendation was recorded", async () => {
+  it("set-off larger than what is still owed: carries what is left and says so", async () => {
+    cashAdvanceApi.approvalBalance.mockResolvedValue(balanceWith({ managerDecision: setOff({ setOffNow: 300 }) }));
+    render(<ManagerDecisionSummary advance={advance} />);
+
+    expect(await screen.findByTestId("cash-on-approval")).toHaveTextContent("INR 1,700.00");
+    expect(screen.getByText(/Only INR 300.00 of the manager's INR 500.00 set-off is still owed/)).toBeInTheDocument();
+  });
+
+  it("a blocked set-off says approval can't go through yet", async () => {
+    cashAdvanceApi.approvalBalance.mockResolvedValue(balanceWith({
+      managerDecision: setOff({ setOffBlockedReason: "An overdue advance cannot be carried forward." }),
+    }));
+    render(<ManagerDecisionSummary advance={advance} />);
+    expect(await screen.findByText(/Can't approve yet: An overdue advance/)).toBeInTheDocument();
+  });
+
+  it("no decision recorded: the requested amount is the cash", async () => {
     cashAdvanceApi.approvalBalance.mockResolvedValue(balanceWith());
-    render(<ManagerDecisionSummary advance={advance} canAct />);
+    render(<ManagerDecisionSummary advance={advance} />);
+    expect(await screen.findByText("None recorded.")).toBeInTheDocument();
+    expect(screen.getByTestId("cash-on-approval")).toHaveTextContent("INR 2,000.00");
 
-    expect(await screen.findByText(/No recommendation recorded/)).toBeInTheDocument();
-    expect(screen.getByText("Total exposure").nextSibling.textContent).toMatch(/11,000/);
-    expect(screen.getByText(/No exposure limit is configured/)).toBeInTheDocument();
-  });
-
-  it("set-off not yet in place: names the source advance and lets Finance propose exactly the recommended amount", async () => {
-    cashAdvanceApi.approvalBalance.mockResolvedValue(balanceWith({
-      managerDecision: {
-        treatment: "SET_OFF", justification: "Trip 1 is confirmed", decidedBy: "M1", decidedAt: "2026-11-10T09:00:00",
-        setOffSourceAdvanceId: SOURCE, setOffAmount: 3000,
-        exposureExceptionJustification: null, exposureExceptionAuthorized: false,
-      },
-    }));
-    render(<ManagerDecisionSummary advance={advance} canAct />);
-
-    expect(await screen.findByText(/Not in place yet/)).toBeInTheDocument();
-    expect(screen.getByText("Pune client visit")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Propose carry-forward of INR 3,000.00/ }));
-
-    await waitFor(() => expect(carryForwardApi.markReady).toHaveBeenCalledTimes(1));
-    const payload = carryForwardApi.markReady.mock.calls[0][0];
-    expect(payload.advanceId).toBe(SOURCE);
-    expect(payload.amount).toBe(3000);
-  });
-
-  it("set-off already in place: says Finance can approve, with no propose button", async () => {
-    carryForwardApi.getReady.mockResolvedValue({ readyAmount: 3000 });
-    cashAdvanceApi.approvalBalance.mockResolvedValue(balanceWith({
-      managerDecision: {
-        treatment: "SET_OFF", setOffSourceAdvanceId: SOURCE, setOffAmount: 3000,
-        exposureExceptionAuthorized: false,
-      },
-    }));
-    render(<ManagerDecisionSummary advance={advance} canAct />);
-
-    expect(await screen.findByText(/Carry-forward is in place/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Propose carry-forward/ })).not.toBeInTheDocument();
-  });
-
-  it("shows a read-only set-off to a viewer who cannot act", async () => {
-    cashAdvanceApi.approvalBalance.mockResolvedValue(balanceWith({
-      managerDecision: { treatment: "SET_OFF", setOffSourceAdvanceId: SOURCE, setOffAmount: 3000, exposureExceptionAuthorized: false },
-    }));
-    render(<ManagerDecisionSummary advance={advance} canAct={false} />);
-
-    expect(await screen.findByText(/Not in place yet/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Propose carry-forward/ })).not.toBeInTheDocument();
   });
 
   it("above the limit: shows the manager's reason and that approving authorises it", async () => {
     cashAdvanceApi.approvalBalance.mockResolvedValue(balanceWith({
-      exposureLimit: 10000, excessOverLimit: 1000, exceedsLimit: true,
-      managerDecision: {
-        treatment: "FULL_ADVANCE", justification: "Urgent client trip",
-        exposureExceptionJustification: "Urgent client trip", exposureExceptionAuthorized: false,
-      },
+      exceedsLimit: true, excessOverLimit: 1000,
+      managerDecision: { treatment: "FULL_ADVANCE", exposureExceptionJustification: "Client site visit" },
     }));
-    render(<ManagerDecisionSummary advance={advance} canAct />);
-
-    expect(await screen.findByText(/Above the limit by INR 1,000.00/)).toBeInTheDocument();
-    expect(screen.getByText(/Approving authorises this exception/)).toBeInTheDocument();
+    render(<ManagerDecisionSummary advance={advance} />);
+    expect(await screen.findByText(/Above the exposure limit by INR 1,000.00/)).toHaveTextContent(/Client site visit/);
   });
 
-  it("reduced by the manager: shows the requested amount, the cut, and the cash to send", async () => {
-    cashAdvanceApi.approvalBalance.mockResolvedValue(balanceWith({
-      requestedAmount: 1000,
-      managerDecision: {
-        treatment: "REDUCED", justification: "the trip donot need that much",
-        decidedBy: "5100023", decidedAt: "2026-11-19T10:50:00", exposureExceptionAuthorized: false,
-      },
-    }));
-    render(
-      <ManagerDecisionSummary
-        advance={{ ...advance, amount: 1000, requestedAmount: 2000, managerTreatment: "REDUCED" }}
-        canAct
-      />,
-    );
-
-    const box = await screen.findByRole("region", { name: "Amount on approval" });
-    expect(box).toHaveTextContent(/Employee requested\s*INR 2,000.00/);
-    expect(box).toHaveTextContent(/Reduced by the manager\s*− INR 1,000.00/);
-    expect(screen.getByTestId("cash-on-approval")).toHaveTextContent("INR 1,000.00");
-    expect(screen.getByText(/Cash to send to the employee/)).toBeInTheDocument();
-    expect(screen.getByText(/^From/)).toHaveTextContent("From INR 2,000.00 to INR 1,000.00.");
-    expect(screen.getByText("Rama Durgam")).toBeInTheDocument();
+  it("says so when the balance cannot be loaded", async () => {
+    cashAdvanceApi.approvalBalance.mockRejectedValue(new Error("down"));
+    render(<ManagerDecisionSummary advance={advance} />);
+    expect(await screen.findByText(/Could not load/)).toBeInTheDocument();
   });
 
-  it("carried-in balance: the cash sent is the approved amount less what was carried in", async () => {
-    cashAdvanceApi.approvalBalance.mockResolvedValue(balanceWith());
-    render(<ManagerDecisionSummary advance={{ ...advance, amount: 8000, requestedAmount: 8000, carriedInAmount: 3000 }} canAct />);
-
-    const box = await screen.findByRole("region", { name: "Amount on approval" });
-    expect(box).toHaveTextContent(/Approved advance amount\s*INR 8,000.00/);
-    expect(box).toHaveTextContent(/brought forward from an earlier advance\s*− INR 3,000.00/);
-    expect(screen.queryByText(/Reduced by the manager/)).not.toBeInTheDocument();
-    expect(screen.getByTestId("cash-on-approval")).toHaveTextContent("INR 5,000.00");
-  });
-
-  it("says so clearly when the balance cannot be loaded, rather than showing nothing", async () => {
-    cashAdvanceApi.approvalBalance.mockRejectedValue(new Error("forbidden"));
-    render(<ManagerDecisionSummary advance={advance} canAct />);
-
-    expect(await screen.findByText(/Could not load the manager's recommendation/)).toBeInTheDocument();
+  it("payoutOf: reduced and already-carried amounts are each counted once", () => {
+    expect(payoutOf({ amount: 1000, requestedAmount: 1500 }, null)).toMatchObject({ reduction: 500, cash: 1000 });
+    expect(payoutOf({ amount: 8000, carriedInAmount: 3000 }, null).cash).toBe(5000);
+    // A set-off already moved in is not taken off a second time.
+    expect(payoutOf({ amount: 2000, carriedInAmount: 500 }, { managerDecision: setOff() }).cash).toBe(1500);
   });
 });

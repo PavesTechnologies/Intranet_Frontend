@@ -1,6 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import ReportSupplementarySection from "@/pages/expense-management/pages/supplementary/ReportSupplementarySection";
+import ReportSupplementaryClaims from "@/pages/expense-management/pages/supplementary/ReportSupplementaryClaims";
+import ReportSupplementaryAddFlow from "@/pages/expense-management/pages/supplementary/ReportSupplementaryAddFlow";
+import ClaimExpenseDrawer from "@/pages/expense-management/pages/supplementary/ClaimExpenseDrawer";
+import {
+  claimEditable,
+  supplementaryRows,
+  supplementaryCount,
+  supplementaryTotal,
+} from "@/pages/expense-management/pages/supplementary/reportSupplementary";
+import {
+  errorMessage as suppErrorMessage,
+  supplementaryClaimService,
+  unwrap as suppUnwrap,
+  unwrapList as suppUnwrapList,
+} from "@/pages/expense-management/api/supplementaryClaimApi";
 import { createPortal } from "react-dom";
 import {
   Plus,
@@ -341,6 +355,34 @@ export default function ExpenseReportDetailPage() {
   const [isDeleteReportOpen, setIsDeleteReportOpen] = useState(false);
   const [deletingReport, setDeletingReport] = useState(false);
 
+  // Supplementary (late-bill) claims on this report. Their expenses are listed in the table with Type "Supplementary";
+  // the report itself is never changed. Only the report's owner can read them, so for anyone else this stays empty.
+  const [suppClaims, setSuppClaims] = useState([]);
+  const [suppEligible, setSuppEligible] = useState(false);
+  const [suppAddOpen, setSuppAddOpen] = useState(false);
+  const [suppEditing, setSuppEditing] = useState(null); // { claimId, itemId, editable }
+  const [suppDeleting, setSuppDeleting] = useState(null); // table row
+  const [suppDeleteBusy, setSuppDeleteBusy] = useState(false);
+
+  const loadSupplementary = useCallback(async () => {
+    if (!canManage || !reportId) return;
+    try {
+      const [list, eligibility] = await Promise.all([
+        supplementaryClaimService.listForReport(reportId).then((res) => suppUnwrapList(res)),
+        supplementaryClaimService.eligibility(reportId).then((res) => suppUnwrap(res)).catch(() => null),
+      ]);
+      setSuppClaims(list);
+      setSuppEligible(Boolean(eligibility?.eligible));
+    } catch {
+      setSuppClaims([]);
+      setSuppEligible(false);
+    }
+  }, [canManage, reportId]);
+
+  useEffect(() => {
+    loadSupplementary();
+  }, [loadSupplementary]);
+
   const fetchReport = useCallback(async () => {
     try {
       const res = await expenseReportService.getById(reportId);
@@ -447,11 +489,16 @@ export default function ExpenseReportDetailPage() {
     [categories]
   );
 
+  const suppRows = useMemo(() => supplementaryRows(suppClaims, categories), [suppClaims, categories]);
+  const suppAmount = suppClaims.length ? supplementaryTotal(suppClaims) : null;
+
+  // The report's own expenses and its supplementary expenses, searched and sorted together.
   const filteredLineItems = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
+    const all = [...lineItems, ...suppRows];
     let list = !q
-      ? lineItems
-      : lineItems.filter((li) => {
+      ? all
+      : all.filter((li) => {
         const merchant = (li.merchantName || "").toLowerCase();
         const category = (li.categoryName || "").toLowerCase();
         const desc = (li.description || "").toLowerCase();
@@ -475,7 +522,7 @@ export default function ExpenseReportDetailPage() {
     });
 
     return list;
-  }, [lineItems, searchTerm, sortBy]);
+  }, [lineItems, suppRows, searchTerm, sortBy]);
 
   const openAddLineItem = () => {
     setIsSelectionDialogOpen(true);
@@ -768,12 +815,106 @@ export default function ExpenseReportDetailPage() {
   // The Actions column always renders (it holds "View", which every role that can reach
   // this page is allowed to use) — only the Edit/Delete buttons inside it are role/status-gated.
   const lineBaseCurrency = lineItems.find((li) => li.baseCurrencyCode)?.baseCurrencyCode || report?.baseCurrencyCode || "";
-  const headers = ["Expense", "Date", "Cost Center", "Policy", "Amount & GST", `Total${lineBaseCurrency ? ` (${lineBaseCurrency})` : ""}`, "Actions"];
-  const columns = ["expense", "date", "costCenter", "policy", "amount", "base", "actions"];
+  const headers = ["Expense", "Type", "Date", "Cost Center", "Policy", "Net & GST", `Total${lineBaseCurrency ? ` (${lineBaseCurrency})` : ""}`, "Actions"];
+  const columns = ["expense", "type", "date", "costCenter", "policy", "amount", "base", "actions"];
+
+  const typeBadge = (supplementary, sub) => (
+    <div className="text-left">
+      <span
+        className={`inline-flex rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+          supplementary ? "bg-violet-100 text-violet-700" : "bg-slate-100 text-slate-600"
+        }`}
+      >
+        {supplementary ? "Supplementary" : "Expense"}
+      </span>
+      {sub && <p className="mt-1 whitespace-nowrap text-[10px] text-gray-500">{sub}</p>}
+    </div>
+  );
+
+  // Total column: only the total, in the base currency. Amount and GST are in the "Amount & GST" column.
+  const totalCell = (total, tone = "text-[#0A0082]") => (
+    <div className="whitespace-nowrap text-left">
+      <p className={`text-base font-bold tabular-nums ${tone}`}>{formatAmount(total)}</p>
+    </div>
+  );
+
+  // A supplementary expense: same columns as a report line, managed on its claim (editable only while the claim is open).
+  const supplementaryRow = (row) => {
+    const { claim, item } = row;
+    const editable = canManage && claimEditable(claim);
+    return {
+      expense: (
+        <div className="min-w-[200px] text-left">
+          <p className="font-semibold text-[#0a174e]">{row.merchantName || "—"}</p>
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">{row.categoryName || "Uncategorised"}</span>
+            {!(item.receipts || []).length && (
+              <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">No receipt</span>
+            )}
+          </div>
+        </div>
+      ),
+      type: typeBadge(true),
+      date: formatDate(row.expenseDate),
+      costCenter: <span className="text-xs text-gray-700">{row.costCenterName || "—"}</span>,
+      policy: <span className="text-xs text-gray-400">—</span>,
+      amount: (
+        <div className="whitespace-nowrap text-left">
+          {/* Net here; the total (net + GST) is in the next column. */}
+          <p className="font-semibold tabular-nums text-gray-900">
+            {formatAmount(row.netAmount)} <span className="text-xs font-normal text-gray-400">{row.currencyCode}</span>
+          </p>
+          {row.taxAmount != null && <p className="mt-0.5 text-[11px] tabular-nums text-amber-600">GST {formatAmount(row.taxAmount)}</p>}
+        </div>
+      ),
+      base: totalCell(row.amount, "text-violet-700"),
+      actions: (
+        <div className="flex items-center justify-center gap-1">
+          <Button type="button" variant="link" size="icon" title="View Line Item"
+            className="h-8 w-8 rounded-md p-0 text-indigo-600 transition hover:bg-indigo-50 hover:text-indigo-800"
+            onClick={() => setSuppEditing({ claimId: claim.claimId, itemId: item.claimItemId, editable: false })}>
+            <Eye size={16} />
+          </Button>
+          {editable && (
+            <Button type="button" variant="link" size="icon" title="Edit Line Item"
+              className="h-8 w-8 rounded-md p-0 text-blue-600 transition hover:bg-blue-50 hover:text-blue-800"
+              onClick={() => setSuppEditing({ claimId: claim.claimId, itemId: item.claimItemId, editable: true })}>
+              <Pencil size={16} />
+            </Button>
+          )}
+          {editable && (
+            <Button type="button" variant="link" size="icon" title="Delete Line Item"
+              className="h-8 w-8 rounded-md p-0 text-red-600 transition hover:bg-red-50 hover:text-red-800"
+              onClick={() => setSuppDeleting(row)}>
+              <Trash2 size={16} />
+            </Button>
+          )}
+        </div>
+      ),
+    };
+  };
+
+  const confirmSuppDelete = async () => {
+    if (!suppDeleting) return;
+    setSuppDeleteBusy(true);
+    try {
+      await supplementaryClaimService.removeItem(suppDeleting.claim.claimId, suppDeleting.item.claimItemId);
+      showStatusToast("Supplementary expense deleted.", "success");
+      setSuppDeleting(null);
+      loadSupplementary();
+    } catch (err) {
+      showStatusToast(suppErrorMessage(err, "Could not delete the expense."), "error");
+    } finally {
+      setSuppDeleteBusy(false);
+    }
+  };
+
+  const suppEditClaim = suppEditing ? suppClaims.find((c) => c.claimId === suppEditing.claimId) : null;
+  const suppEditItem = suppEditClaim?.items?.find((i) => i.claimItemId === suppEditing?.itemId) || null;
 
   const { pageItems: pagedLineItems, paginationProps: lineItemPager } = useClientPagination(filteredLineItems);
   const tableRows = pagedLineItems.map((li) => {
-    const showCurrency = li.currencyCode && (li.currencyCode === "EUR" || li.currencyCode !== li.baseCurrencyCode);
+    if (li.type === "SUPPLEMENTARY") return supplementaryRow(li);
     const rowObj = {
       expense: (
         <div className="min-w-[200px] text-left">
@@ -795,11 +936,13 @@ export default function ExpenseReportDetailPage() {
           {li.description && <p className="mt-1 max-w-[220px] truncate text-xs text-gray-400">{li.description}</p>}
         </div>
       ),
+      type: typeBadge(false),
       date: formatDate(li.expenseDate),
       amount: (
         <div className="whitespace-nowrap text-left">
           <p className="font-semibold tabular-nums text-gray-900">
-            {formatAmount(li.amount)} <span className="text-xs font-normal text-gray-400">{li.currencyCode}</span>
+            {formatAmount(li.netAmount ?? (Number(li.amount) || 0) - (Number(li.taxAmount) || 0))}{" "}
+            <span className="text-xs font-normal text-gray-400">{li.currencyCode}</span>
           </p>
           <p className="mt-0.5 text-[11px] tabular-nums text-amber-600">
             GST {formatAmount(li.taxAmount)}
@@ -809,15 +952,7 @@ export default function ExpenseReportDetailPage() {
         </div>
       ),
       policy: <PolicyStatusBadge lineStatus={li.lineStatus} policyWarnings={li.policyWarnings} />,
-      base: (
-        <div className="whitespace-nowrap text-left">
-          <p className="text-base font-bold tabular-nums text-[#0A0082]">{formatAmount(li.baseAmount)}</p>
-          <p className="text-[11px] tabular-nums text-emerald-700">
-            Net {formatAmount(li.netAmount)}
-            {showCurrency && <span className="ml-1 text-gray-400">{li.currencyCode}</span>}
-          </p>
-        </div>
-      ),
+      base: totalCell(li.baseAmount),
       costCenter: (() => {
         const splits = lineItemSplitsMap[li.lineItemId] || [];
         if (splits.length === 0) {
@@ -929,7 +1064,7 @@ export default function ExpenseReportDetailPage() {
         <div className="lg:col-span-2 space-y-4">
           {/* Report header: status in plain words, total, actions, key facts and progress */}
           <ReportHeroCard
-            report={{ ...report, totalAmount: lineItems.length ? lineItems.reduce((sum, li) => sum + (Number(li.baseAmount) || 0), 0) : report.totalAmount, lineItemCount: lineItems.length }}
+            report={{ ...report, totalAmount: lineItems.length ? lineItems.reduce((sum, li) => sum + (Number(li.baseAmount) || 0), 0) : report.totalAmount, lineItemCount: lineItems.length, supplementaryAmount: suppAmount, supplementaryCount: supplementaryCount(suppClaims) }}
             statusPill={
               <ApprovalStatusPill
                     status={report.reportStatus || "DRAFT"}
@@ -1118,9 +1253,6 @@ export default function ExpenseReportDetailPage() {
             )}
           </ReportHeroCard>
 
-          {/* Supplementary claims: missed expenses claimed separately; this report itself is not changed */}
-          <ReportSupplementarySection reportId={report.reportId} />
-
           {/* Line Items */}
           <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_1px_2px_rgba(10,0,130,0.04),0_10px_30px_-18px_rgba(10,0,130,0.18)] sm:p-5" data-line-items>
             <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1130,9 +1262,12 @@ export default function ExpenseReportDetailPage() {
                 </div>
                 <div>
                   <h2 className="text-base font-bold text-[#0a174e]">
-                    Expenses <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">{lineItems.length}</span>
+                    Expenses <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">{lineItems.length + suppRows.length}</span>
                   </h2>
-                  <p className="text-xs text-slate-500">Each expense on this report, with its GST and amount in {lineBaseCurrency || "the base currency"}.</p>
+                  <p className="text-xs text-slate-500">
+                    Each expense on this report, with its GST and amount in {lineBaseCurrency || "the base currency"}.
+                    {suppRows.length > 0 && " Supplementary expenses are claimed and paid separately."}
+                  </p>
                 </div>
               </div>
               {canManage && isReportEditable && (
@@ -1141,7 +1276,22 @@ export default function ExpenseReportDetailPage() {
                   Add Line Item
                 </Button>
               )}
+              {canManage && !isReportEditable && suppEligible && suppClaims.some((c) => c.status !== "CANCELLED") && (
+                <Button variant="primary" size="small" onClick={() => setSuppAddOpen(true)} className="shadow-sm">
+                  <Plus size={14} />
+                  Add Supplementary Expense
+                </Button>
+              )}
             </div>
+
+            {canManage && !isReportEditable && (
+              <ReportSupplementaryClaims
+                claims={suppClaims}
+                canAdd={suppEligible}
+                onAdd={() => setSuppAddOpen(true)}
+                onChanged={loadSupplementary}
+              />
+            )}
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 mb-4">
               <div className="sm:col-span-2">
@@ -1175,7 +1325,7 @@ export default function ExpenseReportDetailPage() {
 
         {/* Right column */}
         <div className="space-y-4 lg:col-span-1">
-          <SummaryPanel report={{ ...report, status: report?.reportStatus }} lineItems={lineItems} />
+          <SummaryPanel report={{ ...report, status: report?.reportStatus }} lineItems={lineItems} supplementaryAmount={suppAmount} supplementaryClaims={suppClaims} />
           <ReportHistoryTimeline reportId={reportId} />
         </div>
       </div>
@@ -1192,6 +1342,44 @@ export default function ExpenseReportDetailPage() {
         costCenterOptions={costCenterOptions}
         currencyOptions={currencyOptions}
         onSaved={handleLineItemSaved}
+      />
+
+      <ReportSupplementaryAddFlow
+        isOpen={suppAddOpen}
+        onClose={() => setSuppAddOpen(false)}
+        reportId={reportId}
+        claims={suppClaims}
+        categories={categories}
+        onChanged={loadSupplementary}
+      />
+
+      {suppEditClaim && suppEditItem && (
+        <ClaimExpenseDrawer
+          claimId={suppEditClaim.claimId}
+          claimNumber={suppEditClaim.claimNumber}
+          item={suppEditItem}
+          editable={suppEditing.editable && claimEditable(suppEditClaim)}
+          categories={categories}
+          periodStart={suppEditClaim.reportTripStart}
+          periodEnd={suppEditClaim.reportTripEnd}
+          currencyCode={suppEditClaim.currencyCode}
+          costCenterName={suppEditClaim.costCenterName}
+          reportId={reportId}
+          onChanged={() => loadSupplementary()}
+          onClose={() => setSuppEditing(null)}
+        />
+      )}
+
+      <ConfirmationModal
+        isOpen={!!suppDeleting}
+        title="Delete Supplementary Expense"
+        message={`Delete "${suppDeleting?.merchantName || "this expense"}" from ${suppDeleting?.claim?.claimNumber || "the claim"}? This action cannot be undone.`}
+        confirmText="Delete Line Item"
+        cancelText="Cancel"
+        onConfirm={confirmSuppDelete}
+        onCancel={() => setSuppDeleting(null)}
+        isLoading={suppDeleteBusy}
+        variant="danger"
       />
 
       <LineItemEntryFlow

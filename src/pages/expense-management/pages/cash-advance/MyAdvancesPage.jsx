@@ -636,7 +636,9 @@ export default function MyAdvancesPage() {
                   const amountLabel = f.approvedKnown ? "Approved" : "Requested";
                   // A Carry Forward request covers new cash + the carried-forward balance. Show the total, and how it is made.
                   const cf = carryForwardRequest(adv);
-                  const shownAmount = cf && !f.approvedKnown ? cf.total : f.approvedKnown ? f.approved : f.requested;
+                  // A draft is left out of the live totals (requested = 0), but its own row still shows what it asks for.
+                  const draftAmount = Number(adv.requestedAmount ?? adv.amount) || 0;
+                  const shownAmount = cf && !f.approvedKnown ? cf.total : f.approvedKnown ? f.approved : isDraft ? draftAmount : f.requested;
 
                   const isExpanded = expandedId === advId;
                   const overdue = isOverdue(adv);

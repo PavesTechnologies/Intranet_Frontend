@@ -128,6 +128,8 @@ export default function CashAdvanceApprovalPanel({ advance, canAct, onChanged })
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  // The cash this approval releases, as Finance's summary works it out (it includes the manager's set-off).
+  const [summaryCash, setSummaryCash] = useState(null);
 
   const [trail, setTrail] = useState([]);
 
@@ -203,7 +205,7 @@ export default function CashAdvanceApprovalPanel({ advance, canAct, onChanged })
   // through its allocation form instead, so it keeps the plain label.
   const financeCash =
     current === 3 && advance.requestType !== "ADVANCE_PLUS_OUTSTANDING" && advance.amount != null
-      ? payoutOf(advance, null).cash
+      ? summaryCash ?? payoutOf(advance, null).cash
       : null;
 
   return (
@@ -238,7 +240,7 @@ export default function CashAdvanceApprovalPanel({ advance, canAct, onChanged })
       </div>
 
       {canAct && !rejected && current >= 3 && (
-        <ManagerDecisionSummary advance={advance} canAct={canAct} onChanged={onChanged} />
+        <ManagerDecisionSummary advance={advance} onPayout={setSummaryCash} />
       )}
 
       {canAct && !rejecting && (

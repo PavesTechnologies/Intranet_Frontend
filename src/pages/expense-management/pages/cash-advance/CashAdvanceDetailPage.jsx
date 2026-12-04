@@ -19,6 +19,7 @@ import DecisionNotice from "@/pages/expense-management/pages/cash-advance/compon
 import { openLinkedReports } from "@/pages/expense-management/pages/cash-advance/settlementFigures";
 import AdvanceMoneySummary from "@/pages/expense-management/pages/cash-advance/components/AdvanceMoneySummary";
 import { figuresForAdvance } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
+import MyDeductionSchedule from "@/pages/expense-management/pages/cash-advance/components/MyDeductionSchedule";
 import { canApproveAdvance } from "@/pages/expense-management/approval-engine/components/CashAdvanceApprovalsList";
 import {
   formatDate,
@@ -388,6 +389,10 @@ export default function CashAdvanceDetailPage() {
                 stillOutstanding={utilization?.settleableAmount}
               />
             </section>
+          )}
+
+          {!!user?.employeeId && user.employeeId === advance.employeeId && (
+            <MyDeductionSchedule advanceId={advance.advanceId || advance.id || advanceId} />
           )}
 
           {canRepay && (
