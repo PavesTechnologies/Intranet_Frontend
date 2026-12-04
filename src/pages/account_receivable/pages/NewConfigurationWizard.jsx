@@ -1170,6 +1170,7 @@ export default function NewConfigurationWizard() {
       <BackIconButton
         onClick={handleCancel}
         label="Back to Billing Setups"
+        showTooltip={false}
       />
       <div className="min-w-0 flex-1">
         <PageHeader
@@ -1220,6 +1221,12 @@ export default function NewConfigurationWizard() {
           projectInfo={wizardData.projectInfo}
           onProjectInfoChange={handleProjectInfoChange}
           ensureBillingConfigurationId={ensureBillingConfigurationId}
+          // Billing Type is fixed once a configuration leaves Draft. It decides
+          // which child record the configuration owns (rate card, fixed price,
+          // recurring, milestone plan); switching it on a saved record would
+          // orphan that record and invalidate what was already approved or sent
+          // for approval. A Draft is still free to change type.
+          billingTypeLocked={isEditingExisting}
         />
       )}
 
@@ -1267,6 +1274,7 @@ export default function NewConfigurationWizard() {
           saving={saving}
           activating={submitting || creatingDraft}
           onBack={handleBack}
+          onExit={handleCancel}
           onNext={isLastStep ? handleFinalSubmit : handleNext}
           onSaveDraft={handleSaveDraft}
         />

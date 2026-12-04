@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Eye, CheckCircle2, XCircle, ClipboardCheck, Clock, FolderKanban, Building2, Calendar, Receipt, Wallet, Info, AlertTriangle, FilterX } from "lucide-react";
+import { Eye, CheckCircle2, XCircle, ClipboardCheck, Clock, FolderKanban, Building2, Calendar, Receipt, Wallet, Info, AlertTriangle, FilterX, Loader2 } from "lucide-react";
 import PageHeader from "../../../components/ui/PageHeader";
 import { PageCard, PageCardContent } from "../../../components/Cards/PageCard";
 import Button from "../../../components/Button/Button";
@@ -15,7 +15,6 @@ import Pagination from "../../../components/Pagination/pagination";
 import StatusBadge from "../../../components/status/statusbadge";
 import { showStatusToast } from "../../../components/toastfy/toast";
 import ARTable from "../components/common/ARTable";
-import ActionMenu from "../components/common/ActionMenu";
 import {
   approveBillingConfigurationRequest,
   formatApprovalStatusLabel,
@@ -690,6 +689,9 @@ export default function BillingApprovals() {
 
   const [reviewingId, setReviewingId] = useState(null);
   const [reviewTarget, setReviewTarget] = useState(null);
+  // The row whose Approve/Reject icon is currently working — a single
+  // approveLoading flag cannot say which row it belongs to.
+  const [rowActionId, setRowActionId] = useState(null);
 
   const [approveLoading, setApproveLoading] = useState(false);
 
@@ -713,9 +715,14 @@ export default function BillingApprovals() {
 
   // POST is authoritative: Approve/Reject re-run it (a no-op while held) so a
   // stale enabled button can never bypass the backend lock check.
-  const ensureReviewLock = async () => {
-    if (!reviewLockId) return false;
-    const result = await recordLock.acquire(reviewLockId, RECORD_LOCK_ACTION.APPROVAL);
+  //
+  // idOverride is for the row-level Approve/Reject icons, which act before
+  // reviewTarget has been set — reviewLockId is derived from state and would
+  // still be undefined on that first call.
+  const ensureReviewLock = async (idOverride) => {
+    const lockId = idOverride || reviewLockId;
+    if (!lockId) return false;
+    const result = await recordLock.acquire(lockId, RECORD_LOCK_ACTION.APPROVAL);
     return result.acquired;
   };
 
@@ -892,15 +899,42 @@ export default function BillingApprovals() {
     }
   };
 
+  /**
+   * The row icons act on the same full detail the modal does, so the approval
+   * carries the real `changes` list and the backend sees an identical request —
+   * the list row alone is only a summary. The detail is fetched first, then the
+   * shared handler runs with it.
+   */
+  const runRowAction = async (config, action) => {
+    const id = config.billingConfigurationId;
+    setRowActionId(id);
+    try {
+      const detail = await getBillingConfigurationForApproval(id);
+      if (action === "approve") {
+        await handleApprove(detail);
+      } else {
+        await openRejectModal(detail);
+      }
+    } catch (error) {
+      showStatusToast(getApiErrorMessage(error, "Failed to load billing configuration details."), "error");
+    } finally {
+      setRowActionId(null);
+    }
+  };
+
   const closeReview = () => {
     if (approveLoading) return;
     setReviewTarget(null);
     recordLock.release();
   };
 
-  const openRejectModal = async () => {
-    if (!(await ensureReviewLock())) return;
-    setRejectTarget(reviewTarget);
+  // targetOverride lets the row's X icon open the same reason modal without
+  // first opening the review modal.
+  const openRejectModal = async (targetOverride) => {
+    const target = targetOverride || reviewTarget;
+    if (!target) return;
+    if (!(await ensureReviewLock(target.billingConfigurationId || target.id))) return;
+    setRejectTarget(target);
     setRejectionReason("");
     setReviewTarget(null);
   };
@@ -914,16 +948,19 @@ export default function BillingApprovals() {
 
   // Approving is a single click from the review screen — no extra "are you
   // sure" step, since the review screen itself is already the confirmation.
-  const handleApprove = async () => {
-    if (!reviewTarget) return;
+  // targetOverride lets the row's check icon approve the same way the modal
+  // button does, without the modal having been opened.
+  const handleApprove = async (targetOverride) => {
+    const target = targetOverride || reviewTarget;
+    if (!target) return;
     setApproveLoading(true);
-    if (!(await ensureReviewLock())) {
+    if (!(await ensureReviewLock(target.billingConfigurationId || target.id))) {
       setApproveLoading(false);
       return;
     }
     try {
-      const { billingConfigurationId } = reviewTarget;
-      const hadChanges = (reviewTarget.changes || []).length > 0;
+      const { billingConfigurationId } = target;
+      const hadChanges = (target.changes || []).length > 0;
       await approveBillingConfigurationRequest(billingConfigurationId);
       recordLock.release();
       setReviewTarget(null);
@@ -965,7 +1002,21 @@ export default function BillingApprovals() {
 
   const tableRows = useMemo(
     () =>
-      paginatedConfigs.map((config) => ({
+      paginatedConfigs.map((config) => {
+      const isPending = config.approvalStatus === "PENDING_APPROVAL";
+      // Three distinct states, deliberately not one flag: only an actual
+      // approve/reject run spins its own icon, while merely opening Review
+      // must not make the approve icon look like it is approving.
+      const isActing = rowActionId === config.billingConfigurationId;
+      const isOpeningReview = reviewingId === config.billingConfigurationId;
+      const isBusy = isActing || isOpeningReview;
+      const lockedByOther = recordLock.isLockedByOther(config.billingConfigurationId);
+      const lockTitle = lockedByOther ? "This configuration is currently being edited by another user." : "";
+
+      return {
+        // The whole row opens Review; the action icons stop propagation so they
+        // never also open the modal behind their own dialog.
+        onRowClick: () => handleReview(config),
         project: (
           <div className="text-left">
             <div className="font-semibold text-slate-900">{config.projectName || "—"}</div>
@@ -980,20 +1031,53 @@ export default function BillingApprovals() {
         effectivePeriod: `${formatDate(config.effectiveFrom)} – ${formatDate(config.effectiveTo) || "Ongoing"}`,
         approvalStatus: <StatusBadge label={formatApprovalStatusLabel(config.approvalStatus)} size="sm" />,
         action: (
-          <ActionMenu
-            items={[
-              {
-                label: reviewingId === config.billingConfigurationId ? "Loading..." : "Review",
-                icon: <Eye className="h-4 w-4" />,
-                disabled: reviewingId === config.billingConfigurationId,
-                onClick: () => handleReview(config),
-              },
-            ]}
-          />
+          <div
+            className="flex items-center justify-center gap-1"
+            onClick={(event) => event.stopPropagation()}
+          >
+            {isPending ? (
+              <>
+                <button
+                  type="button"
+                  aria-label="Approve Configuration"
+                  title={lockTitle || "Approve Configuration"}
+                  disabled={isBusy || approveLoading || lockedByOther}
+                  onClick={() => runRowAction(config, "approve")}
+                  className="rounded-lg border border-emerald-200 p-1.5 text-emerald-600 transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {isActing ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Reject Configuration"
+                  title={lockTitle || "Reject Configuration"}
+                  disabled={isBusy || approveLoading || lockedByOther}
+                  onClick={() => runRowAction(config, "reject")}
+                  className="rounded-lg border border-rose-200 p-1.5 text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <XCircle className="h-4 w-4" />
+                </button>
+              </>
+            ) : (
+              // Nothing to decide on a config that is already approved or
+              // rejected — the row still opens Review.
+              <button
+                type="button"
+                aria-label="Review"
+                title="Review"
+                disabled={isBusy}
+                onClick={() => handleReview(config)}
+                className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {isOpeningReview ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}
+              </button>
+            )}
+          </div>
         ),
-      })),
+      };
+      }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [paginatedConfigs, reviewingId]
+    [paginatedConfigs, reviewingId, rowActionId, approveLoading, recordLock.conflict]
   );
 
   return (
@@ -1100,7 +1184,7 @@ export default function BillingApprovals() {
                   <Button
                     variant="danger"
                     size="small"
-                    onClick={openRejectModal}
+                    onClick={() => openRejectModal()}
                     disabled={approveLoading || isBlockedByOtherLock}
                     title={isBlockedByOtherLock ? "This configuration is currently being edited by another user." : ""}
                   >
@@ -1109,7 +1193,7 @@ export default function BillingApprovals() {
                   <Button
                     variant="success"
                     size="small"
-                    onClick={handleApprove}
+                    onClick={() => handleApprove()}
                     loading={approveLoading}
                     loadingText="Approving..."
                     disabled={approveLoading || isBlockedByOtherLock}

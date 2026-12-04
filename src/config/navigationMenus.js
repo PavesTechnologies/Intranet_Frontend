@@ -37,20 +37,27 @@ export const resourceManagementSubmenu = [
 ];
 
 export const accountReceivableSubmenu = [
-  { label: "Dashboard", to: "/account-receivable/dashboard" },
+  // Temporarily hidden — this is the only sidebar entry that opens
+  // /account-receivable/dashboard, and both the Maker and Checker submenus are
+  // derived from this list, so commenting it here removes it for every role.
+  // The route itself still exists in App.jsx; restore by uncommenting.
+  // { label: "Dashboard", to: "/account-receivable/dashboard" },
   {
     label: "Project Billing Setup",
     to: "/account-receivable/project-billing-setup/overview",
-    children: [
-      {
-        label: "Overview",
-        to: "/account-receivable/project-billing-setup/overview",
-      },
-      {
-        label: "Billing Config Workspace",
-        to: "/account-receivable/project-billing-setup/workspace",
-      },
-    ],
+    // Child menu commented out, not deleted — the item renders as a single link
+    // to Overview for now. Both child routes still exist in App.jsx and remain
+    // reachable by URL. Restore by uncommenting the block below, unchanged:
+    // children: [
+    //   {
+    //     label: "Overview",
+    //     to: "/account-receivable/project-billing-setup/overview",
+    //   },
+    //   {
+    //     label: "Billing Config Workspace",
+    //     to: "/account-receivable/project-billing-setup/workspace",
+    //   },
+    // ],
   },
   {
     label: "Billing Approvals",
@@ -83,6 +90,9 @@ export const accountReceivableSubmenu = [
       { label: "Payment Confirmations", to: "/account-receivable/payment-confirmations", allowedRoles: AR_FINANCE_ROLES },
       { label: "Payment Tracking", to: "/account-receivable/payment-tracking", allowedRoles: AR_FINANCE_ROLES },
       { label: "Customer Issues", to: "/account-receivable/customer-issues", allowedRoles: AR_FINANCE_ROLES },
+      // Customer payment commitments and scheduled follow-ups — Finance roles only, as the backend enforces.
+      { label: "Promise-to-Pay", to: "/account-receivable/promise-to-pay", allowedRoles: AR_FINANCE_ROLES },
+      { label: "Customer Follow-ups", to: "/account-receivable/customer-follow-ups", allowedRoles: AR_FINANCE_ROLES },
       { label: "Payments", to: "/account-receivable/payments" },
       // Due-date aging reports and the customer ledger (dashboard, customer / invoice aging, overdue, ledger).
       // Replaces the earlier "Customer Ledger & Aging" entry, whose page used a ledger endpoint the backend does not have.
