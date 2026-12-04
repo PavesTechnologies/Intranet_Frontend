@@ -100,7 +100,6 @@ export default function ReportHeroCard({ report, statusPill, actions, deadline, 
   const [copied, setCopied] = useState(false);
   const journey = reportJourney(report);
   const currency = report.baseCurrencyCode || report.currencyCode;
-  const paid = report.paymentConfirmation;
   const trip =
     report.tripStartDate || report.tripEndDate
       ? [fmtDate(report.tripStartDate), fmtDate(report.tripEndDate)].filter(Boolean).join(" – ")
@@ -152,16 +151,15 @@ export default function ReportHeroCard({ report, statusPill, actions, deadline, 
           <div className="flex shrink-0 flex-col items-start gap-3 lg:items-end">
             <div className="lg:text-right">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Total claimed</p>
+              {/* The report's expenses plus its supplementary (late-bill) expenses, each counted once. */}
               <p className="text-3xl font-bold tabular-nums tracking-tight text-[#0a174e]" data-report-total>
-                {money(report.totalAmount, currency)}
+                {money((Number(report.totalAmount) || 0) + (Number(report.supplementaryAmount) || 0), currency)}
               </p>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500" data-report-total-parts>
                 {report.lineItemCount ?? 0} expense{report.lineItemCount === 1 ? "" : "s"}
-                {paid ? (
-                  <span className="font-semibold text-emerald-700"> · {money(paid.amountPaid, currency)} paid on {fmtDate(paid.paymentDate || paid.confirmedAt)}</span>
-                ) : report.noPaymentDue ? (
-                  <span className="font-semibold text-slate-600"> · covered by your advance</span>
-                ) : null}
+                {report.supplementaryCount > 0 && (
+                  <span className="font-semibold text-violet-700"> · {report.supplementaryCount} supplementary</span>
+                )}
               </p>
             </div>
             {actions}

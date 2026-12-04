@@ -51,6 +51,16 @@ export const recoveryApi = {
   cancelSalaryDeduction: (requestId, reason) =>
     api.post(`/xms/finance/salary-deductions/${requestId}/cancel`, { reason }, json()).then(unwrap),
 
+  // Installment plan: months [{ payrollMonth: "yyyy-MM", amount }] adding up to the balance.
+  planSettings: () => api.get("/xms/finance/salary-deductions/plan-settings", json()).then(unwrap),
+  getPlan: (advanceId) => api.get(`/xms/finance/salary-deductions/cash-advances/${advanceId}/plan`, json()).then(unwrap),
+  createPlan: (advanceId, months) =>
+    api.post(`/xms/finance/salary-deductions/cash-advances/${advanceId}/plan`, { months }, json()).then(unwrap),
+  cancelPlan: (planId, reason) =>
+    api.post(`/xms/finance/salary-deductions/plans/${planId}/cancel`, { reason }, json()).then(unwrap),
+  // The employee's read-only view of the schedule on their own advance.
+  myPlan: (advanceId) => api.get(`/xms/employee/cash-advances/${advanceId}/deduction-plan`, json()).then(unwrap),
+
   // formData: actualAmount, payrollMonthProcessed, payrollReference?, evidenceType?, evidenceNote?, evidenceFile?
   recordSalaryResult: (requestId, formData) =>
     api
