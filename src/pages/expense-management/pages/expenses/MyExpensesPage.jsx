@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
+import SplitHint from "@/pages/expense-management/components/common/SplitHint";
 import { Plus, Pencil, Trash2, Eye, Layers, AlertCircle, X, Paperclip, ReceiptText, Wallet, BadgeCheck, Clock3, Inbox, ChevronDown, ArrowRight, ExternalLink } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import { PageCard, PageCardContent } from "@/components/Cards/PageCard";
@@ -283,6 +284,31 @@ export function moneySplitNote(report) {
   const parts = ["againstAdvance", "paid", "due", "noPaymentDue"].filter((k) => s[k] > 0);
   if (parts.length < 2) return null;
   return parts.map((k) => `${money(s[k])} ${SPLIT_LABEL[k]}`).join(" · ");
+}
+
+const SPLIT_PART = {
+  againstAdvance: { label: "From cash advance", dot: "advance" },
+  paid: { label: "Paid to you", dot: "paid" },
+  due: { label: "Still due", dot: "due" },
+  noPaymentDue: { label: "Not payable", dot: "none" },
+};
+
+/**
+ * The total, and when the money was split (part from the advance, part paid), the shared info icon beside it. Hovering or
+ * focusing it shows where each part went, so the Status column keeps just the pill. Same popup as the Approvals table.
+ */
+function TotalWithSplit({ report }) {
+  const s = settlementOf(report);
+  const keys = s ? ["againstAdvance", "paid", "due", "noPaymentDue"].filter((k) => s[k] > 0) : [];
+  const parts = keys.length >= 2 ? keys.map((k) => ({ key: k, amount: s[k], ...SPLIT_PART[k] })) : [];
+  return (
+    <span className="inline-flex items-center gap-0.5" data-money-split={parts.length ? "" : undefined}>
+      <span className="font-mono text-xs font-semibold text-gray-900">{formatAmount(report.totalAmount)}</span>
+      <span className="inline-flex w-[18px] justify-center">
+        {parts.length > 0 && <SplitHint parts={parts} label="Where the money went" total={Number(report.totalAmount) || 0} />}
+      </span>
+    </span>
+  );
 }
 
 // One step of an advance's money flow, as a small card. Steps read left to right in the order the money moved.
@@ -702,13 +728,12 @@ export default function MyExpensesPage() {
     title: <span className="font-medium text-xs text-gray-900">{r.title || "Untitled Report"}</span>,
     costCenter: <span className="text-xs">{r.costCenterName || "—"}</span>,
     currency: <span className="font-semibold text-xs text-gray-600">{r.currencyCode || "—"}</span>,
-    totalAmount: <span className="font-mono font-semibold text-xs text-gray-900">{formatAmount(r.totalAmount)}</span>,
+    totalAmount: <TotalWithSplit report={r} />,
     expandedContent: expandedReportId === r.reportId && r.cashAdvanceId ? <AdvanceFlowPanel report={r} linked={linkedOf(r)} /> : null,
     status: (
       <div className="flex flex-col items-center gap-1">
         {/* One pill: once approved, the payment state (Awaiting payment / Paid) says more than "Approved". */}
         <ReportStatusPill report={r} />
-        {moneySplitNote(r) && <span className="whitespace-nowrap text-[10.5px] leading-none text-gray-500" data-money-split>{moneySplitNote(r)}</span>}
         {getSubmissionDeadlineInfo(r)?.isOverdue && (
           <span className="text-[10.5px] font-medium leading-none text-red-600">Overdue submission</span>
         )}

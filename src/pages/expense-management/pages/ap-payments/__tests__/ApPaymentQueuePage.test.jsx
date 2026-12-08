@@ -48,21 +48,34 @@ describe("ApPaymentQueuePage", () => {
     renderPage();
     expect(await screen.findByText("SUP-1")).toBeInTheDocument();
     expect(rowNumbers()).toEqual(["EXP-OLD", "SUP-1", "EXP-NEW"]);
-    expect(screen.getByText("3 payments waiting for you")).toBeInTheDocument();
+    // Total = Pending + Handoff failed + Paid; nothing failed or paid here, so Total equals Pending.
+    const counts = [...document.querySelectorAll("[data-ap-kpis] button")].map((b) => b.querySelector(".text-xl").textContent);
+    expect(counts).toEqual(["3", "3", "0", "0"]);
     expect(screen.getByText("INR 2,500.00")).toBeInTheDocument();
-    // Split of what is owed: reports INR 800 (2), supplementary INR 1,700 (1).
-    expect(screen.getByText("INR 800.00")).toBeInTheDocument();
-    expect(screen.getByText("1 payment late · oldest 10 days")).toBeInTheDocument();
-    expect(screen.getByText("Pay these first")).toBeInTheDocument();
-    // Waiting bands: 2 within 0-3 days, 1 in 8-14 days.
-    expect(screen.getByLabelText("0–3 days: 2, 4–7 days: 0, 8–14 days: 1, 15+ days: 0")).toBeInTheDocument();
+    expect(screen.getByText("INR 2,500.00 · 1 overdue (>7 days)")).toBeInTheDocument();
   });
 
-  it("the Overdue card filters the list to payments waiting over 7 days", async () => {
+  it("opens on the All tab, with a status on every row", async () => {
     renderPage();
     await screen.findByText("SUP-1");
-    fireEvent.click(screen.getByText(/Overdue \(over 7 days\)/));
-    expect(rowNumbers()).toEqual(["EXP-OLD"]);
+    expect(screen.getByRole("tab", { name: /All/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getAllByText("Pending", { selector: "td span" })).toHaveLength(3);
+  });
+
+  it("shows one filter line; the other filters open from the Filters button", async () => {
+    renderPage();
+    await screen.findByText("SUP-1");
+    expect(screen.queryByText("Cost center")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Filters/ }));
+    expect(screen.getByText("Cost center")).toBeInTheDocument();
+  });
+
+  it("the Pending figure opens the Pending tab, longest waiting first", async () => {
+    renderPage();
+    await screen.findByText("SUP-1");
+    fireEvent.click(screen.getByText("INR 2,500.00 · 1 overdue (>7 days)"));
+    expect(screen.getByRole("tab", { name: /Pending/ })).toHaveAttribute("aria-selected", "true");
+    expect(rowNumbers()).toEqual(["EXP-OLD", "SUP-1", "EXP-NEW"]);
     expect(screen.getByText(/Waiting 10 days/)).toBeInTheDocument();
   });
 });

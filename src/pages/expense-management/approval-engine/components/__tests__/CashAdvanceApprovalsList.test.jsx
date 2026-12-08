@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import CashAdvanceApprovalsList from '../CashAdvanceApprovalsList';
 import { cashAdvanceApi } from '../../../api/cashAdvanceApi';
@@ -16,9 +16,10 @@ import { MemoryRouter } from 'react-router-dom';
 vi.mock('../../../api/cashAdvanceApi');
 vi.mock('@/contexts/AuthContext');
 vi.mock('@/components/toastfy/toast');
+const { navigateMock } = vi.hoisted(() => ({ navigateMock: vi.fn() }));
 vi.mock('react-router-dom', async () => ({
   ...await vi.importActual('react-router-dom'),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigateMock,
 }));
 
 function renderWithProviders(ui) {
@@ -59,6 +60,26 @@ describe('CashAdvanceApprovalsList - EP04-S2: Manager Approval', () => {
   });
 
   describe('Approval Confirmation Dialog', () => {
+    it('after the manager has decided, approve opens the Finance approval dialog on the same page', async () => {
+      cashAdvanceApi.getMyApprovals.mockResolvedValue({
+        data: { data: [{ ...mockAdvances[0], status: 'PENDING_FINANCE_APPROVAL' }] },
+      });
+      cashAdvanceApi.getApprovalTrail.mockResolvedValue({ data: { data: [] } });
+      cashAdvanceApi.approvalBalance.mockResolvedValue({});
+      cashAdvanceApi.approve.mockResolvedValue({ data: { data: {} } });
+      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />);
+
+      fireEvent.click(await screen.findByRole('button', { name: /approve/i }));
+
+      expect(await screen.findByText('Finance Approval')).toBeInTheDocument();
+      expect(navigateMock).not.toHaveBeenCalled();
+      expect(screen.queryByText(/decide on cash advance request/i)).not.toBeInTheDocument();
+      const dialog = document.querySelector('[data-stage-approval]');
+      fireEvent.click(within(dialog).getByRole('button', { name: /^approve/i }));
+      await waitFor(() => expect(cashAdvanceApi.approve).toHaveBeenCalledWith('adv-1'));
+      expect(cashAdvanceApi.managerDecision).not.toHaveBeenCalled();
+    });
+
     it('should show approval confirmation modal when approve button clicked', async () => {
       renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />);
 

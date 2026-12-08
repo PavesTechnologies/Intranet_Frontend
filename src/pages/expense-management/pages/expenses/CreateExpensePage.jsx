@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 
@@ -181,6 +182,8 @@ const ELIGIBLE_ADVANCE_STATUSES = [
   "UNDER_REVIEW",
   "SUBMITTED_FOR_REVIEW",
   "APPROVED",
+  // Late bills may still settle an overdue advance; the report then shows a late note.
+  "OVERDUE",
 ];
 
 
@@ -507,7 +510,8 @@ export default function CreateExpensePage() {
             .replace(/\s+/g, "_");
 
 
-          const isEligibleStatus =
+          // Expenses can only be set against cash actually paid out: never-disbursed advances are not offered.
+          const isEligibleStatus = isPaidOut(a) && (
             ELIGIBLE_ADVANCE_STATUSES.includes(
               statusUpper
             ) ||
@@ -521,7 +525,7 @@ export default function CreateExpensePage() {
                 statusUpper.includes("EXPENSE") ||
                 statusUpper.includes("PROGRESS")
               )
-            );
+            ));
 
 
           const amountVal = Number(
