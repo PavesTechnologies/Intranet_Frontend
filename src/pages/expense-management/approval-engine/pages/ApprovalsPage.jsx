@@ -548,7 +548,7 @@ export default function ApprovalsPage({ embedded = false }) {
                 <th className="px-2.5 py-2.5 text-left">Status</th>
                 <th className="px-2.5 py-2.5 text-right">Requested</th>
                 <th className="px-2.5 py-2.5 text-right">Approved</th>
-                <th className="px-2.5 py-2.5 text-right">Paid</th>
+                <th className="px-2.5 py-2.5 text-right" title="The whole amount. The info icon shows what was paid and what the cash advance covered.">Total</th>
                 <th className="px-2.5 py-2.5 text-right">Actions</th>
               </tr>
             </thead>

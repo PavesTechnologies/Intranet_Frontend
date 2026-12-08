@@ -83,6 +83,9 @@ const FormSelect = ({
         value={value}
         onChange={(val) => onChange({ target: { name, value: val } })}
         disabled={disabled}
+        // Not modal: Headless UI v2 otherwise locks page scrolling (and makes the page inert) while the list is open,
+        // and the lock can be left behind when the list unmounts open (a filter panel closing, a page change).
+        modal={false}
       >
         <div className="relative min-w-0">
           <Listbox.Button

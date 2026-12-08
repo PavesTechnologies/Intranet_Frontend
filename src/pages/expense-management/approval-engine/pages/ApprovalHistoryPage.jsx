@@ -14,6 +14,7 @@ import { formatMoney, formatDate } from "../constants/approvalLabels";
 import { DEFAULT_PAGE_SIZE } from "@/pages/expense-management/components/common/pagination";
 import Pagination from "@/components/Pagination/pagination";
 import RequestTypeBadge, { reportTypeOf } from "@/pages/expense-management/components/common/RequestTypeBadge";
+import ReportMoneyCells from "../components/ReportMoneyCells";
 
 const OUTCOME_OPTIONS = [
   { label: "All Outcomes", value: "" },
@@ -91,9 +92,7 @@ export default function ApprovalHistoryPage({ rowFilter = null, outcome: fixedOu
                 </td>
                 <td className="px-2.5 py-1.5 text-left text-xs text-gray-600 truncate">{report.costCenterName || "—"}</td>
                 <td className="px-2.5 py-1.5 text-left whitespace-nowrap"><ApprovalStatusBadge statusKey={expenseStatusKey(report)} /></td>
-                <td className="px-2.5 py-1.5 text-right font-semibold text-gray-900 whitespace-nowrap text-xs">{formatMoney(report.totalAmount, report.currencyCode)}</td>
-                <td className="px-2.5 py-1.5 text-right text-xs text-gray-300" title="Shown for cash advances only">—</td>
-                <td className="px-2.5 py-1.5 text-right text-xs text-gray-300" title="Shown for cash advances only">—</td>
+                <ReportMoneyCells report={report} />
                 <td className="px-2.5 py-1.5 text-right">
                   <RowActions>
                     <RowActionButton tone="view" icon={Eye} label={`View ${report.reportNumber}`} title="View the report" onClick={() => setReviewingItem(report)} />
