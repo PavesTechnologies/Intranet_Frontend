@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
-import { AlertTriangle, CalendarCheck, Check, CheckCircle2, Clock, Copy, FileText, Gauge, Inbox, TrendingDown, TrendingUp, Wallet } from "lucide-react";
+import { AlertTriangle, Check, Clock, Copy, FileText, Inbox, Wallet } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import PageHeader from "@/components/ui/PageHeader";
 import Button from "@/components/Button/Button";
@@ -17,6 +17,7 @@ import { useEmployeeDirectory } from "../../approval-engine/hooks/useEmployeeDir
 import { formatMoney, formatDate } from "../../approval-engine/constants/approvalLabels";
 import { useApPaymentQueue, useApPaymentHistory } from "./hooks/useApPayments";
 import ApPaymentReviewPanel from "./components/ApPaymentReviewPanel";
+import SupplementaryPaymentPanel from "./components/SupplementaryPaymentPanel";
 import { breakdownSummary } from "./paymentBreakdown";
 import InvoiceHandoffBadge from "@/pages/expense-management/components/expense-reports/InvoiceHandoffBadge";
 import Pagination from "@/components/Pagination/pagination";
@@ -24,19 +25,20 @@ import { supplementaryPaymentService, unwrapList } from "@/pages/expense-managem
 import SupplementaryAmount from "../supplementary/SupplementaryPaymentAmount";
 import RecordSupplementaryPaymentModal from "../supplementary/RecordSupplementaryPaymentModal";
 
-const SUPP_PAYMENTS_PATH = "/expense-management/ap/supplementary-payments";
 // Each status is read in one batch so filters, sorting and the figures cover every payment, not just one page.
 const FETCH_SIZE = 500;
 // A payment waiting longer than this since approval counts as overdue.
 const OVERDUE_DAYS = 7;
 
 const TABS = [
-  { value: "TO_PAY", label: "To pay" },
+  { value: "ALL", label: "All" },
+  { value: "TO_PAY", label: "Pending" },
   { value: "PAID", label: "Paid" },
-  { value: "FAILED", label: "Handoff failed" },
+  { value: "FAILED", label: "Handoff" },
 ];
 
 const EMPTY_TEXT = {
+  ALL: ["No payments yet.", "Approved expense reports and supplementary claims appear here."],
   TO_PAY: ["Nothing to pay right now.", "Expense reports and supplementary claims appear here once Finance has approved them."],
   PAID: ["No payments recorded yet.", "Everything you mark as paid is listed here, with its bank reference."],
   FAILED: ["No failed handoffs.", "Reports whose downstream handoff failed would appear here."],
@@ -59,6 +61,14 @@ const SORT_OPTIONS = {
   ],
 };
 SORT_OPTIONS.FAILED = SORT_OPTIONS.TO_PAY;
+SORT_OPTIONS.ALL = [{ label: "Pending first", value: "" }, ...SORT_OPTIONS.TO_PAY.slice(1)];
+
+// Status chip per row on the All tab.
+const STATUS_CHIP = {
+  TO_PAY: ["Pending", "bg-amber-50 text-amber-800 ring-amber-200"],
+  PAID: ["Paid", "bg-emerald-50 text-emerald-700 ring-emerald-200"],
+  FAILED: ["Handoff failed", "bg-rose-50 text-rose-700 ring-rose-200"],
+};
 
 const TYPE_OPTIONS = [
   { label: "All types", value: "" },
@@ -134,127 +144,31 @@ const fromSupplementary = (p, nameOf) => ({
   raw: p,
 });
 
-// Expense reports vs supplementary claims in the "Amount to pay" split. Checked for colour-blind separation; the light
-// violet is below 3:1 on white, so every segment is also named with its value beside the bar.
-const SPLIT_COLORS = { report: "#4f46e5", supp: "#a78bfa" };
-// Waiting-time bands: one hue, light to dark as the wait grows.
-const AGE_BANDS = [
-  { label: "0–3 days", min: 0, max: 3, color: "#fecdd3" },
-  { label: "4–7 days", min: 4, max: 7, color: "#fda4af" },
-  { label: "8–14 days", min: 8, max: 14, color: "#f43f5e" },
-  { label: "15+ days", min: 15, max: Infinity, color: "#be123c" },
-];
-
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-// ---------------------------------------------------------------- KPI cards
+// ---------------------------------------------------------------- figures strip
 
-const KPI_TONES = {
-  indigo: "bg-indigo-50 text-indigo-600",
-  rose: "bg-rose-50 text-rose-600",
-  emerald: "bg-emerald-50 text-emerald-600",
-  amber: "bg-amber-50 text-amber-600",
-  slate: "bg-slate-100 text-slate-600",
-};
-const STATUS_STYLE = {
-  good: { icon: CheckCircle2, cls: "bg-emerald-50 text-emerald-700" },
-  warn: { icon: AlertTriangle, cls: "bg-amber-50 text-amber-800" },
-  bad: { icon: AlertTriangle, cls: "bg-rose-50 text-rose-700" },
-};
+const DOT = { indigo: "bg-indigo-500", rose: "bg-rose-500", emerald: "bg-emerald-500", slate: "bg-slate-400", amber: "bg-amber-500" };
 
-/** A figure card: the headline value, one line of context, a small breakdown, and a click that opens the list. */
-function KpiCard({ icon: Icon, tone, label, value, caption, status, active, onClick, children }) {
-  const S = status ? STATUS_STYLE[status.kind] : null;
-  const StatusIcon = S?.icon;
+/** One figure in the strip: label, value, one line of context. Clicking opens the matching list. */
+function Figure({ dot, label, value, caption, alert, active, onClick }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`flex h-full flex-col rounded-xl border bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
-        active ? "border-indigo-300 ring-2 ring-indigo-200" : "border-slate-200"
-      }`}
+      className={`group relative min-w-0 px-5 py-4 text-left transition hover:!bg-slate-50 focus:outline-none focus-visible:!bg-slate-50 ${active ? "!bg-indigo-50/50" : ""}`}
     >
-      <div className="flex w-full items-start justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${KPI_TONES[tone]}`}>
-            <Icon size={17} aria-hidden="true" />
-          </span>
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</span>
-        </div>
-        {S && (
-          <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${S.cls}`}>
-            <StatusIcon size={11} aria-hidden="true" /> {status.text}
-          </span>
-        )}
-      </div>
-      <p className="mt-3 w-full truncate text-2xl font-bold tabular-nums tracking-tight text-[#0a174e]" title={value}>{value}</p>
-      <p className="mt-0.5 text-xs text-slate-500">{caption}</p>
-      {children && <div className="mt-3 w-full border-t border-slate-100 pt-3">{children}</div>}
+      {active && <span className="absolute inset-x-5 bottom-0 h-0.5 rounded-full bg-[#0A0082]" aria-hidden="true" />}
+      <span className="flex items-center gap-2 text-xs font-medium text-slate-500">
+        <span className={`h-2 w-2 rounded-full ${DOT[dot]}`} aria-hidden="true" />
+        {label}
+      </span>
+      <span className={`mt-1.5 block truncate text-xl font-bold tabular-nums tracking-tight ${alert ? "text-rose-600" : "text-[#0a174e]"}`} title={value}>
+        {value}
+      </span>
+      <span className="mt-0.5 block truncate text-xs text-slate-500">{caption}</span>
     </button>
-  );
-}
-
-/** Two-part bar (reports vs supplementary), each part named with its amount and count. */
-function SplitBar({ parts }) {
-  const total = parts.reduce((t, p) => t + p.value, 0) || 1;
-  const shown = parts.filter((p) => p.count > 0);
-  return (
-    <div className="space-y-2">
-      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-slate-100" role="img" aria-label={shown.map((p) => `${p.label} ${p.text}`).join(", ")}>
-        {shown.map((p) => (
-          <span
-            key={p.label}
-            title={`${p.label}: ${p.text} (${p.count})`}
-            className="h-full first:rounded-l-full last:rounded-r-full"
-            style={{ width: `${(p.value / total) * 100}%`, minWidth: 6, background: p.color }}
-          />
-        ))}
-      </div>
-      <ul className="space-y-1 text-xs">
-        {parts.map((p) => (
-          <li key={p.label} className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-slate-600">
-              <span className="h-2 w-2 rounded-sm" style={{ background: p.color }} aria-hidden="true" />
-              {p.label} <span className="text-slate-400">({p.count})</span>
-            </span>
-            <span className="font-medium tabular-nums text-slate-800">{p.text}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-/** How long waiting payments have waited, in four bands, each labelled with its count. */
-function AgeBar({ bands }) {
-  const total = bands.reduce((t, b) => t + b.count, 0) || 1;
-  return (
-    <div className="space-y-2">
-      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-slate-100" role="img" aria-label={bands.map((b) => `${b.label}: ${b.count}`).join(", ")}>
-        {bands
-          .filter((b) => b.count > 0)
-          .map((b) => (
-            <span
-              key={b.label}
-              title={`${b.label}: ${b.count} (${b.amountText})`}
-              className="h-full first:rounded-l-full last:rounded-r-full"
-              style={{ width: `${(b.count / total) * 100}%`, minWidth: 6, background: b.color }}
-            />
-          ))}
-      </div>
-      <ul className="grid grid-cols-4 gap-1 text-center text-[11px]">
-        {bands.map((b) => (
-          <li key={b.label}>
-            <span className={`block font-semibold tabular-nums ${b.count ? "text-slate-800" : "text-slate-300"}`}>{b.count}</span>
-            <span className="flex items-center justify-center gap-1 whitespace-nowrap text-slate-500">
-              <span className="h-1.5 w-1.5 rounded-sm" style={{ background: b.color }} aria-hidden="true" />
-              {b.label}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }
 
@@ -315,11 +229,13 @@ function Waiting({ since }) {
  * into one list, then filtered, sorted and paged on screen. The figures above describe the same rows.
  */
 export default function ApPaymentQueuePage() {
-  const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState("TO_PAY");
+  // ?tab=, ?type= and ?pay=<paymentId> come from notifications and the old supplementary-payments address.
+  const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState(() => (["ALL", "TO_PAY", "PAID", "FAILED"].includes(searchParams.get("tab")) ? searchParams.get("tab") : "ALL"));
   const [page, setPage] = useState(0);
   const [reviewingReport, setReviewingReport] = useState(null);
   const [payingSupp, setPayingSupp] = useState(null);
+  const [viewingSupp, setViewingSupp] = useState(null);
   const { data: directory } = useEmployeeDirectory();
   const nameOf = (id) => directory?.get(id)?.name || directory?.get(String(id))?.name || "";
 
@@ -341,11 +257,13 @@ export default function ApPaymentQueuePage() {
   const rowsByTab = useMemo(() => {
     const reports = (q) => (q.data?.content || []).map((i) => fromReport(i, nameOf));
     const supp = (q) => (q.data || []).map((p) => fromSupplementary(p, nameOf));
-    return {
-      TO_PAY: [...reports(reportsToPay), ...supp(suppToPay)],
-      PAID: [...reports(reportsPaid), ...supp(suppPaid)],
-      FAILED: reports(reportsFailed),
+    const tag = (rows, status) => rows.map((r) => ({ ...r, status }));
+    const byStatus = {
+      TO_PAY: tag([...reports(reportsToPay), ...supp(suppToPay)], "TO_PAY"),
+      PAID: tag([...reports(reportsPaid), ...supp(suppPaid)], "PAID"),
+      FAILED: tag(reports(reportsFailed), "FAILED"),
     };
+    return { ...byStatus, ALL: [...byStatus.TO_PAY, ...byStatus.FAILED, ...byStatus.PAID] };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reportsToPay.data, reportsPaid.data, reportsFailed.data, suppToPay.data, suppPaid.data, directory]);
 
@@ -354,11 +272,13 @@ export default function ApPaymentQueuePage() {
     PAID: [reportsPaid, suppPaid],
     FAILED: [reportsFailed],
   };
+  queriesByTab.ALL = [...queriesByTab.TO_PAY, ...queriesByTab.PAID, ...queriesByTab.FAILED];
   const tabQueries = queriesByTab[activeTab];
   const isLoading = tabQueries.some((q) => q.isLoading);
   const failedQuery = tabQueries.find((q) => q.isError);
   const isToPay = activeTab === "TO_PAY";
   const isPaid = activeTab === "PAID";
+  const isAll = activeTab === "ALL";
 
   // ---------------------------------------------------------------- figures
 
@@ -366,39 +286,7 @@ export default function ApPaymentQueuePage() {
   const overdueRows = toPayRows.filter((r) => (daysSince(r.approvedAt) ?? 0) > OVERDUE_DAYS);
   const oldestDays = toPayRows.reduce((max, r) => Math.max(max, daysSince(r.approvedAt) ?? 0), 0);
   const paidThisMonth = rowsByTab.PAID.filter((r) => isThisMonth(r.paidOn));
-  const turnaround = rowsByTab.PAID
-    .filter((r) => r.paidOn && r.approvedAt && daysSince(r.paidOn) <= 30)
-    .map((r) => daysBetween(r.approvedAt, r.paidOn));
-  const avgDays = turnaround.length ? turnaround.reduce((a, b) => a + b, 0) / turnaround.length : null;
-  const withinTarget = turnaround.filter((d) => d <= OVERDUE_DAYS).length;
-  const withinPct = turnaround.length ? Math.round((withinTarget / turnaround.length) * 100) : null;
-
-  // To pay, split by kind.
-  const toPayReports = toPayRows.filter((r) => r.kind === "REPORT");
-  const toPaySupp = toPayRows.filter((r) => r.kind === "SUPPLEMENTARY");
-  // How long the waiting payments have waited, in bands.
-  const ageBands = AGE_BANDS.map((b) => {
-    const rows = toPayRows.filter((r) => {
-      const d = daysSince(r.approvedAt) ?? 0;
-      return d >= b.min && d <= b.max;
-    });
-    return { ...b, count: rows.length, amountText: moneyByCurrency(rows) };
-  });
-
-  // Paid this month against last month (same loaded history).
-  const lastMonthStart = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1);
-  const lastMonthLabel = lastMonthStart.toLocaleDateString("en-IN", { month: "short" });
-  const paidLastMonth = rowsByTab.PAID.filter((r) => {
-    if (!r.paidOn) return false;
-    const d = new Date(r.paidOn);
-    return d.getFullYear() === lastMonthStart.getFullYear() && d.getMonth() === lastMonthStart.getMonth();
-  });
-  const sum = (rows) => rows.reduce((t, r) => t + (Number(r.amount) || 0), 0);
-  const monthChange =
-    paidLastMonth.length && sum(paidLastMonth) > 0
-      ? Math.round(((sum(paidThisMonth) - sum(paidLastMonth)) / sum(paidLastMonth)) * 100)
-      : null;
-  const largestThisMonth = paidThisMonth.reduce((m, r) => (!m || Number(r.amount) > Number(m.amount) ? r : m), null);
+  const failedRows = rowsByTab.FAILED;
 
   // ---------------------------------------------------------------- filters and sort
 
@@ -423,20 +311,34 @@ export default function ApPaymentQueuePage() {
         : [{
             key: "waiting", label: "Waiting", type: "select", options: WAIT_OPTIONS,
             match: (r, v) => {
+              if (r.status === "PAID") return false;
               const d = daysSince(r.approvedAt) ?? 0;
               return v === "OVERDUE" ? d > OVERDUE_DAYS : d <= OVERDUE_DAYS;
             },
           }]),
       { key: "amount", label: "Amount", type: "amountRange", match: (r, v) => inAmountRange(r.amount, v) },
       {
-        key: "date", label: isPaid ? "Paid on" : "Approved on", type: "dateRange",
-        match: (r, v) => inDateRange(isPaid ? r.paidOn : r.approvedAt, v),
+        key: "date", label: isPaid ? "Paid on" : isAll ? "Date" : "Approved on", type: "dateRange",
+        match: (r, v) => inDateRange(r.status === "PAID" ? r.paidOn : r.approvedAt, v),
       },
       { key: "sort", label: "Sort by", type: "select", options: SORT_OPTIONS[activeTab], match: () => true },
     ],
-    [activeTab, isPaid, rowsByTab]
+    [activeTab, isPaid, isAll, rowsByTab]
   );
-  const [values, setValues] = useState(EMPTY_VALUES);
+  const [values, setValues] = useState(() => ({
+    ...EMPTY_VALUES,
+    type: ["REPORT", "SUPPLEMENTARY"].includes(searchParams.get("type")) ? searchParams.get("type") : "",
+  }));
+
+  // Arriving with ?pay=<paymentId>: open that supplementary claim's payment form once the queue has loaded.
+  const autoOpened = useRef(false);
+  useEffect(() => {
+    const pay = searchParams.get("pay");
+    if (autoOpened.current || !pay || suppToPay.isLoading) return;
+    autoOpened.current = true;
+    const row = (suppToPay.data || []).find((p) => String(p.paymentId) === pay);
+    if (row) setPayingSupp(row);
+  }, [searchParams, suppToPay.isLoading, suppToPay.data]);
 
   const switchTab = (tab, preset = {}) => {
     setActiveTab(tab);
@@ -448,8 +350,12 @@ export default function ApPaymentQueuePage() {
   const visibleRows = useMemo(() => {
     const filtered = applyTableFilters(allRows, filters, values);
     const time = (d) => (d ? new Date(d).getTime() : 0);
+    const RANK = { TO_PAY: 0, FAILED: 1, PAID: 2 };
+    const pendingFirst = (a, b) =>
+      RANK[a.status] - RANK[b.status] ||
+      (a.status === "PAID" ? time(b.paidOn) - time(a.paidOn) : time(a.approvedAt) - time(b.approvedAt));
     const by = {
-      "": isPaid ? (a, b) => time(b.paidOn) - time(a.paidOn) : (a, b) => time(a.approvedAt) - time(b.approvedAt),
+      "": isPaid ? (a, b) => time(b.paidOn) - time(a.paidOn) : isAll ? pendingFirst : (a, b) => time(a.approvedAt) - time(b.approvedAt),
       NEWEST: (a, b) => time(b.approvedAt) - time(a.approvedAt),
       OLDEST: (a, b) => time(a.paidOn) - time(b.paidOn),
       AMOUNT_DESC: (a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0),
@@ -457,7 +363,7 @@ export default function ApPaymentQueuePage() {
       EMPLOYEE: (a, b) => String(a.employeeName).localeCompare(String(b.employeeName)),
     }[values.sort || ""];
     return [...filtered].sort(by);
-  }, [allRows, filters, values, isPaid]);
+  }, [allRows, filters, values, isPaid, isAll]);
 
   const pageSize = DEFAULT_PAGE_SIZE;
   const totalPages = Math.max(1, Math.ceil(visibleRows.length / pageSize));
@@ -466,14 +372,12 @@ export default function ApPaymentQueuePage() {
 
   // ---------------------------------------------------------------- columns
 
-  const columns = isPaid
+  const columns = isAll
+    ? [{ label: "Type" }, { label: "Report / claim" }, { label: "Employee" }, { label: "Status" }, { label: "Date" }, { label: "Amount", right: true }, { label: "", right: true }]
+    : isPaid
     ? [{ label: "Type" }, { label: "Report / claim" }, { label: "Employee" }, { label: "Paid on" }, { label: "Bank reference" }, { label: "Amount paid", right: true }, { label: "", right: true }]
     : [{ label: "Type" }, { label: "Report / claim" }, { label: "Employee" }, { label: "Approved" }, { label: isToPay ? "Amount to pay" : "Amount", right: true }, { label: "", right: true }];
 
-  const firstDay = (() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
-  })();
 
   return (
     <div className="space-y-4 p-4 sm:p-6">
@@ -482,107 +386,45 @@ export default function ApPaymentQueuePage() {
       <PageHeader
         icon={Wallet}
         title="AP Payments"
-        subtitle="Pay employees for approved expense reports and supplementary claims, and keep a record of every payment."
+        subtitle="Employee reimbursements for approved claims."
       />
 
-      {/* Figures: how much is owed and in what, what is late, what was paid, and how fast. Each opens the matching list. */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4" data-ap-kpis>
-        <KpiCard
-          icon={Wallet}
-          tone="indigo"
-          label="Amount to pay"
-          value={moneyByCurrency(toPayRows)}
-          caption={toPayRows.length ? `${plural(toPayRows.length, "payment")} waiting for you` : "Nothing waiting for payment"}
-          active={isToPay && !values.waiting}
+      {/* Counts that tally: Total = Pending + Handoff (failed) + Paid, each the same rows as its tab; amount underneath. */}
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-100 shadow-sm xl:grid-cols-4 [&>*]:bg-white" data-ap-kpis>
+        <Figure
+          dot="slate"
+          label="Total approved"
+          value={rowsByTab.ALL.length}
+          caption={moneyByCurrency(rowsByTab.ALL)}
+          active={isAll && !values.waiting}
+          onClick={() => switchTab("ALL")}
+        />
+        <Figure
+          dot="amber"
+          label="Pending"
+          value={toPayRows.length}
+          caption={`${moneyByCurrency(toPayRows)}${overdueRows.length ? ` · ${overdueRows.length} overdue (>${OVERDUE_DAYS} days)` : ""}`}
+          alert={overdueRows.length > 0}
+          active={isToPay}
           onClick={() => switchTab("TO_PAY")}
-        >
-          {toPayRows.length > 0 && (
-            <SplitBar
-              parts={[
-                { label: "Expense reports", color: SPLIT_COLORS.report, value: sum(toPayReports), count: toPayReports.length, text: moneyByCurrency(toPayReports) },
-                { label: "Supplementary", color: SPLIT_COLORS.supp, value: sum(toPaySupp), count: toPaySupp.length, text: moneyByCurrency(toPaySupp) },
-              ]}
-            />
-          )}
-        </KpiCard>
-
-        <KpiCard
-          icon={AlertTriangle}
-          tone={overdueRows.length ? "rose" : "emerald"}
-          label={`Overdue (over ${OVERDUE_DAYS} days)`}
-          value={overdueRows.length ? moneyByCurrency(overdueRows) : "None"}
-          caption={
-            overdueRows.length
-              ? `${plural(overdueRows.length, "payment")} late · oldest ${plural(oldestDays, "day")}`
-              : toPayRows.length
-              ? `All within ${OVERDUE_DAYS} days · oldest ${plural(oldestDays, "day")}`
-              : "Nothing waiting"
-          }
-          status={overdueRows.length ? { kind: "bad", text: "Pay these first" } : { kind: "good", text: "On time" }}
-          active={isToPay && values.waiting === "OVERDUE"}
-          onClick={() => switchTab("TO_PAY", { waiting: "OVERDUE" })}
-        >
-          {toPayRows.length > 0 && <AgeBar bands={ageBands} />}
-        </KpiCard>
-
-        <KpiCard
-          icon={CalendarCheck}
-          tone="emerald"
-          label="Paid this month"
-          value={moneyByCurrency(paidThisMonth)}
-          caption={`${plural(paidThisMonth.length, "payment")} since the 1st`}
-          active={isPaid && values.date?.from === firstDay}
-          onClick={() => switchTab("PAID", { date: { from: firstDay, to: "" } })}
-        >
-          <dl className="space-y-1.5 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <dt className="text-slate-500">vs {lastMonthLabel}</dt>
-              <dd>
-                {monthChange == null ? (
-                  <span className="text-slate-400">No payments in {lastMonthLabel}</span>
-                ) : (
-                  <span className={`inline-flex items-center gap-1 font-semibold ${monthChange >= 0 ? "text-emerald-700" : "text-slate-700"}`}>
-                    {monthChange >= 0 ? <TrendingUp size={13} aria-hidden="true" /> : <TrendingDown size={13} aria-hidden="true" />}
-                    {monthChange >= 0 ? "Up" : "Down"} {Math.abs(monthChange)}% ({moneyByCurrency(paidLastMonth)})
-                  </span>
-                )}
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <dt className="shrink-0 text-slate-500">Largest payment</dt>
-              <dd className="truncate font-medium text-slate-800">
-                {largestThisMonth ? `${formatMoney(largestThisMonth.amount, largestThisMonth.currency)} · ${largestThisMonth.employeeName}` : "—"}
-              </dd>
-            </div>
-          </dl>
-        </KpiCard>
-
-        <KpiCard
-          icon={Gauge}
-          tone={avgDays != null && avgDays > OVERDUE_DAYS ? "amber" : "slate"}
-          label="Time to pay"
-          value={avgDays == null ? "—" : `${avgDays.toFixed(1)} days`}
-          caption={turnaround.length ? "Average, approval to payment · last 30 days" : "No payments in the last 30 days"}
-          status={withinPct == null ? null : withinPct >= 80 ? { kind: "good", text: "On target" } : { kind: "warn", text: "Slow" }}
-          active={false}
+        />
+        <Figure
+          dot={failedRows.length ? "rose" : "slate"}
+          label="Handoff"
+          value={failedRows.length}
+          alert={failedRows.length > 0}
+          caption={failedRows.length ? `Failed · ${moneyByCurrency(failedRows)} to retry` : "No failures"}
+          active={activeTab === "FAILED"}
+          onClick={() => switchTab("FAILED")}
+        />
+        <Figure
+          dot="emerald"
+          label="Paid"
+          value={rowsByTab.PAID.length}
+          caption={`${moneyByCurrency(rowsByTab.PAID)}${paidThisMonth.length ? ` · ${moneyByCurrency(paidThisMonth)} this month` : ""}`}
+          active={isPaid}
           onClick={() => switchTab("PAID")}
-        >
-          {withinPct != null && (
-            <div className="space-y-1.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500">Paid within {OVERDUE_DAYS} days</span>
-                <span className="font-semibold text-slate-800">{withinPct}% ({withinTarget} of {turnaround.length})</span>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-slate-100" role="img" aria-label={`${withinPct}% paid within ${OVERDUE_DAYS} days`}>
-                <div className={`h-full rounded-full ${withinPct >= 80 ? "bg-emerald-500" : "bg-amber-500"}`} style={{ width: `${withinPct}%` }} />
-              </div>
-              <div className="flex justify-between text-slate-500">
-                <span>Fastest {plural(Math.min(...turnaround), "day")}</span>
-                <span>Slowest {plural(Math.max(...turnaround), "day")}</span>
-              </div>
-            </div>
-          )}
-        </KpiCard>
+        />
       </div>
 
       {/* Status tabs. */}
@@ -616,6 +458,7 @@ export default function ApPaymentQueuePage() {
         resultCount={visibleRows.length}
         totalCount={allRows.length}
         noun="payments"
+        collapsible
       />
 
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -654,6 +497,8 @@ export default function ApPaymentQueuePage() {
               <tbody className="divide-y divide-slate-100">
                 {pageRows.map((r) => {
                   const supp = r.kind === "SUPPLEMENTARY";
+                  const rowPending = r.status === "TO_PAY";
+                  const rowPaid = r.status === "PAID";
                   const invoice = ["PENDING", "COMPLETED"].includes(r.invoiceStatus) ? <InvoiceHandoffBadge status={r.invoiceStatus} /> : null;
                   return (
                     <tr key={r.key} className="hover:bg-slate-50/70">
@@ -661,7 +506,7 @@ export default function ApPaymentQueuePage() {
                       <td className={td}>
                         <span className="whitespace-nowrap font-mono text-xs font-semibold text-slate-800">{r.number}</span>
                         <span className="mt-0.5 flex max-w-[280px] items-center gap-1.5 text-xs text-slate-500">
-                          <span className="truncate">{activeTab === "FAILED" ? <span className="font-medium text-rose-600">Handoff failed</span> : r.title}</span>
+                          <span className="truncate">{r.status === "FAILED" ? <span className="font-medium text-rose-600">Handoff failed</span> : r.title}</span>
                           {invoice}
                         </span>
                       </td>
@@ -669,7 +514,19 @@ export default function ApPaymentQueuePage() {
                         <span className="whitespace-nowrap text-sm font-medium text-slate-900">{r.employeeName || "—"}</span>
                         {r.costCenter && <span className="mt-0.5 block text-xs text-slate-500">{r.costCenter}</span>}
                       </td>
-                      {isPaid ? (
+                      {isAll && (
+                        <td className={td}>
+                          <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${STATUS_CHIP[r.status][1]}`}>
+                            {STATUS_CHIP[r.status][0]}
+                          </span>
+                        </td>
+                      )}
+                      {isAll ? (
+                        <td className={td}>
+                          <span className="block whitespace-nowrap text-sm text-slate-900">{formatDate(rowPaid ? r.paidOn : r.approvedAt)}</span>
+                          {rowPending ? <Waiting since={r.approvedAt} /> : <span className="block text-xs text-slate-500">{rowPaid ? "Paid" : "Approved"}</span>}
+                        </td>
+                      ) : isPaid ? (
                         <>
                           <td className={td}>
                             <span className="whitespace-nowrap text-sm text-slate-900">{formatDate(r.paidOn)}</span>
@@ -691,24 +548,24 @@ export default function ApPaymentQueuePage() {
                         </td>
                       )}
                       <td className={`${td} text-right`}>
-                        {supp && isToPay ? (
+                        {supp && rowPending ? (
                           <SupplementaryAmount payment={r.raw} />
                         ) : (
-                          <span className={`whitespace-nowrap font-mono text-sm font-semibold ${isPaid ? "text-emerald-700" : "text-slate-900"}`}>
+                          <span className={`whitespace-nowrap tabular-nums text-sm font-semibold ${rowPaid ? "text-emerald-700" : "text-slate-900"}`}>
                             {formatMoney(r.amount, r.currency)}
                           </span>
                         )}
                       </td>
                       <td className={`${td} text-right`}>
                         {supp ? (
-                          isToPay ? (
-                            <Button size="small" variant="primary" onClick={() => setPayingSupp(r.raw)}>Record payment</Button>
+                          rowPending ? (
+                            <Button size="small" variant="primary" onClick={() => setViewingSupp(r.raw)}>Review &amp; pay</Button>
                           ) : (
-                            <Button size="small" variant="outline" onClick={() => navigate(SUPP_PAYMENTS_PATH)}>Details</Button>
+                            <Button size="small" variant="outline" onClick={() => setViewingSupp(r.raw)}><FileText size={13} aria-hidden="true" /> View</Button>
                           )
                         ) : (
-                          <Button size="small" variant={isToPay ? "primary" : "outline"} onClick={() => setReviewingReport(r.raw)}>
-                            {isToPay ? "Review & pay" : <><FileText size={13} aria-hidden="true" /> View</>}
+                          <Button size="small" variant={rowPending ? "primary" : "outline"} onClick={() => setReviewingReport(r.raw)}>
+                            {rowPending ? "Review & pay" : <><FileText size={13} aria-hidden="true" /> View</>}
                           </Button>
                         )}
                       </td>
@@ -735,10 +592,13 @@ export default function ApPaymentQueuePage() {
         payment={payingSupp}
         onClose={() => setPayingSupp(null)}
         onPaid={() => {
+          setViewingSupp(null);
           suppToPay.refetch();
           suppPaid.refetch();
         }}
       />
+
+      <SupplementaryPaymentPanel payment={viewingSupp} onClose={() => setViewingSupp(null)} onRecordPayment={(p) => setPayingSupp(p)} />
 
       {reviewingReport && (
         <ApPaymentReviewPanel

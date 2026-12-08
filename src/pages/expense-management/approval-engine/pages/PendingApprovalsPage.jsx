@@ -26,6 +26,7 @@ import ExpenseReviewPanel from "../components/ExpenseReviewPanel";
 import { DEFAULT_PAGE_SIZE } from "@/pages/expense-management/components/common/pagination";
 import Pagination from "@/components/Pagination/pagination";
 import RequestTypeBadge, { reportTypeOf } from "@/pages/expense-management/components/common/RequestTypeBadge";
+import ReportMoneyCells from "../components/ReportMoneyCells";
 
 // Embedded in the approvals table: the page owns paging, so this list fetches a full batch and shows the slice it is given.
 const EMBEDDED_FETCH_SIZE = 100;
@@ -322,14 +323,7 @@ export default function PendingApprovalsPage({
                               detailTone={flagged && !needsCorrection ? "text-amber-700" : "text-slate-400"}
                             />
                           </td>
-                          <td className="px-2.5 py-1.5 whitespace-nowrap text-right text-xs">
-                            <span className="font-semibold tabular-nums text-gray-900">{formatMoney(item.relevantTotal, item.currencyCode)}</span>
-                            {item.relevantTotal !== item.totalAmount && (
-                              <span className="block text-[11px] text-gray-400">of {formatMoney(item.totalAmount, item.currencyCode)}</span>
-                            )}
-                          </td>
-                          <td className="px-2.5 py-1.5 text-right text-xs text-gray-300" title="Shown for cash advances only">—</td>
-                          <td className="px-2.5 py-1.5 text-right text-xs text-gray-300" title="Shown for cash advances only">—</td>
+                          <ReportMoneyCells report={item} />
                           <td className="px-2.5 py-1.5 text-right text-xs" onClick={(e) => e.stopPropagation()}>
                             {renderActions(item)}
                           </td>

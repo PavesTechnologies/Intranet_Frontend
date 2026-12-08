@@ -295,12 +295,6 @@ export const XMS_SUBMENU = [
     allowedRoles: [AP_ROLES.AP_EXECUTIVE],
   },
   {
-    // Supplementary claims Finance approved, waiting for AP to record the bank payment (AP_EXECUTIVE only, like the backend).
-    label: "Supplementary Payments",
-    to: "/expense-management/ap/supplementary-payments",
-    allowedRoles: [AP_ROLES.AP_EXECUTIVE],
-  },
-  {
     // One page: the invoice-handoff queue + history. The backend only accepts FINANCE_EXECUTIVE
     // (InvoiceHandoffQueueController), so the generic Finance role would 403 on every action.
     label: "Client Billing",

@@ -268,7 +268,7 @@ export default function TaxBreakdownPanel({
         ) : preview ? (
           <>
             {/* Laid out like the receipt: before tax, then tax, then the total paid at the bottom. */}
-            <Row label="Amount before tax" value={fmt(preview.taxableAmount)} />
+            <Row label="Net amount" value={fmt(preview.taxableAmount)} />
             <Row label={`Tax · ${codeLabel}`} value={fmt(preview.taxAmount)} />
             {(preview.components || []).map((c) => (
               <Row key={c.componentCode} sub label={c.label} value={fmt(c.taxAmount)} />
