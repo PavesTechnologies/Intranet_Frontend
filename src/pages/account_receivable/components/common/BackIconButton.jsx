@@ -1,18 +1,15 @@
 import { ArrowLeft } from "lucide-react";
 
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../../../../components/ui/tooltip";
-
 // Single icon-only back control used across every AR screen/wizard/drawer so
-// "go back" always looks and behaves the same way, with the destination
-// surfaced via a hover tooltip instead of inline text.
+// "go back" always looks and behaves the same way. No hover tooltip — the
+// destination stays available to assistive tech via aria-label.
 export default function BackIconButton({
   onClick,
   label = "Go back",
   disabled = false,
   className = "",
-  showTooltip = true,
 }) {
-  const button = (
+  return (
     <button
       type="button"
       onClick={onClick}
@@ -22,16 +19,5 @@ export default function BackIconButton({
     >
       <ArrowLeft className="h-4 w-4" />
     </button>
-  );
-
-  if (!showTooltip) return button;
-
-  return (
-    <TooltipProvider>
-      <Tooltip>
-        <TooltipTrigger asChild>{button}</TooltipTrigger>
-        <TooltipContent side="bottom">{label}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
   );
 }
