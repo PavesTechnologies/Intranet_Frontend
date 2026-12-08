@@ -29,6 +29,8 @@ import Loader from "../../../components/ui/Loader";
 import StatusBadge from "../../../components/status/statusbadge";
 import Modal from "../../../components/Modal/modal";
 import { showStatusToast } from "../../../components/toastfy/toast";
+import { useAuth } from "../../../contexts/AuthContext";
+import { ROLES } from "../../../config/sidebarConfig";
 import { formatCurrency, formatDisplayDate, formatDisplayDateTime } from "../utils/format";
 import {
   getInvoice,
@@ -118,6 +120,12 @@ export default function InvoiceDetail() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
+  const { hasRole } = useAuth();
+
+  // Segregation of duties: Finance Manager is AR's Checker role — it approves and
+  // rejects invoices, so it does not also deliver them. Send to Client is hidden
+  // for it; approve/reject are untouched. The backend remains authoritative.
+  const canSendToClient = !hasRole?.([ROLES.FINANCE_MANAGER]);
 
   const effectiveId =
     snapshotId ||
@@ -900,10 +908,15 @@ export default function InvoiceDetail() {
         </div>
       )}
 
-      {/* Payment position (Payment Tracking) — only invoices sent to the client have a receivable/balance. */}
+      {/* Payment position (Payment Tracking) — "Payments & Outstanding Balance".
+          Only invoices sent to the client have a receivable/balance.
+          Temporarily hidden. Restore by uncommenting the block below; the import
+          at the top of this file is intentionally left in place so that is the
+          only step needed.
       {invoice?.invoiceId && (invoice?.invoiceStatus === "SENT" || deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT) && (
         <InvoicePaymentBalance invoiceId={invoice.invoiceId} />
       )}
+      */}
 
       {/* Correction Section (Phase 2B & Phase 2C Non-Financial Correction) */}
       {invoice?.invoiceStatus === "REJECTED" && (
@@ -1349,7 +1362,11 @@ export default function InvoiceDetail() {
         </p>
       </div>
 
-      {(invoice?.invoiceStatus === "PENDING_APPROVAL" || invoice?.invoiceStatus === "APPROVED" || invoice?.invoiceStatus === "READY_TO_SEND") && (
+      {/* Send to Client is the only action on an APPROVED / READY_TO_SEND invoice,
+          so hiding it for the Finance Manager would otherwise leave an empty
+          bordered footer — the footer itself is dropped in that case. */}
+      {(invoice?.invoiceStatus === "PENDING_APPROVAL" ||
+        ((invoice?.invoiceStatus === "APPROVED" || invoice?.invoiceStatus === "READY_TO_SEND") && canSendToClient)) && (
         <div className="mt-8 flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-5">
           {invoice.invoiceStatus === "PENDING_APPROVAL" && (
             <>
@@ -1377,7 +1394,7 @@ export default function InvoiceDetail() {
             </>
           )}
 
-          {(invoice.invoiceStatus === "APPROVED" || invoice.invoiceStatus === "READY_TO_SEND") && (
+          {canSendToClient && (invoice.invoiceStatus === "APPROVED" || invoice.invoiceStatus === "READY_TO_SEND") && (
             <Button
               variant="primary"
               size="small"

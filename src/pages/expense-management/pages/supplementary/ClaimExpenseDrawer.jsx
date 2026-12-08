@@ -1,11 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Download, Eye, FileText, Image as ImageIcon, Loader2, Pencil, Trash2, UploadCloud, X } from "lucide-react";
 import Button from "@/components/Button/Button";
-import FormSelect from "@/components/forms/FormSelect";
+import SupplementaryLineItemFields, { formFromItem, itemPayload, lineItemErrors } from "./SupplementaryLineItemFields";
 import ConfirmationModal from "@/components/confirmation_modal/ConfirmationModal";
 import { showStatusToast } from "@/components/toastfy/toast";
 import {
-  PAYMENT_METHOD_OPTIONS,
   errorMessage,
   supplementaryClaimService,
   supplementaryReceiptService,
@@ -22,16 +21,12 @@ const isImage = (name = "") => /\.(png|jpe?g|webp|gif)$/i.test(name);
  * the receipt preview on the left, the expense form and receipts on the right. Stacks on narrow screens.
  * Every change goes through the claim's own endpoints, which check ownership and the claim's status.
  */
-export default function ClaimExpenseDrawer({ claimId, claimNumber, item, editable, categories, periodStart, periodEnd, onChanged, onClose }) {
-  const [form, setForm] = useState(() => ({
-    expenseDate: item.expenseDate || "",
-    categoryId: item.categoryId || "",
-    merchantName: item.merchantName || "",
-    amount: item.amount != null ? String(item.amount) : "",
-    employeePaymentMethod: item.employeePaymentMethod || "",
-    description: item.description || "",
-  }));
+export default function ClaimExpenseDrawer({
+  claimId, claimNumber, item, editable, categories, periodStart, periodEnd, currencyCode = "INR", costCenterName, reportId, onChanged, onClose,
+}) {
+  const [form, setForm] = useState(() => formFromItem(item));
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -73,22 +68,13 @@ export default function ClaimExpenseDrawer({ claimId, claimNumber, item, editabl
   const save = async (e) => {
     e.preventDefault();
     setError("");
-    if (!form.expenseDate) return setError("Enter the date of the expense.");
-    if (!form.categoryId) return setError("Choose a category.");
-    const amount = Number(form.amount);
-    if (!(amount > 0)) return setError("Enter an amount greater than zero.");
+    const errors = lineItemErrors(form, { periodStart, periodEnd });
+    setFieldErrors(errors);
+    if (Object.keys(errors).length) return;
     setSaving(true);
     try {
-      const res = await supplementaryClaimService.updateItem(claimId, item.claimItemId, {
-        expenseDate: form.expenseDate,
-        categoryId: form.categoryId,
-        merchantName: form.merchantName.trim() || null,
-        description: form.description.trim() || null,
-        amount,
-        employeePaymentMethod: form.employeePaymentMethod || null,
-        // Not edited here, so it is sent back unchanged.
-        notes: item.notes || null,
-      });
+      // Notes are not edited here, so they go back unchanged (formFromItem keeps them).
+      const res = await supplementaryClaimService.updateItem(claimId, item.claimItemId, itemPayload(form));
       onChanged(res);
       showStatusToast("Expense updated.", "success");
       onClose();
@@ -162,7 +148,7 @@ export default function ClaimExpenseDrawer({ claimId, claimNumber, item, editabl
             <Pencil size={20} aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-base font-bold text-gray-900">Edit Line Item</h2>
+            <h2 className="text-base font-bold text-gray-900">{editable ? "Edit Line Item" : "View Line Item"}</h2>
             <p className="truncate text-xs font-medium text-gray-500">
               Modify this expense, or attach supporting receipts. {claimNumber}
             </p>
@@ -210,67 +196,23 @@ export default function ClaimExpenseDrawer({ claimId, claimNumber, item, editabl
           <div className="flex-1 space-y-6 overflow-y-auto p-5 sm:p-6">
             <section>
               <h3 className="mb-3 text-sm font-semibold text-gray-900">Expense details</h3>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <label className="text-sm">
-                  <span className="mb-1 block text-gray-600">Date of expense</span>
-                  <input
-                    type="date"
-                    className="w-full rounded-md border border-gray-300 px-3 py-2"
-                    value={form.expenseDate}
-                    min={periodStart || undefined}
-                    max={periodEnd || undefined}
-                    onChange={(e) => setForm({ ...form, expenseDate: e.target.value })}
-                  />
-                </label>
-                <FormSelect
-                  label="Category"
-                  name="categoryId"
-                  value={form.categoryId}
-                  onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
-                  options={categories.map((c) => ({ value: c.categoryId, label: c.categoryName }))}
-                  placeholder="Select category"
-                />
-                <label className="text-sm">
-                  <span className="mb-1 block text-gray-600">Amount</span>
-                  <input
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    className="w-full rounded-md border border-gray-300 px-3 py-2"
-                    value={form.amount}
-                    onChange={(e) => setForm({ ...form, amount: e.target.value })}
-                  />
-                </label>
-                <label className="text-sm">
-                  <span className="mb-1 block text-gray-600">Merchant</span>
-                  <input
-                    className="w-full rounded-md border border-gray-300 px-3 py-2"
-                    value={form.merchantName}
-                    maxLength={255}
-                    onChange={(e) => setForm({ ...form, merchantName: e.target.value })}
-                  />
-                </label>
-                <FormSelect
-                  label="How was it paid?"
-                  name="employeePaymentMethod"
-                  value={form.employeePaymentMethod}
-                  onChange={(e) => setForm({ ...form, employeePaymentMethod: e.target.value })}
-                  options={PAYMENT_METHOD_OPTIONS}
-                  placeholder="Select"
-                />
-                <label className="text-sm sm:col-span-2">
-                  <span className="mb-1 block text-gray-600">Description</span>
-                  <input
-                    className="w-full rounded-md border border-gray-300 px-3 py-2"
-                    value={form.description}
-                    maxLength={500}
-                    onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  />
-                </label>
-              </div>
-              <p className="mt-3 text-xs text-gray-500">
-                The expense date must fall within the trip period.
-              </p>
+              <SupplementaryLineItemFields
+                form={form}
+                onChange={(key, value) => {
+                  setForm((f) => ({ ...f, [key]: value }));
+                  if (fieldErrors[key]) setFieldErrors((prev) => ({ ...prev, [key]: "" }));
+                }}
+                errors={fieldErrors}
+                categories={categories}
+                periodStart={periodStart}
+                periodEnd={periodEnd}
+                currencyCode={currencyCode}
+                costCenterName={costCenterName}
+                disabled={!editable || saving}
+                reportId={reportId}
+                receiptAttached={receipts.length > 0}
+                idPrefix="supp-edit"
+              />
             </section>
 
             <section className="space-y-3">
@@ -389,10 +331,12 @@ export default function ClaimExpenseDrawer({ claimId, claimNumber, item, editabl
           </div>
 
           <div className="flex shrink-0 justify-end gap-2 border-t border-gray-200 bg-white px-5 py-3 sm:px-6">
-            <Button variant="outline" size="small" type="button" onClick={onClose} disabled={saving}>Cancel</Button>
-            <Button variant="primary" size="small" type="submit" disabled={saving || uploading} loading={saving}>
-              Save Changes
-            </Button>
+            <Button variant="outline" size="small" type="button" onClick={onClose} disabled={saving}>{editable ? "Cancel" : "Close"}</Button>
+            {editable && (
+              <Button variant="primary" size="small" type="submit" disabled={saving || uploading} loading={saving}>
+                Save Changes
+              </Button>
+            )}
           </div>
         </form>
       </div>

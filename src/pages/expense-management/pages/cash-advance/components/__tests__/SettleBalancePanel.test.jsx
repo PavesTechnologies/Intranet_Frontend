@@ -15,6 +15,8 @@ vi.mock("@/pages/expense-management/api/recoveryApi", () => ({
     payrollMonths: vi.fn(),
     listSalaryDeductions: vi.fn(),
     createSalaryDeduction: vi.fn(),
+    planSettings: vi.fn().mockResolvedValue({ maxInstallments: 6 }),
+    getPlan: vi.fn().mockResolvedValue(null),
   },
 }));
 vi.mock("@/pages/expense-management/api/cashAdvanceApi", () => ({

@@ -271,6 +271,28 @@ export const normalizeAttachment = (a = {}) => ({
   inline: Boolean(a.inline),
 });
 
+/**
+ * IncomingEmailDtos.FollowUpReply — the customer follow-up email this message
+ * replies to (null when it is not such a reply). Informational only: it never
+ * changes the classification or completes the follow-up.
+ */
+export const normalizeFollowUpReply = (f) =>
+  f && typeof f === "object" && f.relatedFollowUpId
+    ? {
+        communicationId: f.communicationId ?? null,
+        matchedOutgoingMessageId: f.matchedOutgoingMessageId || null,
+        conversationId: f.conversationId || null,
+        relatedFollowUpId: f.relatedFollowUpId,
+        relatedCustomerId: f.relatedCustomerId ?? null,
+        relatedCustomerName: f.relatedCustomerName || null,
+        relatedInvoiceId: f.relatedInvoiceId ?? null,
+        relatedInvoiceNumber: f.relatedInvoiceNumber || null,
+        relatedPaymentPromiseId: f.relatedPaymentPromiseId ?? null,
+        outgoingSubject: f.outgoingSubject || null,
+        outgoingSentAt: f.outgoingSentAt || null,
+      }
+    : null;
+
 export const normalizeEmailSummary = (e = {}) => ({
   incomingEmailId: e.incomingEmailId ?? null,
   fromAddress: e.fromAddress || null,
@@ -283,6 +305,7 @@ export const normalizeEmailSummary = (e = {}) => ({
   matchedInvoiceId: e.matchedInvoiceId ?? null,
   matchedInvoiceNumber: e.matchedInvoiceNumber || null,
   acceptedAttachmentCount: toNumberOrNull(e.acceptedAttachmentCount) ?? 0,
+  followUp: normalizeFollowUpReply(e.followUp),
 });
 
 export const normalizeEmailDetail = (e = {}) => ({
@@ -310,6 +333,7 @@ export const normalizeEmailDetail = (e = {}) => ({
   attachments: arr(e.attachments).map(normalizeAttachment),
   paymentConfirmationId: e.paymentConfirmationId ?? null,
   customerIssueId: e.customerIssueId ?? null,
+  followUp: normalizeFollowUpReply(e.followUp),
 });
 
 export const normalizeConfirmationSummary = (p = {}) => ({

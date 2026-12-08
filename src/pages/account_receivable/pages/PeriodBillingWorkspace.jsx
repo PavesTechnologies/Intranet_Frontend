@@ -28,9 +28,9 @@ import {
   Receipt,
   Eye,
   ChevronRight,
-  Users,
   Wallet,
   Layers3,
+  ArrowRight,
 } from "lucide-react";
 
 import PageHeader from "../../../components/ui/PageHeader";
@@ -38,6 +38,7 @@ import Button from "../../../components/Button/Button";
 import Loader from "../../../components/ui/Loader";
 import Modal from "../../../components/Modal/modal";
 import { showStatusToast } from "../../../components/toastfy/toast";
+import SnapshotTimesheetTable from "../components/acquisition/SnapshotTimesheetTable";
 
 import {
   fetchBillingConfigurationById,
@@ -46,6 +47,8 @@ import {
   generateIdempotencyKey,
   mapBillingSnapshotResponse,
   formatBillingPeriod,
+  fetchSnapshotRefreshPreview,
+  applySnapshotRefresh,
 } from "../services/billingDataAcquisitionService";
 import { formatCurrency, formatDisplayDate } from "../utils/format";
 import {
@@ -269,40 +272,6 @@ function PeriodRail({ periods, selectedKey, onSelect, currency, filter, onFilter
 
 /* ───────────────────────── record tables ───────────────────────── */
 
-function TimesheetTable({ records, currency }) {
-  if (!records || records.length === 0) {
-    return <p className="px-3 py-6 text-center text-xs text-slate-500">No timesheet records in this snapshot.</p>;
-  }
-  return (
-    <div className="overflow-x-auto">
-      <table className="min-w-full text-left text-xs">
-        <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-          <tr>
-            <th className="px-3 py-2">Employee</th>
-            <th className="px-3 py-2">Role</th>
-            <th className="px-3 py-2">Work Date</th>
-            <th className="px-3 py-2 text-right">Hours</th>
-            <th className="px-3 py-2 text-right">Rate</th>
-            <th className="px-3 py-2 text-right">Amount</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100 bg-white">
-          {records.map((r, idx) => (
-            <tr key={r.id || idx} className="hover:bg-slate-50/70">
-              <td className="whitespace-nowrap px-3 py-2 font-medium text-slate-800">{r.employee || "—"}</td>
-              <td className="whitespace-nowrap px-3 py-2 text-slate-600">{r.role || "—"}</td>
-              <td className="whitespace-nowrap px-3 py-2 tabular-nums text-slate-600">{formatDisplayDate(r.workDate)}</td>
-              <td className="px-3 py-2 text-right tabular-nums">{num(r.hours)}</td>
-              <td className="px-3 py-2 text-right tabular-nums">{r.rate ? formatCurrency(r.rate, currency || "USD") : "—"}</td>
-              <td className="px-3 py-2 text-right font-semibold tabular-nums">{r.amount ? formatCurrency(r.amount, currency || "USD") : "—"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 function ExpenseTable({ records, currency }) {
   if (!records || records.length === 0) return null;
   return (
@@ -361,8 +330,19 @@ export default function PeriodBillingWorkspace() {
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
 
+  /* ── confirm-and-refresh ──
+     A snapshot that is still READY_FOR_TAX has no tax calculated and no invoice,
+     so it can be corrected in place rather than topped up with a second batch.
+     The preview writes nothing; only the confirm applies it. */
+  const [refreshOpen, setRefreshOpen] = useState(false);
+  const [refreshPreview, setRefreshPreview] = useState(null);
+  const [refreshLoading, setRefreshLoading] = useState(false);
+  const [refreshApplying, setRefreshApplying] = useState(false);
+  const [refreshError, setRefreshError] = useState(null);
+
   // Synchronous guard: a state flag alone lets a fast double click through.
   const acquiringRef = useRef(false);
+  const refreshBusyRef = useRef(false);
   const snapshotRequestRef = useRef(0);
   // One idempotency key per period, held until that acquisition definitively
   // succeeds or definitively fails. A retry after an unknown outcome (network
@@ -572,6 +552,87 @@ export default function PeriodBillingWorkspace() {
     }
   };
 
+  /* ── confirm-and-refresh ──
+     "Acquire again" files late records as a NEW batch, which bills as its own
+     invoice. While a snapshot is still READY_FOR_TAX there is nothing
+     downstream to protect, so the cheaper correction is to fold the new records
+     into the batch that is already there — one invoice instead of two. That is
+     this flow: preview (writes nothing), then confirm. */
+  const refreshSnapshotId = selectedSnapshot?.snapshotId || selectedSnapshot?.id || null;
+  const canRefreshSnapshot = Boolean(refreshSnapshotId) && selectedSnapshot?.status === "READY_FOR_TAX";
+
+  const loadRefreshPreview = async (snapshotId) => {
+    setRefreshLoading(true);
+    setRefreshError(null);
+    try {
+      setRefreshPreview(await fetchSnapshotRefreshPreview(snapshotId));
+    } catch (err) {
+      setRefreshPreview(null);
+      setRefreshError(err?.message || "The refresh preview could not be loaded.");
+    } finally {
+      setRefreshLoading(false);
+    }
+  };
+
+  const handleOpenRefresh = async () => {
+    if (refreshBusyRef.current || !refreshSnapshotId) return;
+    refreshBusyRef.current = true;
+    setRefreshOpen(true);
+    setRefreshPreview(null);
+    try {
+      await loadRefreshPreview(refreshSnapshotId);
+    } finally {
+      refreshBusyRef.current = false;
+    }
+  };
+
+  const handleConfirmRefresh = async () => {
+    const snapshotId = refreshPreview?.snapshotId || refreshSnapshotId;
+    const token = refreshPreview?.confirmationToken;
+    if (refreshBusyRef.current || !snapshotId || !token) return;
+    refreshBusyRef.current = true;
+    setRefreshApplying(true);
+    setRefreshError(null);
+
+    try {
+      const result = await applySnapshotRefresh(snapshotId, token);
+
+      if (result.success) {
+        setRefreshOpen(false);
+        setRefreshPreview(null);
+        showStatusToast(result.message || "Billing Snapshot refreshed.", "success");
+      } else if (result.stale) {
+        // The source data moved between preview and confirm, so nothing was
+        // applied. Show the new outcome in place rather than closing: the user
+        // confirms what is true now, never what they saw a minute ago.
+        showStatusToast(
+          "The source data changed since this preview, so nothing was applied. Review the updated result and confirm again.",
+          "warning"
+        );
+        await loadRefreshPreview(snapshotId);
+      } else {
+        // A guard the preview could not have known about — e.g. tax was
+        // calculated, or the snapshot was invoiced, in the meantime.
+        setRefreshError(result.message || "The Billing Snapshot could not be refreshed.");
+      }
+    } catch (err) {
+      if (err?.outcomeUnknown) {
+        setRefreshOpen(false);
+        showStatusToast(
+          `${err.message} The refresh may still have been applied — check the snapshot before trying again.`,
+          "warning"
+        );
+      } else {
+        setRefreshError(err?.message || "The Billing Snapshot could not be refreshed.");
+      }
+    } finally {
+      refreshBusyRef.current = false;
+      setRefreshApplying(false);
+      // Re-read from the backend either way, so the page reflects what was stored.
+      loadSnapshots(config.billingConfigurationId);
+    }
+  };
+
   /* ── downstream navigation — unchanged routes ── */
   const navState = () => ({ config, acquisitionResults: detail });
 
@@ -759,6 +820,27 @@ export default function PeriodBillingWorkspace() {
                           since and files them as a new batch. Offered for any started
                           period that has at least one batch — the backend decides
                           whether there is anything new to take. */}
+                      {/* Still untaxed and uninvoiced: new records can be folded into
+                          this batch instead of starting a second one. Shown before
+                          "Acquire again" because it is the cheaper correction — one
+                          invoice rather than two. */}
+                      {canRefreshSnapshot && (
+                        <Button
+                          variant="outline"
+                          size="small"
+                          className="text-xs font-semibold"
+                          onClick={handleOpenRefresh}
+                          disabled={refreshLoading || refreshApplying || acquiringKey === selected.key}
+                          title="Re-read TMS and XMS and show what has changed before anything is applied to this snapshot"
+                        >
+                          {refreshLoading ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <RefreshCw className="h-3.5 w-3.5" />
+                          )}
+                          {refreshLoading ? "Checking..." : "Check for new data"}
+                        </Button>
+                      )}
                       {selectedSnapshot && selected.state !== PERIOD_STATE.FUTURE && (
                         <Button
                           variant="outline"
@@ -903,15 +985,7 @@ export default function PeriodBillingWorkspace() {
                       <Metric label="Total" value={formatCurrency(detail.totalAmount || 0, currency)} />
                     </dl>
 
-                    <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-                      <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
-                        <Users className="h-4 w-4 text-indigo-600" />
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                          Timesheets ({detail.laborRecords?.length || 0})
-                        </h3>
-                      </div>
-                      <TimesheetTable records={detail.laborRecords} currency={currency} />
-                    </div>
+                    <SnapshotTimesheetTable records={detail.laborRecords} currency={currency} />
 
                     {detail.expenseRecords?.length > 0 && (
                       <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -997,6 +1071,130 @@ export default function PeriodBillingWorkspace() {
           </div>
         ) : (
           <p className="text-sm text-slate-500">No snapshot to preview.</p>
+        )}
+      </Modal>
+
+      {/* Confirm-and-refresh — what re-reading the source systems would change.
+          Nothing here has been applied; the Confirm button is what applies it. */}
+      <Modal
+        isOpen={refreshOpen}
+        onClose={() => {
+          if (refreshApplying) return; // never close mid-write
+          setRefreshOpen(false);
+          setRefreshPreview(null);
+          setRefreshError(null);
+        }}
+        title="Check for new data"
+        subtitle={selected ? formatBillingPeriod(selected.startDate, selected.endDate) : ""}
+        size="2xl"
+        footer={
+          <div className="flex justify-end gap-3">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setRefreshOpen(false);
+                setRefreshPreview(null);
+                setRefreshError(null);
+              }}
+              disabled={refreshApplying}
+            >
+              {refreshPreview?.changed ? "Cancel" : "Close"}
+            </Button>
+            {refreshPreview?.refreshAllowed && refreshPreview?.changed && (
+              <Button variant="primary" onClick={handleConfirmRefresh} disabled={refreshApplying || refreshLoading}>
+                {refreshApplying ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                {refreshApplying ? "Applying..." : "Confirm and update"}
+              </Button>
+            )}
+          </div>
+        }
+      >
+        {refreshLoading ? (
+          <div className="flex items-center justify-center py-10">
+            <Loader />
+          </div>
+        ) : refreshError ? (
+          <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm font-medium text-red-800" role="alert">
+            {refreshError}
+          </p>
+        ) : !refreshPreview ? (
+          <p className="text-sm text-slate-500">Nothing to show.</p>
+        ) : !refreshPreview.refreshAllowed ? (
+          /* Past READY_FOR_TAX or already invoiced: correcting in place would
+             invalidate a calculated tax or an invoice the client already has. */
+          <div className="space-y-3">
+            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-900">
+              {refreshPreview.blockingReason || "This Billing Snapshot can no longer be refreshed."}
+            </p>
+            <p className="text-xs text-slate-500">
+              Use <span className="font-semibold">Acquire again</span> instead — it files anything newly approved as a
+              separate batch, which bills as its own invoice and leaves this one untouched.
+            </p>
+          </div>
+        ) : !refreshPreview.changed ? (
+          <div className="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+            <div>
+              <p className="text-sm font-semibold text-emerald-900">Already up to date</p>
+              <p className="mt-0.5 text-xs text-emerald-800">
+                TMS and XMS hold exactly what this snapshot already contains. Nothing was changed.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Snapshot</p>
+                <p className="font-mono text-sm font-semibold text-slate-900">
+                  {refreshPreview.snapshotNumber || "—"}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Status</p>
+                <p className="text-sm font-semibold text-slate-900">{refreshPreview.status || "—"}</p>
+              </div>
+            </div>
+
+            <dl className="grid grid-cols-3 gap-3">
+              <Metric label="Lines added" value={refreshPreview.addedLineCount} />
+              <Metric label="Lines re-priced" value={refreshPreview.repricedLineCount} />
+              <Metric label="Lines removed" value={refreshPreview.removedLineCount} />
+            </dl>
+
+            <div className="rounded-lg border border-slate-200 bg-white p-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Amount</p>
+              <div className="mt-2 flex items-center justify-between gap-3 text-sm">
+                <span className="tabular-nums text-slate-500 line-through">
+                  {formatCurrency(refreshPreview.currentTotalAmount || 0, currency)}
+                </span>
+                <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
+                <span className="text-base font-bold tabular-nums text-slate-900">
+                  {formatCurrency(refreshPreview.revisedTotalAmount || 0, currency)}
+                </span>
+              </div>
+            </div>
+
+            {refreshPreview.changes.length > 0 && (
+              <div className="rounded-lg border border-slate-200 bg-white">
+                <p className="border-b border-slate-200 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  What changes
+                </p>
+                <ul className="max-h-56 overflow-y-auto px-3 py-2 text-xs text-slate-700">
+                  {refreshPreview.changes.map((change, index) => (
+                    <li key={index} className="border-b border-slate-100 py-1.5 last:border-0">
+                      {change}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-500">
+              Nothing has been changed yet. Confirming replaces this snapshot's lines and totals in place — it keeps its
+              number and stays ready for tax, so tax calculation and invoicing run as usual afterwards.
+            </p>
+          </div>
         )}
       </Modal>
     </div>

@@ -475,6 +475,10 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
         reportNumber={reportNumber}
         amountOwed={reimbursableAmount}
         currencyCode={currencyCode}
+        employeeId={employeeId}
+        employeeName={queueItem?.employeeName || report?.employeeName}
+        claimedAmount={totalAmount}
+        deductions={breakdown.deductions}
       />
     </div>
   );
