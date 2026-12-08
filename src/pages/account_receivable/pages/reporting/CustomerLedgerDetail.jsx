@@ -141,7 +141,7 @@ export default function CustomerLedgerDetail() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-start gap-3">
+      <div className="flex items-center gap-3">
         <BackIconButton onClick={() => navigate(REPORTING_PATHS.ledgerPicker)} label="Back to customer ledger" />
         <div className="min-w-0 flex-1">
           <ConsoleHeader
