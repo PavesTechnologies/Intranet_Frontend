@@ -39,12 +39,13 @@ function Check({ id, total, parts, minus = [], label, byKey, currency }) {
   return (
     <span
       data-check={id}
-      className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium ${
+      className={`inline-flex max-w-full items-start gap-1.5 rounded-xl px-3 py-1 text-[11px] font-medium leading-snug ${
         ok ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"
       }`}
     >
-      <Icon size={13} className="shrink-0" />
-      <span className="truncate">
+      <Icon size={13} className="mt-px shrink-0" />
+      {/* Wraps instead of truncating: the formula is the point of the check, so it must be readable in full. */}
+      <span className="min-w-0 break-words">
         {difference === null ? "Waiting for figures" : ok ? `Balanced: ${label}` : `Off by ${formatMoney(Math.abs(difference), currency)}: ${label}`}
       </span>
     </span>

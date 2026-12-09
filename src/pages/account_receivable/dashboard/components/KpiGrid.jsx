@@ -1,4 +1,5 @@
-import { TrendingDown, TrendingUp } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ArrowUpRight, TrendingDown, TrendingUp } from "lucide-react";
 
 const ICON_TONE = {
   indigo: "bg-indigo-50 text-indigo-700",
@@ -21,12 +22,31 @@ function KpiCard({ kpi }) {
 
   return (
     <div
-      className={`flex min-w-0 flex-col rounded-xl border bg-white p-4 shadow-sm ${
+      className={`relative flex min-w-0 flex-col rounded-xl border bg-white p-4 shadow-sm ${
         alert ? "border-rose-200" : "border-slate-200"
+      } ${
+        kpi.to
+          ? "group cursor-pointer transition-[border-color,box-shadow,transform] duration-150 hover:border-indigo-300 hover:shadow-md motion-safe:hover:-translate-y-0.5 focus-within:ring-2 focus-within:ring-indigo-500 focus-within:ring-offset-2"
+          : ""
       }`}
     >
       <div className="flex items-start justify-between gap-2">
-        <dt className="min-w-0 text-xs font-medium leading-snug text-slate-600">{kpi.label}</dt>
+        <dt className="min-w-0 text-xs font-medium leading-snug text-slate-600">
+          {kpi.to ? (
+            // Stretched link: the ::after overlay makes the whole card clickable
+            // while the <dl>/<dt>/<dd> structure stays valid.
+            <Link
+              to={kpi.to}
+              title={kpi.linkTitle}
+              className="inline-flex items-center gap-1 rounded after:absolute after:inset-0 after:rounded-xl after:content-[''] group-hover:text-indigo-700 focus:outline-none"
+            >
+              {kpi.label}
+              <ArrowUpRight className="h-3 w-3 opacity-0 transition-opacity duration-150 group-hover:opacity-100" aria-hidden="true" />
+            </Link>
+          ) : (
+            kpi.label
+          )}
+        </dt>
         <span
           className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${ICON_TONE[kpi.tone] || ICON_TONE.slate}`}
           aria-hidden="true"

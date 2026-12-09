@@ -11,3 +11,6 @@ export const AR_ROUTES = {
   masterData: "/account-receivable/master-data",
   invoice: (invoiceId) => `/account-receivable/invoices/${encodeURIComponent(invoiceId)}`,
 };
+
+// In-page anchor for the Invoice Ledger; dashboard links scroll here.
+export const LEDGER_ANCHOR = "invoice-ledger";

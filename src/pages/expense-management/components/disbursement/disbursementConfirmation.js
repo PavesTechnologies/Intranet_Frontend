@@ -102,7 +102,19 @@ export const validateDisbursementConfirmation = (values) => {
     if (proofError) errors.paymentProof = proofError;
   }
 
+  // The server refuses a future transfer date ("Transfer date cannot be in the future"); say so before submit.
+  if (!errors.transferDate && values.transferDate && values.transferDate > localTodayIso()) {
+    errors.transferDate = "The date cannot be in the future.";
+  }
+
   return errors;
+};
+
+/** Today as yyyy-mm-dd in the browser's time zone (the format of a date input's value). */
+export const localTodayIso = () => {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 };
 
 /**

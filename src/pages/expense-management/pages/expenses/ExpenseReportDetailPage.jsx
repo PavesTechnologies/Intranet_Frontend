@@ -134,6 +134,7 @@ import Pagination from "@/components/Pagination/pagination";
 import { XMS_BASE_URL } from "@/pages/expense-management/api/xmsBaseUrl";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
 import CorporateCardField, { companyCardChip, companyCardLabel, paymentMethodText } from "@/pages/expense-management/components/expense-reports/CorporateCardField";
+import { RECEIPT_ACCEPT, RECEIPT_EXTENSIONS, RECEIPT_TYPES_LABEL } from "@/pages/expense-management/components/common/receiptFileTypes";
 
 const formatDate = (value) => {
   if (!value) return "—";
@@ -2162,12 +2163,12 @@ export function LineItemDrawer({
     const newFiles = [];
     let hasDuplicate = false;
 
-    const allowedExtensions = ["pdf", "png", "jpg", "jpeg"];
+    const allowedExtensions = RECEIPT_EXTENSIONS;
 
     for (const file of Array.from(files)) {
       const ext = file.name.split(".").pop().toLowerCase();
       if (!allowedExtensions.includes(ext)) {
-        showStatusToast("Only PDF, PNG, JPG, and JPEG files are allowed.", "error");
+        showStatusToast(`Only ${RECEIPT_TYPES_LABEL} files are allowed.`, "error");
         continue;
       }
 
@@ -2838,12 +2839,12 @@ export function LineItemDrawer({
                   <p className="text-[11px] font-medium text-gray-600">
                     Drag &amp; drop a receipt, or <span className="text-[#0A0082] font-semibold">browse</span>
                   </p>
-                  <p className="text-[9px] text-gray-400">PDF, PNG, JPG up to 10MB</p>
+                  <p className="text-[9px] text-gray-400">{RECEIPT_TYPES_LABEL} up to 10MB</p>
                   <input
                     ref={inputRef}
                     type="file"
                     multiple
-                    name="receiptFiles" accept=".pdf,.png,.jpg,.jpeg"
+                    name="receiptFiles" accept={RECEIPT_ACCEPT}
                     className="hidden"
                     onChange={(e) => {
                       handleFileChange(e.target.files);
@@ -2932,12 +2933,12 @@ export function LineItemDrawer({
                 <p className="text-[11px] font-medium text-gray-600">
                   Drag &amp; drop a receipt, or <span className="text-[#0A0082] font-semibold">browse</span>
                 </p>
-                <p className="text-[9px] text-gray-400">PDF, PNG, JPG up to 10MB</p>
+                <p className="text-[9px] text-gray-400">{RECEIPT_TYPES_LABEL} up to 10MB</p>
                 <input
                   ref={inputRef}
                   type="file"
                   multiple
-                  name="receiptFilesAdd" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp"
+                  name="receiptFilesAdd" accept={RECEIPT_ACCEPT}
                   className="hidden"
                   onChange={(e) => {
                     handleFileChange(e.target.files);

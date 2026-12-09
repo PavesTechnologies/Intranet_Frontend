@@ -275,7 +275,7 @@ export default function Dashboard() {
     <div className="relative min-h-screen font-sans bg-[#F4F6FC]">
       <DashboardIllustrationStyles />
 
-      <main className="relative p-3 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-4 sm:space-y-6">
+      <main className="relative p-3 sm:p-6 lg:p-8 w-full max-w-[1920px] mx-auto space-y-4 sm:space-y-6">
 
         {/* ── Welcome strip: greeting, KPIs, quick actions, team status ── */}
         <section className="relative">
