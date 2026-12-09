@@ -10,21 +10,21 @@ import { getBillingTypeDisplayName } from "./billingType";
 
 export const PIPELINE_STAGES = {
   UPCOMING: "UPCOMING",
-  READY_FOR_TAX: "READY_FOR_TAX",
+  TAXABLE: "TAXABLE",
   TAX_CALCULATED: "TAX_CALCULATED",
   INVOICED: "INVOICED",
 };
 
 export const PIPELINE_STAGE_ORDER = [
   PIPELINE_STAGES.UPCOMING,
-  PIPELINE_STAGES.READY_FOR_TAX,
+  PIPELINE_STAGES.TAXABLE,
   PIPELINE_STAGES.TAX_CALCULATED,
   PIPELINE_STAGES.INVOICED,
 ];
 
 export const PIPELINE_STAGE_LABELS = {
   [PIPELINE_STAGES.UPCOMING]: "Upcoming",
-  [PIPELINE_STAGES.READY_FOR_TAX]: "Ready for Tax",
+  [PIPELINE_STAGES.TAXABLE]: "Taxable",
   [PIPELINE_STAGES.TAX_CALCULATED]: "Tax Calculated",
   [PIPELINE_STAGES.INVOICED]: "Invoiced",
 };
@@ -32,7 +32,7 @@ export const PIPELINE_STAGE_LABELS = {
 export const PIPELINE_EMPTY_MESSAGES = {
   ALL: "No billing records in the tax calculation workspace.",
   [PIPELINE_STAGES.UPCOMING]: "No upcoming billing occurrences.",
-  [PIPELINE_STAGES.READY_FOR_TAX]: "No billing occurrences are currently pending tax calculation.",
+  [PIPELINE_STAGES.TAXABLE]: "No billing occurrences are currently pending tax calculation.",
   [PIPELINE_STAGES.TAX_CALCULATED]: "No records with completed tax calculation awaiting invoice.",
   [PIPELINE_STAGES.INVOICED]: "No invoiced billing records.",
 };

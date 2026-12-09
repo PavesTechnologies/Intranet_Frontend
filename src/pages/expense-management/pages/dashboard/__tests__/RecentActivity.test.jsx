@@ -46,10 +46,14 @@ describe("recent activity", () => {
     ]);
   });
 
-  it("shows date, reference, description, amount and status for each row", () => {
+  it("shows type, title, date, amount and status for each row, without the reference number", () => {
     const { container } = renderIt();
+    const table = screen.getByTestId("activity-list");
+    expect(within(table).getByRole("columnheader", { name: "Type" })).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: "Title / purpose" })).toBeInTheDocument();
     const row = container.querySelector(`[data-activity-row="report-${REP_ID}"]`);
-    expect(row.textContent).toMatch(/ER-0007/);
+    expect(row.textContent).toMatch(/Expense report/);
+    expect(row.textContent).not.toMatch(/ER-0007/);
     expect(row.textContent).toMatch(/Pune trip/);
     expect(row.textContent).toMatch(/1,900/);
     expect(row.textContent).toMatch(/Returned/);

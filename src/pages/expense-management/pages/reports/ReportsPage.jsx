@@ -8,7 +8,6 @@ import {
   HandCoins,
   Hourglass,
   Inbox,
-  RefreshCw,
   TrendingUp,
   Users,
   Wallet,
@@ -43,7 +42,7 @@ export default function ReportsPage() {
   const [range, setRange] = useState(() => presetRange(DEFAULT_PRESET));
   const rangeError = validateRange(range.from, range.to);
 
-  const { data, isLoading, isError, error, refetch, isFetching, isPlaceholderData } = useExpenseSummaryReport(range.from, range.to, {
+  const { data, isLoading, isError, error, refetch, isPlaceholderData } = useExpenseSummaryReport(range.from, range.to, {
     enabled: !rangeError,
   });
   const { data: departmentNames } = useDepartmentNames();
@@ -84,9 +83,6 @@ export default function ReportsPage() {
         subtitle={subtitle}
         actions={
           <>
-            <Button variant="outline" size="small" onClick={() => refetch()} disabled={isFetching || !!rangeError}>
-              <RefreshCw size={14} className={isFetching ? "animate-spin" : ""} /> Refresh
-            </Button>
             <Button variant="primary" size="small" onClick={handleExport} disabled={!data || isPlaceholderData || isError}>
               <Download size={14} /> Export CSV
             </Button>

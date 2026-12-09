@@ -395,7 +395,7 @@ function EmployeeDetail({ group, departmentName, cur, onBack }) {
           { label: "Approved", value: a.approved, tone: STEP.neutral },
           { label: "Disbursed", value: a.paidOut, tone: STEP.info },
           { label: "Brought forward (B/F)", value: a.carriedIn, tone: STEP.advance, note: "Balance brought forward from an earlier advance" },
-          { label: "Utilized against expenses", value: a.used, tone: STEP.done },
+          { label: "Set off against expenses", value: a.used, tone: STEP.done },
           { label: "Salary deduction", value: a.salaryDeducted, tone: STEP.stop },
           { label: "Repaid", value: a.refunded, tone: STEP.done },
           { label: "Carried forward", value: a.carriedOut, tone: STEP.advance },

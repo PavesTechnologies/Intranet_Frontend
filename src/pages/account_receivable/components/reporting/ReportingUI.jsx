@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, BarChart3, BookOpen, CalendarClock, FileText, Users, AlertTriangle } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, BarChart3, BookOpen, CalendarClock, FileText, Users, AlertTriangle, TrendingUp } from "lucide-react";
 
 import ARTabs from "../common/ARTabs";
 import { FilterSelect, NumberedPagination } from "../receivables/ReceivablesWidgets";
@@ -23,6 +23,7 @@ export const REPORTING_PATHS = {
   invoices: `${AR}/outstanding-receivables/invoices`,
   overdue: `${AR}/outstanding-receivables/overdue`,
   ledgerPicker: `${AR}/outstanding-receivables/ledger`,
+  performance: `${AR}/outstanding-receivables/collection-performance`,
   ledger: (customerId) => `${AR}/customer-ledger/${encodeURIComponent(customerId)}`,
   invoice: (invoiceId) => `${AR}/invoices/${encodeURIComponent(invoiceId)}`,
   payment: (paymentId) => `${AR}/payment-tracking/${encodeURIComponent(paymentId)}`,
@@ -45,6 +46,7 @@ const TABS = [
   { key: "invoices", label: "Invoice Aging", icon: FileText },
   { key: "overdue", label: "Overdue Invoices", icon: AlertTriangle },
   { key: "ledgerPicker", label: "Customer Ledger", icon: BookOpen },
+  { key: "performance", label: "Collection Performance", icon: TrendingUp },
 ];
 
 /** Section tabs for the Outstanding Receivables screens; the reporting date and currency carry over. */
