@@ -1,21 +1,18 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
-  FileText,
   CheckCircle2,
-  FolderKanban,
-  Clock,
-  XCircle,
-  Send,
   Eye,
   AlertCircle,
   MailCheck,
+  RefreshCw,
+  Receipt,
+  CalendarDays,
 } from "lucide-react";
 
 import PageHeader from "../../../components/ui/PageHeader";
 import SearchInput from "../../../components/filter/Searchbar";
 import { PageCard } from "../../../components/Cards/PageCard";
-import ARKPICard from "../components/common/ARKPICard";
 import ARKPIStatusTabs from "../components/common/ARKPIStatusTabs";
 import ARClearFiltersButton from "../components/common/ARClearFiltersButton";
 import { cn } from "@/lib/utils";
@@ -25,6 +22,7 @@ import Pagination from "../../../components/Pagination/pagination";
 import ConfirmationModal from "../../../components/confirmation_modal/ConfirmationModal";
 import { showStatusToast } from "../../../components/toastfy/toast";
 import ARTable from "../components/common/ARTable";
+import InvoicePipelineOverview from "../components/invoice/InvoicePipelineOverview";
 import ActionMenu from "../components/common/ActionMenu";
 
 import { formatCurrency, formatDisplayDate } from "../utils/format";
@@ -135,7 +133,6 @@ export default function InvoiceGeneration() {
   const [searchParams] = useSearchParams();
 
   const [workspaceItems, setWorkspaceItems] = useState([]);
-  const [backendSummary, setBackendSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
@@ -205,14 +202,13 @@ export default function InvoiceGeneration() {
     setError(null);
 
     try {
-      const { rows: rawRows, summary } = await getInvoiceGenerationWorkspace();
+      const { rows: rawRows } = await getInvoiceGenerationWorkspace();
       const [{ rows, sent }, deliveryMapFromReceivables] = await Promise.all([
         reconcileSentRows(rawRows),
         loadSentDeliveryMap(),
       ]);
 
       setWorkspaceItems(rows);
-      setBackendSummary(summary || null);
 
       // Re-sync delivery state from the backend on each data refresh
       setDeliveryMap({ ...deliveryMapFromReceivables, ...sent });
@@ -355,114 +351,39 @@ export default function InvoiceGeneration() {
     });
   }, [workspaceItems, statusFilter, searchQuery]);
 
-  // Invoice KPIs and pipeline counts
+  // Stage counts / values for the overview and the status tabs.
+  // Values are summed in the workspace's main currency only, so mixed currencies are never added together.
   const kpis = useMemo(() => {
-    const countByStatus = (status) =>
-      workspaceItems.filter((row) => row.workspaceStatus === status).length;
-    const readyForInvoiceCount = countByStatus("READY_FOR_INVOICE");
-    const generatedCount = countByStatus("GENERATED");
-    const pendingApprovalCount = countByStatus("PENDING_APPROVAL");
-    const approvedCount = countByStatus("APPROVED");
-    const rejectedCount = countByStatus("REJECTED");
-    const invoicedCount = countByStatus("INVOICED") + countByStatus("SENT");
+    const currencyCounts = {};
+    workspaceItems.forEach((r) => {
+      const c = String(r.currency || "USD").toUpperCase();
+      currencyCounts[c] = (currencyCounts[c] || 0) + 1;
+    });
+    const currencies = Object.keys(currencyCounts);
+    const currency = currencies.sort((a, b) => currencyCounts[b] - currencyCounts[a])[0] || "USD";
 
-    // Counts must use the same rows as the table and status filters.
-    const allCount = workspaceItems.length;
-    const totalInvoices = workspaceItems.length;
-
-    // Total Invoiced Amount: summary.totalInvoicedAmount (strictly excludes Ready for Invoice candidate amount)
-    const totalInvoicedAmount =
-      backendSummary?.totalInvoicedAmount ??
-      workspaceItems
-        .filter((r) => r.workspaceStatus !== "READY_FOR_INVOICE")
-        .reduce((sum, r) => sum + (Number(r.grandTotal) || 0), 0);
-
-    const currency = workspaceItems[0]?.currency || "USD";
+    const stages = {};
+    PIPELINE_STAGES.forEach((st) => (stages[st.key] = { count: 0, amount: 0 }));
+    workspaceItems.forEach((r) => {
+      const raw = String(r.workspaceStatus || "").toUpperCase();
+      const key = raw === "SENT" ? "INVOICED" : raw;
+      if (!stages[key]) return;
+      stages[key].count += 1;
+      if (String(r.currency || "USD").toUpperCase() === currency) {
+        stages[key].amount += Number(r.grandTotal || r.amount) || 0;
+      }
+    });
 
     return {
-      allCount,
-      totalInvoices,
-      readyForInvoiceCount,
-      generatedCount,
-      pendingApprovalCount,
-      approvedCount,
-      rejectedCount,
-      invoicedCount,
-      totalInvoicedAmount,
+      ...stages,
+      total: workspaceItems.length,
+      allCount: workspaceItems.length,
       currency,
+      mixedCurrency: currencies.length > 1,
+      invoicedValue: stages.INVOICED.amount,
+      ...Object.fromEntries(PIPELINE_STAGES.map((st) => [st.countKey, stages[st.key].count])),
     };
-  }, [workspaceItems, backendSummary]);
-
-  // Grouped KPIs — Approval Status (5 cards) and Invoice Status (2 cards)
-  const approvalKpis = [
-    {
-      key: "TOTAL",
-      label: "Total Invoices",
-      subLabel: null,
-      value: kpis.totalInvoices,
-      icon: FolderKanban,
-      color: "bg-[#0A0082] text-white",
-      active: statusFilter === "ALL",
-      isTotal: true,
-    },
-    {
-      key: "GENERATED",
-      label: "Generated",
-      subLabel: null,
-      value: kpis.generatedCount,
-      icon: CheckCircle2,
-      color: "bg-emerald-600 text-white",
-      active: statusFilter === "GENERATED",
-    },
-    {
-      key: "PENDING_APPROVAL",
-      label: "Pending Approval",
-      subLabel: null,
-      value: kpis.pendingApprovalCount,
-      icon: Clock,
-      color: "bg-amber-500 text-white",
-      active: statusFilter === "PENDING_APPROVAL",
-    },
-    {
-      key: "APPROVED",
-      label: "Approved",
-      subLabel: null,
-      value: kpis.approvedCount,
-      icon: CheckCircle2,
-      color: "bg-teal-600 text-white",
-      active: statusFilter === "APPROVED",
-    },
-    {
-      key: "REJECTED",
-      label: "Rejected",
-      subLabel: null,
-      value: kpis.rejectedCount,
-      icon: XCircle,
-      color: "bg-rose-600 text-white",
-      active: statusFilter === "REJECTED",
-    },
-  ];
-
-  const invoiceStatusKpis = [
-    {
-      key: "READY_FOR_INVOICE",
-      label: "Ready for Invoice",
-      subLabel: null,
-      value: kpis.readyForInvoiceCount,
-      icon: FileText,
-      color: "bg-amber-500 text-white",
-      active: statusFilter === "READY_FOR_INVOICE",
-    },
-    {
-      key: "INVOICED",
-      label: "Invoiced",
-      subLabel: null,
-      value: kpis.invoicedCount,
-      icon: Send,
-      color: "bg-blue-600 text-white",
-      active: statusFilter === "INVOICED",
-    },
-  ];
+  }, [workspaceItems]);
 
   // Reset page when filters change
   useEffect(() => {
@@ -586,43 +507,29 @@ export default function InvoiceGeneration() {
   }
 
   const tableHeaders = [
-    "Invoice / Snapshot",
-    "Client",
-    "Project",
+    "Invoice / Reference",
+    "Client & Project",
     "Billing Period",
-    "Invoice Date",
-    "Due Date",
-    "Currency",
-    "Grand Total",
+    "Invoice / Due Date",
+    "Amount",
     "Status",
     "Actions",
   ];
 
-  const tableColumns = [
-    "invoiceNumber",
-    "client",
-    "project",
-    "billingPeriod",
-    "invoiceDate",
-    "dueDate",
-    "currency",
-    "grandTotal",
-    "status",
-    "actions",
-  ];
+  const tableColumns = ["invoiceNumber", "client", "billingPeriod", "dates", "grandTotal", "status", "actions"];
 
   const tableAlignments = {
     invoiceNumber: "left",
     client: "left",
-    project: "left",
     billingPeriod: "left",
-    invoiceDate: "left",
-    dueDate: "left",
-    currency: "left",
+    dates: "left",
     grandTotal: "left",
     status: "center",
     actions: "center",
   };
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
 
   const tableRows = paginatedInvoices.map((item) => {
     const isReady =
@@ -654,82 +561,79 @@ export default function InvoiceGeneration() {
     const sendActionLabel = describeDelivery(delivery).rowActionLabel;
 
     return {
+      rowClass: st === "REJECTED" ? "bg-rose-50/30" : "",
       onRowClick: () => (isReady ? handleGenerateInvoice(item) : handleViewInvoice(item)),
 
       invoiceNumber: (
-        <div className="text-left">
-          {item.invoiceNumber ? (
-            <span className="font-mono font-bold text-indigo-700">
-              {item.invoiceNumber}
-            </span>
-          ) : (
-            <span className="font-mono font-medium text-slate-400">
-              —
-            </span>
-          )}
-
-          {candidateRef && (
-            <div className={`text-xs font-mono ${isReady ? "text-indigo-600 font-semibold" : "text-slate-400"}`}>
-              {candidateRef}
-            </div>
-          )}
+        <div className="flex items-center gap-2.5 text-left">
+          <span
+            className={`hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg sm:flex ${
+              item.invoiceNumber ? "bg-[#0A0082]/10 text-[#0A0082]" : "bg-[#B83280]/10 text-[#B83280]"
+            }`}
+          >
+            <Receipt className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            {item.invoiceNumber ? (
+              <span className="font-mono text-[13px] font-bold text-[#0A0082]">{item.invoiceNumber}</span>
+            ) : (
+              <span className="text-xs font-semibold text-[#B83280]">Not generated yet</span>
+            )}
+            {candidateRef && (
+              <div className="max-w-[180px] truncate font-mono text-[11px] text-slate-400" title={candidateRef}>
+                {candidateRef}
+              </div>
+            )}
+          </div>
         </div>
       ),
 
       client: (
-        <div className="text-left font-semibold text-slate-800">
-          {item.clientName || "—"}
-        </div>
-      ),
-
-      project: (
-        <div className="text-left">
-          <div className="font-bold text-slate-900">
-            {item.projectName || "—"}
+        <div className="min-w-0 text-left">
+          <div className="truncate font-semibold text-slate-900">{item.projectName || "—"}</div>
+          <div className="truncate text-xs text-slate-500">
+            {item.clientName || "—"}
+            {item.projectCode && <span className="font-mono text-slate-400"> · {item.projectCode}</span>}
           </div>
-
-          {item.projectCode && (
-            <div className="text-xs font-mono text-slate-400">
-              {item.projectCode}
-            </div>
-          )}
         </div>
       ),
 
       billingPeriod: (
-        <div className="flex items-center justify-start font-medium text-slate-700">
+        <div className="flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-slate-700">
+          <CalendarDays className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
           {item.billingPeriod || "—"}
         </div>
       ),
 
-      invoiceDate: (
-        <div className="flex items-center justify-start font-medium text-slate-700">
-          {item.invoiceDate
-            ? formatDisplayDate(item.invoiceDate)
-            : "—"}
-        </div>
-      ),
-
-      dueDate: (
-        <div className="flex items-center justify-start font-medium text-slate-700">
-          {item.dueDate
-            ? formatDisplayDate(item.dueDate)
-            : "—"}
-        </div>
-      ),
-
-      currency: (
-        <div className="flex items-center justify-start font-semibold text-slate-700">
-          {item.currency || "USD"}
-        </div>
-      ),
+      dates: (() => {
+        const due = item.dueDate ? new Date(item.dueDate) : null;
+        const open = !["INVOICED", "SENT"].includes(st);
+        const overdue = due && !Number.isNaN(due.getTime()) && open && due < today;
+        return (
+          <div className="whitespace-nowrap text-left text-xs">
+            <div className="text-slate-700">
+              <span className="text-slate-400">Issued </span>
+              {item.invoiceDate ? formatDisplayDate(item.invoiceDate) : "—"}
+            </div>
+            <div className={overdue ? "font-semibold text-rose-600" : "text-slate-700"}>
+              <span className={overdue ? "" : "text-slate-400"}>Due </span>
+              {item.dueDate ? formatDisplayDate(item.dueDate) : "—"}
+              {overdue && (
+                <span className="ml-1 rounded bg-rose-50 px-1 py-0.5 text-[10px] font-bold uppercase">Overdue</span>
+              )}
+            </div>
+          </div>
+        );
+      })(),
 
       grandTotal: (
-        <div className="text-left tabular-nums font-bold text-slate-900">
-          {formatCurrency(
-            item.grandTotal || item.amount || 0,
-            item.currency || "USD"
-          )}
+        <div className="whitespace-nowrap text-left">
+          <div className="tabular-nums font-bold text-slate-900">
+            {formatCurrency(item.grandTotal || item.amount || 0, item.currency || "USD")}
+          </div>
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            {item.currency || "USD"}
+          </div>
         </div>
       ),
 
@@ -803,81 +707,46 @@ export default function InvoiceGeneration() {
       {/* Page Header */}
       <PageHeader
         title="Invoice Generation"
-        subtitle="Workspace containing invoice-ready billing candidates and created invoices."
+        subtitle="Generate invoices from approved billing, route them for approval and deliver them to clients."
+        icon={Receipt}
+        actions={
+          <button
+            type="button"
+            onClick={() => loadData(true)}
+            disabled={refreshing}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-sm transition-colors hover:border-[#0A0082] hover:text-[#0A0082] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} aria-hidden="true" />
+            {refreshing ? "Refreshing…" : "Refresh"}
+          </button>
+        }
       />
 
       {/* Inline Error Notice if data fetch failed */}
       {error && (
         <div className="flex items-start gap-3 rounded-lg border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800 shadow-sm">
           <AlertCircle className="h-5 w-5 flex-shrink-0 text-rose-600 mt-0.5" />
-
           <div className="flex-1 space-y-1">
-            <div className="font-bold text-rose-900">
-              Failed to Load Invoices
-            </div>
-
+            <div className="font-bold text-rose-900">Failed to Load Invoices</div>
             <div>{error}</div>
           </div>
-
+          <button
+            type="button"
+            onClick={() => loadData(true)}
+            className="shrink-0 rounded-md border border-rose-200 bg-white px-2.5 py-1 font-semibold text-rose-700 hover:bg-rose-100"
+          >
+            Retry
+          </button>
         </div>
       )}
 
-      {/* 2. Grouped KPI Sections — divided into Approval Status and Invoice Status */}
-      <div className="space-y-3">
-        {/* Section 1: Approval Status */}
-        <div className="space-y-1.5">
-          <h3 className="text-sm font-bold text-slate-800 px-0.5 select-none">
-            Approval Status
-          </h3>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {approvalKpis.map((kpi) => (
-              <button
-                key={kpi.key}
-                type="button"
-                onClick={() => handleKpiClick(kpi.key)}
-                className="w-full rounded-xl text-left transition-transform active:scale-[0.99] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
-              >
-                <ARKPICard
-                  label={kpi.label}
-                  subLabel={kpi.subLabel}
-                  value={loading ? "…" : kpi.value}
-                  icon={<kpi.icon className="h-5 w-5" />}
-                  color={kpi.color}
-                  active={kpi.active}
-                  className="h-full w-full"
-                />
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Section 2: Invoice Status */}
-        <div className="space-y-1.5">
-          <h3 className="text-sm font-bold text-slate-800 px-0.5 select-none">
-            Invoice Status
-          </h3>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {invoiceStatusKpis.map((kpi) => (
-              <button
-                key={kpi.key}
-                type="button"
-                onClick={() => handleKpiClick(kpi.key)}
-                className="w-full rounded-xl text-left transition-transform active:scale-[0.99] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
-              >
-                <ARKPICard
-                  label={kpi.label}
-                  subLabel={kpi.subLabel}
-                  value={loading ? "…" : kpi.value}
-                  icon={<kpi.icon className="h-5 w-5" />}
-                  color={kpi.color}
-                  active={kpi.active}
-                  className="h-full w-full"
-                />
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
+      {/* Overview: value summary, lifecycle flow, action items */}
+      <InvoicePipelineOverview
+        stats={kpis}
+        activeFilter={statusFilter}
+        onSelectStage={handleKpiClick}
+        loading={loading}
+      />
 
       {/* Invoice Pipeline Section */}
       <PageCard>
@@ -886,10 +755,12 @@ export default function InvoiceGeneration() {
           <div>
             <h2 className="text-base font-semibold text-slate-900">Invoice Pipeline</h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Track invoice candidates and approval status from invoice generation through approval.
+              {filteredInvoices.length === 0
+                ? "No records match the current view."
+                : `Showing ${(currentPage - 1) * PAGE_SIZE + 1}–${Math.min(currentPage * PAGE_SIZE, filteredInvoices.length)} of ${filteredInvoices.length} record(s)${statusFilter !== "ALL" ? ` · ${PIPELINE_STAGES.find((p) => p.key === statusFilter)?.label || statusFilter}` : ""}. Click a row to open it.`}
             </p>
           </div>
-          <div className="flex w-full items-center justify-end gap-2 lg:w-[420px]">
+          <div className="flex w-full items-center justify-end gap-2 lg:w-[400px]">
             <div className="min-w-0 flex-1">
               <SearchInput
                 value={searchQuery}
@@ -897,7 +768,7 @@ export default function InvoiceGeneration() {
                   setSearchQuery(e.target.value);
                   setCurrentPage(1);
                 }}
-                placeholder="Search by invoice number, project, client, snapshot..."
+                placeholder="Search invoice, client, project, reference…"
               />
             </div>
             {(searchQuery || statusFilter !== "ALL") && (
