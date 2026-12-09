@@ -172,14 +172,32 @@ describe("ARDashboardPage", () => {
 
   it("lists only queues with work, linking overdue items to the overdue ledger view", async () => {
     await renderPage();
-    const overdue = await screen.findByRole("link", { name: /1 invoice over 60 days past due/i });
-    expect(overdue).toHaveAttribute("href", "/account-receivable/dashboard?view=OVERDUE");
+    const worklist = await screen.findByRole("region", { name: "Priority Worklist" });
+    const overdue = within(worklist).getByRole("link", { name: /1 invoice over 60 days past due/i });
+    expect(overdue).toHaveAttribute("href", "/account-receivable/dashboard?view=OVERDUE#invoice-ledger");
     expect(within(overdue).getByText("Demo Client Alpha")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /2 items ready for tax calculation/i })).toHaveAttribute(
       "href",
       "/account-receivable/tax-calculation"
     );
     expect(screen.queryByRole("link", { name: /billing setups? awaiting checker approval/i })).not.toBeInTheDocument();
+  });
+
+  it("links KPI cards to the ledger view or workspace they summarise", async () => {
+    await renderPage();
+    const grid = await screen.findByLabelText("Key receivable metrics");
+    expect(within(grid).getByRole("link", { name: /overdue exposure/i })).toHaveAttribute(
+      "href",
+      "/account-receivable/dashboard?view=OVERDUE#invoice-ledger"
+    );
+    expect(within(grid).getByRole("link", { name: /unbilled wip/i })).toHaveAttribute(
+      "href",
+      "/account-receivable/billing-data-acquisition/workspace"
+    );
+    expect(within(grid).getByRole("link", { name: /pending approval/i })).toHaveAttribute(
+      "href",
+      "/account-receivable/invoice-approval"
+    );
   });
 
   it("shows an all-clear worklist when no queue needs action", async () => {

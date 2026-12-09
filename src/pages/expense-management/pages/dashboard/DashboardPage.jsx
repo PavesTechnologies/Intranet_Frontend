@@ -170,7 +170,6 @@ const VIEWS = [
     activitySubtitle: "Payments confirmed recently",
     quickActions: [
       { key: "queue", label: "Payment queue", hint: "Reports approved and waiting for payment", icon: "Wallet", to: "/expense-management/ap-payments/queue", roles: ["AP_EXECUTIVE"], primary: true },
-      { key: "supplementaryPayments", label: "Supplementary payments", hint: "Record payments for approved supplementary claims", icon: "Wallet", to: "/expense-management/ap/supplementary-payments", roles: ["AP_EXECUTIVE"] },
       { key: "notifications", label: "Notifications", hint: "Updates on payments and returns", icon: "Bell", to: "/expense-management/activity/notifications", roles: ["AP_EXECUTIVE"] },
     ],
     actions: [],

@@ -85,6 +85,7 @@ describe("ITC register page", () => {
   it("the claim status filter narrows the table and the cards together", async () => {
     renderPage();
     await waitFor(() => expect(document.querySelectorAll("[data-itc-line]")).toHaveLength(4));
+    fireEvent.click(document.querySelector("[data-filter-toggle]"));
     fireEvent.click(screen.getByRole("button", { name: "All lines" }));
     fireEvent.click(await screen.findByRole("option", { name: "Ready to claim" }));
     await waitFor(() => expect(document.querySelectorAll("[data-itc-line]")).toHaveLength(1));

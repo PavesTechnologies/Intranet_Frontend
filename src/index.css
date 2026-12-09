@@ -272,7 +272,8 @@
  * Expense Management density scope
  * ----------------------------------------------------------------
  * Scoped under `.xms-density` (applied by Layout.jsx only on
- * /expense-management/* routes). Shrinks Tailwind's default
+ * /expense-management/* routes, and by AccountReceivableLayout.jsx to
+ * the AR page content only — the AR header/sidebar keep normal size). Shrinks Tailwind's default
  * spacing/font-size utility output to ~80% density — the same
  * visual density the module had at 80% browser zoom — without
  * touching any other module, without transform/zoom tricks, and

@@ -1167,11 +1167,7 @@ export default function NewConfigurationWizard() {
   {/* Header */}
   <div className="space-y-2">
     <div className="flex items-center gap-3">
-      <BackIconButton
-        onClick={handleCancel}
-        label="Back to Billing Setups"
-        showTooltip={false}
-      />
+      <BackIconButton onClick={handleCancel} label="Back to Billing Setups" />
       <div className="min-w-0 flex-1">
         <PageHeader
           title={configId ? "Edit Billing Configuration" : "Create Billing Configuration"}

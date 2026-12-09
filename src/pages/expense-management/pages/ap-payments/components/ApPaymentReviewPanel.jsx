@@ -13,6 +13,8 @@ import ApprovalProgressLevels from "../../../approval-engine/components/Approval
 import { formatMoney, formatDate } from "../../../approval-engine/constants/approvalLabels";
 import { useApPaymentDetails, useCompletePayment } from "../hooks/useApPayments";
 import { isCompanyCard, paidByLabel, paymentBreakdown } from "../paymentBreakdown";
+import { useAdvanceFlow } from "@/pages/expense-management/pages/cash-advance/useAdvanceFlow";
+import { isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 
 const Section = ({ icon: Icon, title, aside, children, className = "" }) => (
   <section className={`rounded-xl border border-gray-200 bg-white ${className}`}>
@@ -36,11 +38,11 @@ const Field = ({ label, children }) => (
 
 const SummaryStat = ({ icon: Icon, label, children }) => (
   <div className="flex min-w-0 items-start gap-2.5">
-    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/70 text-indigo-700 ring-1 ring-indigo-100">
+    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gray-50 text-gray-500 ring-1 ring-gray-200">
       <Icon className="h-4 w-4" />
     </span>
     <div className="min-w-0">
-      <p className="text-[11px] font-medium uppercase tracking-wide text-indigo-900/60">{label}</p>
+      <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">{label}</p>
       <div className="truncate text-sm font-semibold text-gray-900">{children}</div>
     </div>
   </div>
@@ -54,7 +56,7 @@ const PaidByBadge = ({ line }) =>
       <span className="text-[10px] font-normal text-slate-500">Not paid to employee</span>
     </span>
   ) : (
-    <span className="inline-flex rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+    <span className="inline-flex rounded-md border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] font-medium text-gray-700">
       {paidByLabel(line)}
     </span>
   );
@@ -66,8 +68,8 @@ const BreakdownRow = ({ label, value, hint, strong, negative }) => (
       {hint && <p className="text-[11px] text-gray-400">{hint}</p>}
     </div>
     <p
-      className={`shrink-0 font-mono text-sm ${
-        strong ? "text-base font-bold text-emerald-700" : negative ? "text-rose-600" : "font-medium text-gray-800"
+      className={`shrink-0 text-sm tabular-nums ${
+        strong ? "text-base font-bold text-gray-900" : negative ? "text-rose-600" : "font-medium text-gray-800"
       }`}
     >
       {value}
@@ -92,6 +94,11 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
   const [confirming, setConfirming] = useState(false);
   const { data: details, isLoading } = useApPaymentDetails(isOpen ? reportId : null);
   const completePayment = useCompletePayment();
+
+  // A linked cash advance only reduces the payment once its cash was actually paid out to the employee.
+  const advanceId = details?.report?.cashAdvanceId || queueItem?.cashAdvanceId;
+  const advanceFlow = useAdvanceFlow(advanceId, Boolean(isOpen && advanceId));
+  const advanceNeverPaidOut = Boolean(advanceFlow?.advance) && !isPaidOut(advanceFlow.advance);
 
   if (!isOpen) return null;
 
@@ -200,13 +207,13 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-7xl space-y-4 p-4 sm:p-6">
           {/* Summary: what is being paid, to whom */}
-          <div className="rounded-xl border border-indigo-100 bg-gradient-to-r from-indigo-50 to-white p-4 sm:p-5">
+          <div className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
               <div>
-                <p className="text-xs font-medium uppercase tracking-wide text-indigo-900/60">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">
                   {isPaid ? "Paid to employee" : "Amount to pay employee"}
                 </p>
-                <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 sm:text-3xl">{formatMoney(reimbursableAmount, currencyCode)}</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900 sm:text-3xl">{formatMoney(reimbursableAmount, currencyCode)}</p>
                 {breakdown.deductions.length > 0 && (
                   <p className="mt-0.5 text-xs text-gray-500" data-ap-summary-why>
                     {formatMoney(totalAmount, currencyCode)} claimed
@@ -250,16 +257,16 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
                 ) : (
                   <>
                     {/* Desktop table */}
-                    <div className="-mx-4 hidden md:block">
+                    <div className="hidden overflow-hidden rounded-lg border border-gray-100 md:block">
                       <table className="w-full text-left text-sm">
-                        <thead className="border-b border-gray-100 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+                        <thead className="bg-gradient-to-r from-blue-900 to-indigo-900 text-[11px] font-semibold uppercase tracking-wider text-white">
                           <tr>
-                            <th className="px-4 py-2">Date</th>
-                            <th className="px-4 py-2">Expense</th>
-                            <th className="px-4 py-2">Paid by</th>
-                            <th className="px-4 py-2 text-right">Amount</th>
-                            <th className="px-4 py-2 text-right">Tax</th>
-                            <th className="px-4 py-2">Policy</th>
+                            <th className="px-4 py-3">Date</th>
+                            <th className="px-4 py-3">Expense</th>
+                            <th className="px-4 py-3">Paid by</th>
+                            <th className="px-4 py-3 text-right">Amount</th>
+                            <th className="px-4 py-3 text-right">Tax</th>
+                            <th className="px-4 py-3">Policy</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100">
@@ -287,13 +294,13 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
                               <td className="whitespace-nowrap px-4 py-3" data-line-paid-by>
                                 <PaidByBadge line={line} />
                               </td>
-                              <td className="whitespace-nowrap px-4 py-3 text-right font-mono">
+                              <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
                                 <p className={`font-semibold ${isCompanyCard(line) ? "text-gray-400 line-through" : "text-gray-900"}`}>
                                   {formatMoney(line.baseAmount ?? line.amount, line.baseCurrencyCode || line.currencyCode)}
                                 </p>
                                 {showForeign(line) && <p className="text-[11px] text-gray-400">{formatMoney(line.amount, line.currencyCode)}</p>}
                               </td>
-                              <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-gray-700">
+                              <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-gray-700">
                                 {line.taxAmount != null && Number(line.taxAmount) > 0 ? (
                                   <>
                                     <p>{formatMoney(line.taxAmount, line.currencyCode)}</p>
@@ -323,7 +330,7 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
                                 {line.categoryName || "Uncategorised"} · {formatDate(line.expenseDate)}
                               </p>
                             </div>
-                            <p className="shrink-0 font-mono text-sm font-semibold text-gray-900">
+                            <p className="shrink-0 text-sm font-semibold tabular-nums text-gray-900">
                               {formatMoney(line.baseAmount ?? line.amount, line.baseCurrencyCode || line.currencyCode)}
                             </p>
                           </div>
@@ -358,7 +365,13 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
                   <Field label="Cost center">{costCenterName}</Field>
                   <Field label="Submitted on">{formatDate(report?.submittedAt)}</Field>
                   <Field label="Approved on">{formatDate(approvedAt)}</Field>
-                  <Field label="Fiscal year">{report?.fiscalYear}</Field>
+                  {/* The April-March financial year the report was created in; its cost-center budget is charged for that year. */}
+                  <Field label="Financial year (budget)">
+                    {(() => {
+                      const m = /^(\d{4})-(\d{4})$/.exec(report?.fiscalYear || "");
+                      return m ? `FY ${m[1]}-${m[2].slice(2)} (Apr ${m[1]} – Mar ${m[2]})` : report?.fiscalYear;
+                    })()}
+                  </Field>
                   {businessPurpose && (
                     <div className="sm:col-span-2 lg:col-span-3">
                       <Field label="Business purpose">{businessPurpose}</Field>
@@ -388,7 +401,13 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
                   ))}
                   <BreakdownRow
                     label={isPaid ? "Paid to employee" : "Amount to pay employee"}
-                    hint={breakdown.deductions.length ? "Total claimed less the items above" : "Nothing taken off: the full claim is owed"}
+                    hint={
+                      breakdown.deductions.length
+                        ? "Total claimed less the items above"
+                        : advanceNeverPaidOut
+                          ? "No deduction: the linked cash advance was approved but never disbursed, so nothing is recovered"
+                          : "No deductions: the full claim is payable"
+                    }
                     value={formatMoney(reimbursableAmount, currencyCode)}
                     strong
                   />
@@ -451,7 +470,7 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
 
       {/* Action bar */}
       {canComplete && (
-        <div className="sticky bottom-0 shrink-0 border-t border-gray-200 bg-white px-4 py-3 sm:px-6">
+        <div className="sticky bottom-0 shrink-0 border-t border-gray-200 bg-white px-4 py-3 sm:px-6 sm:pr-24">
           <div className="mx-auto flex w-full max-w-7xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="flex items-center gap-1.5 text-sm text-gray-600">
               <Receipt className="h-4 w-4 shrink-0 text-gray-400" />

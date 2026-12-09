@@ -768,6 +768,11 @@ export default function InvoiceGenerationDetail({ minPresentationDuration = DEFA
           invoiceStatus: "PENDING_APPROVAL",
         }));
       }
+      // The generation modal exists to confirm the invoice and offer this one
+      // action. Once it has been taken there is nothing left to do in there,
+      // so close it and leave the page's own banner showing Pending Approval.
+      // No-op when the action came from that banner rather than the modal.
+      setGenerationModalOpen(false);
     } catch (err) {
       console.error("[InvoiceGenerationDetail] Error submitting invoice for approval:", err);
       const msg = getInvoiceErrorMessage(err, "Failed to submit invoice for approval.");

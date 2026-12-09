@@ -17,12 +17,22 @@ export const TAX_REVIEW_STATUSES = ["MISMATCH", "REQUIRES_FINANCE_REVIEW"];
 export const needsTaxConfirmation = (line) => TAX_REVIEW_STATUSES.includes(line?.tax?.validationStatus);
 
 const REASON_TEXT = {
-  OVERRIDE: "Tax differs from the tax code's calculation",
-  CONFIG_MISMATCH: "Receipt agrees with the entered tax, not the tax code",
-  OCR_MISMATCH: "Tax differs from what OCR read on the receipt",
-  SUPPLY_TYPE_MISMATCH: "Supplier state and tax type disagree: same state = CGST + SGST, other state = IGST",
-  NO_TAX_CODE: "Tax entered for a category with no tax code",
-  LOW_OCR_CONFIDENCE: "OCR reading too uncertain to compare",
+  OVERRIDE: "Declared tax differs from the tax computed under the assigned tax code",
+  CONFIG_MISMATCH: "Invoice supports the declared tax, not the assigned tax code",
+  OCR_MISMATCH: "Declared tax does not match the tax shown on the invoice",
+  SUPPLY_TYPE_MISMATCH: "Place of supply and tax type do not agree: intra-state supply attracts CGST + SGST, inter-state supply attracts IGST",
+  NO_TAX_CODE: "Tax declared on an expense category with no tax code assigned",
+  LOW_OCR_CONFIDENCE: "Invoice could not be read clearly enough to confirm the tax",
+};
+
+/** How the line's tax amount was arrived at, in accounting terms. */
+const TAX_BASIS = {
+  CALCULATED: "System computed",
+  EMPLOYEE_OVERRIDE: "Declared by employee",
+  OCR: "As per invoice",
+  FINANCE_ADJUSTED: "Adjusted by Finance",
+  LEGACY: "Legacy entry",
+  NONE: "Not applicable",
 };
 
 const Item = ({ label, value, emphasis }) => (
@@ -56,7 +66,7 @@ export default function FinanceTaxPanel({ line, reportId, canAdjust, onAdjust })
         <div className="flex items-center gap-2">
           <Receipt className="h-4 w-4 text-gray-400" />
           <span className="text-sm font-semibold text-gray-800">
-            {tax.taxCode ? `${tax.taxCode} · ${Number(tax.taxRatePercent)}%` : "No tax code"}
+            {tax.taxCode ? `${tax.taxCode} · ${Number(tax.taxRatePercent)}%` : "Tax code not assigned"}
           </span>
           <TaxStatusBadge tax={tax} />
         </div>
@@ -73,18 +83,16 @@ export default function FinanceTaxPanel({ line, reportId, canAdjust, onAdjust })
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Item label="Before tax" value={formatMoney(tax.taxableAmount, cur)} />
-        <Item label="Tax" value={formatMoney(tax.taxAmount, cur)} emphasis />
-        <Item label="Calculated" value={tax.calculatedTaxAmount != null ? formatMoney(tax.calculatedTaxAmount, cur) : "—"} />
-        <Item label="OCR read" value={tax.ocrTaxAmount != null ? formatMoney(tax.ocrTaxAmount, cur) : "—"} />
-        <Item label="ITC recoverable" value={`${Number(tax.itcRecoverablePercent || 0)}% · ${formatMoney(tax.recoverableTaxAmount, cur)}`} />
-        <Item label="Source" value={(tax.taxSource || "—").replace(/_/g, " ").toLowerCase()} />
-        {showBase && <Item label={`Tax in ${base}`} value={formatMoney(tax.baseTaxAmount, base)} />}
+        <Item label="Net amount" value={formatMoney(tax.taxableAmount, cur)} />
+        <Item label="Tax amount" value={formatMoney(tax.taxAmount, cur)} emphasis />
+        <Item label="Input tax credit (ITC)" value={`${formatMoney(tax.recoverableTaxAmount, cur)} · ${Number(tax.itcRecoverablePercent || 0)}%`} />
+        <Item label="Tax basis" value={TAX_BASIS[tax.taxSource] || "—"} />
+        {showBase && <Item label={`Tax amount (${base})`} value={formatMoney(tax.baseTaxAmount, base)} />}
         <Item
           label="Supplier GSTIN"
           value={
             <span className="inline-flex items-center gap-1.5">
-              <span className="font-mono">{gstin ? `${gstin} · state ${gstin.slice(0, 2)}` : "Not captured"}</span>
+              <span className={gstin ? "font-mono" : "text-gray-500"}>{gstin ? `${gstin} · State code ${gstin.slice(0, 2)}` : "Not available"}</span>
               {canAdjust && (
                 <button type="button" className="text-xs font-semibold text-indigo-600 hover:underline" onClick={() => setGstinOpen(true)}>
                   {gstin ? "Change" : "Set"}
@@ -126,7 +134,7 @@ export default function FinanceTaxPanel({ line, reportId, canAdjust, onAdjust })
       )}
       {tax.taxOverrideReason && (
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          <span className="font-semibold">Employee's reason:</span> {tax.taxOverrideReason}
+          <span className="font-semibold">Employee justification:</span> {tax.taxOverrideReason}
         </p>
       )}
 
@@ -192,7 +200,7 @@ export function AdjustTaxModal({ isOpen, onClose, line, onSubmit, submitting }) 
       isOpen={isOpen}
       onClose={onClose}
       title="Adjust Tax"
-      subtitle="Corrects this line's tax only. The amount paid cannot change here - request a correction for that."
+      subtitle="Corrects this line's tax only. The gross amount cannot be changed here; raise a correction request for that."
       size="md"
       fullScreenMobile
       closeOnBackdrop={false}
@@ -207,7 +215,7 @@ export function AdjustTaxModal({ isOpen, onClose, line, onSubmit, submitting }) 
     >
       <div className="space-y-4 py-2">
         <p className="text-xs text-gray-500">
-          Amount paid: <span className="font-semibold text-gray-800">{formatMoney(line?.amount, line?.currencyCode)}</span>
+          Gross amount: <span className="font-semibold text-gray-800">{formatMoney(line?.amount, line?.currencyCode)}</span>
         </p>
         <FormSelect
           label="Tax code"
@@ -220,7 +228,7 @@ export function AdjustTaxModal({ isOpen, onClose, line, onSubmit, submitting }) 
         />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormInput
-            label="Tax amount (blank = calculate from code)"
+            label="Tax amount (leave blank to compute from tax code)"
             name="taxAmount"
             type="number"
             step="0.01"
@@ -231,7 +239,7 @@ export function AdjustTaxModal({ isOpen, onClose, line, onSubmit, submitting }) 
             error={errors.taxAmount}
           />
           <FormInput
-            label="ITC recoverable (%)"
+            label="Input tax credit (%)"
             name="itcRecoverablePercent"
             type="number"
             step="0.01"

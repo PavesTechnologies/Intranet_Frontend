@@ -693,9 +693,9 @@ export function ReviewHeader({ projectInfo, isProductService, leading, actions, 
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
-        <div className="flex min-w-0 items-start gap-3">
-          {leading}
-          <span className="mt-0.5 hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#0A0082]/10 text-[#0A0082] sm:flex">
+        <div className="flex min-w-0 items-center gap-3">
+          {leading && <span className="flex shrink-0 items-center">{leading}</span>}
+          <span className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#0A0082]/10 text-[#0A0082] sm:flex">
             <Building2 className="h-[18px] w-[18px]" />
           </span>
           <div className="min-w-0">

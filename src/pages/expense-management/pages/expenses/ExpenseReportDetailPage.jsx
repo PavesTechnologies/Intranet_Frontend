@@ -83,6 +83,7 @@ import {
   validateTripDates,
 } from "@/pages/expense-management/components/expense-reports/submissionDeadline";
 import SummaryPanel from "@/pages/expense-management/components/expense-reports/SummaryPanel";
+import AdvanceLateNote from "@/pages/expense-management/components/expense-reports/AdvanceLateNote";
 import LateSubmissionReasonModal from "@/pages/expense-management/components/expense-reports/LateSubmissionReasonModal";
 import ReportHeroCard from "@/pages/expense-management/components/expense-reports/ReportHeroCard";
 import {
@@ -1077,8 +1078,9 @@ export default function ExpenseReportDetailPage() {
                     correctionRequestedBy={approvalStatus?.correctionRequestedBy}
                   />
             }
-            deadline={(deadlineInfo || report.lateSubmissionReason) && (
+            deadline={(deadlineInfo || report.lateSubmissionReason || report.cashAdvanceId) && (
                   <>
+                    {report.cashAdvanceId && <AdvanceLateNote report={report} className="mt-1.5 max-w-xl" />}
                     {deadlineInfo && (
                       <p className={`mt-1.5 text-xs font-medium ${deadlineInfo.isOverdue ? "text-red-700" : "text-gray-600"}`}>
                         {deadlineInfo.isOverdue

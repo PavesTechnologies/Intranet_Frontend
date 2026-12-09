@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
 import {
   AlertCircle,
   AlertTriangle,
@@ -43,7 +44,7 @@ import {
   pluralize,
   sortAmounts,
 } from "../utils/dashboardFormatters";
-import { AR_ROUTES } from "../utils/dashboardRoutes";
+import { AR_ROUTES, LEDGER_ANCHOR } from "../utils/dashboardRoutes";
 
 const PERIOD_OPTIONS = PERIODS.map((p) => ({ value: p, label: p, title: PERIOD_LABELS[p] }));
 
@@ -67,7 +68,7 @@ function overdueShare(k) {
   return formatPercent((amountIn(k.overdue.amounts, open[0].currencyCode) / total) * 100);
 }
 
-function buildKpis(summary, period) {
+function buildKpis(summary, period, ledgerHref) {
   const k = summary.kpis;
   const stage = (id) => summary.pipeline.find((s) => s.id === id);
   const oldestApproval = stage("invoiceApproval")?.oldestWaitingDays;
@@ -85,6 +86,8 @@ function buildKpis(summary, period) {
       ...moneyValue(k.outstanding),
       icon: DollarSign,
       tone: "indigo",
+      to: ledgerHref("ALL"),
+      linkTitle: "View open invoices in the ledger",
       signal: { tone: "neutral", text: `${pluralize(k.outstanding.count, "open invoice")}` },
       footLabel: "Overdue share",
       footValue: overdueShare(k),
@@ -95,6 +98,8 @@ function buildKpis(summary, period) {
       ...moneyValue(k.overdue),
       icon: AlertTriangle,
       tone: "rose",
+      to: ledgerHref("OVERDUE"),
+      linkTitle: "View overdue invoices in the ledger",
       signal: k.overdue.count
         ? { tone: "bad", text: `${pluralize(k.overdue.count, "invoice")} past due` }
         : { tone: "good", text: "Nothing past due" },
@@ -107,6 +112,8 @@ function buildKpis(summary, period) {
       ...moneyValue(k.invoicedInPeriod),
       icon: FileText,
       tone: "emerald",
+      to: AR_ROUTES.invoiceGeneration,
+      linkTitle: "Open Invoice Generation",
       signal:
         change != null
           ? {
@@ -124,6 +131,8 @@ function buildKpis(summary, period) {
       ...moneyValue(k.unbilledWip),
       icon: Layers,
       tone: "indigo",
+      to: AR_ROUTES.acquisition,
+      linkTitle: "Open Billing Data Acquisition",
       signal: { tone: "neutral", text: `${pluralize(k.unbilledWip.count, "item")} not yet invoiced` },
       footLabel: "Projects",
       footValue: k.unbilledProjectCount,
@@ -134,6 +143,8 @@ function buildKpis(summary, period) {
       ...moneyValue(k.pendingApproval),
       icon: ShieldCheck,
       tone: "amber",
+      to: AR_ROUTES.invoiceApproval,
+      linkTitle: "Open Invoice Approvals",
       signal: { tone: "neutral", text: `${pluralize(k.pendingApproval.count, "invoice")} in queue` },
       footLabel: "Oldest waiting",
       footValue: oldestApproval != null && k.pendingApproval.count ? pluralize(oldestApproval, "day") : "—",
@@ -189,7 +200,7 @@ function buildStages(summary) {
     });
 }
 
-function buildWorklist(summary) {
+function buildWorklist(summary, ledgerHref) {
   const days = summary.kpis.criticalOverdueDays;
   const items = {
     "overdue-critical": (w) => ({
@@ -198,7 +209,7 @@ function buildWorklist(summary) {
       title: `${pluralize(w.count, "invoice")} over ${days} days past due`,
       subtitle: w.clientNames?.length ? w.clientNames.join(", ") : formatAmounts(w.amounts),
       cta: "Review Overdue",
-      to: "?view=OVERDUE",
+      to: ledgerHref("OVERDUE"),
     }),
     "setup-approvals": (w) => ({
       tone: "warning",
@@ -268,9 +279,35 @@ export default function ARDashboardPage() {
   const [ledgerReloadKey, setLedgerReloadKey] = useState(0);
   const ledger = useDashboardInvoices(filters.view, filters.q, ledgerReloadKey);
 
-  const kpis = useMemo(() => (summary ? buildKpis(summary, filters.period) : []), [summary, filters.period]);
+  const location = useLocation();
+
+  // Link into the Invoice Ledger with a view preselected, keeping the other
+  // URL filters (period, search, sort) and scrolling down to the ledger.
+  const ledgerHref = useCallback(
+    (view) => {
+      const params = new URLSearchParams(location.search);
+      if (view === "ALL") params.delete("view");
+      else params.set("view", view);
+      const qs = params.toString();
+      return `${qs ? `?${qs}` : location.pathname}#${LEDGER_ANCHOR}`;
+    },
+    [location.search, location.pathname]
+  );
+
+  // Scroll to the ledger whenever a link targets it (location.key changes on
+  // every navigation, so clicking the same link twice still scrolls).
+  useEffect(() => {
+    if (location.hash !== `#${LEDGER_ANCHOR}`) return;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    document.getElementById(LEDGER_ANCHOR)?.scrollIntoView?.({ behavior: reduce ? "auto" : "smooth", block: "start" });
+  }, [location.hash, location.key]);
+
+  const kpis = useMemo(
+    () => (summary ? buildKpis(summary, filters.period, ledgerHref) : []),
+    [summary, filters.period, ledgerHref]
+  );
   const stages = useMemo(() => (summary ? buildStages(summary) : []), [summary]);
-  const worklist = useMemo(() => (summary ? buildWorklist(summary) : []), [summary]);
+  const worklist = useMemo(() => (summary ? buildWorklist(summary, ledgerHref) : []), [summary, ledgerHref]);
   const critical = summary
     ? {
         count: summary.kpis.criticalOverdue.count,
@@ -314,6 +351,8 @@ export default function ARDashboardPage() {
             buckets={summary.aging}
             unknownDateCount={summary.agingUnknownDateCount}
             critical={critical}
+            ledgerHref={ledgerHref("ALL")}
+            overdueHref={ledgerHref("OVERDUE")}
             className="lg:col-span-5 xl:col-span-4"
           />
         </div>

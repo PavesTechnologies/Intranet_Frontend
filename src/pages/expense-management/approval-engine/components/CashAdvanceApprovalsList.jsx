@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
+import CashAdvanceApprovalPanel from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceApprovalPanel";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, XCircle, Eye, DollarSign, Calendar, RefreshCw, Send, AlertCircle, ChevronRight, MessageSquareWarning } from "lucide-react";
@@ -12,6 +13,8 @@ import { lookupService } from "@/pages/expense-management/api/expenseReportsApi"
 import { useAuth } from "@/contexts/AuthContext";
 import EmployeeLabel from "@/pages/expense-management/approval-engine/components/EmployeeLabel";
 import RowActionButton, { RowActions } from "@/pages/expense-management/approval-engine/components/RowActionButton";
+import { WithHint } from "@/pages/expense-management/approval-engine/components/ReportMoneyCells";
+import SplitHint from "@/pages/expense-management/components/common/SplitHint";
 import { formatTripDates } from "@/pages/expense-management/pages/cash-advance/cashAdvanceDisplay";
 import { carryForwardRequest } from "@/pages/expense-management/pages/cash-advance/carryForwardRequest";
 import { useApprovalWebSocket } from "@/pages/expense-management/approval-engine/websocket/ApprovalWebSocketProvider";
@@ -119,7 +122,7 @@ export const advanceAmounts = (adv) => {
   };
 };
 
-// Three table cells: Requested, Approved, Paid. Each holds one figure, so the columns can be read down the table.
+// Three table cells: Requested, Approved, Total. Each holds one figure, so the columns can be read down the table.
 function AmountCells({ adv }) {
   const cur = adv.currencyCode || "INR";
   const { requested, approved, approvedLabel, cut, paid, carryForward, carryForwardMoved } = advanceAmounts(adv);
@@ -151,9 +154,8 @@ function AmountCells({ adv }) {
         {approved != null ? (
           <span className="cursor-help">
             <span className={`block font-semibold tabular-nums ${cut > 0 ? "text-amber-700" : "text-emerald-700"}`}>{formatMoney(approved, cur)}</span>
-            <span className="block text-[10px] text-gray-500">
-              {cut > 0 ? `Cut by ${formatMoney(cut, cur)}` : "In full"}
-            </span>
+            {/* Only a cut needs a second line; an amount approved in full says it by itself. */}
+            {cut > 0 && <span className="block text-[10px] text-gray-500">Cut by {formatMoney(cut, cur)}</span>}
           </span>
         ) : (
           <span className={`text-[11px] ${approvedLabel === "Rejected" ? "text-rose-600" : "text-gray-400"}`}>
@@ -162,11 +164,24 @@ function AmountCells({ adv }) {
         )}
       </td>
       <td className={cell}>
-        {paid != null ? (
-          <span className="tabular-nums text-gray-800">{formatMoney(paid, cur)}</span>
-        ) : (
-          <span className="text-[11px] text-gray-400">Not paid</span>
-        )}
+        {/* Total: the advance's whole amount, with the split (carried in, paid out, still to pay) behind the info icon,
+            the same as the expense rows. */}
+        {(() => {
+          if (approvedLabel === "Rejected") return <WithHint><span className="text-[11px] text-gray-400">—</span></WithHint>;
+          const total = approved ?? requested;
+          const toPay = Math.max(Math.round((total - carryForward - (paid || 0)) * 100) / 100, 0);
+          const parts = [
+            carryForward > 0 && { key: "carried", label: "Carried forward in", amount: carryForward, dot: "advance" },
+            paid != null && paid > 0 && { key: "paid", label: "Paid out", amount: paid, dot: "paid" },
+            toPay > 0 && { key: "due", label: "Still to pay out", amount: toPay, dot: "due" },
+          ].filter(Boolean);
+          const hint = carryForward > 0 || paid != null ? <SplitHint parts={parts} label="Where the money goes" total={total} /> : null;
+          return (
+            <WithHint hint={hint}>
+              <span className="font-semibold tabular-nums text-gray-900">{formatMoney(total, cur)}</span>
+            </WithHint>
+          );
+        })()}
       </td>
     </>
   );
@@ -430,11 +445,17 @@ export const canApproveAdvance = (adv, user, hasRole) => {
  * shows advances waiting for Finance. Approved and rejected history is not split by stage.
  */
 // `rowFilter` (optional): the Approvals page's column filters. Called with { employeeId, employeeName, costCenter, amount, date }.
+// Statuses where the reporting manager decides. Later stages approve in the stage dialog.
+const MANAGER_STAGE = ["SUBMITTED", "PENDING", "PENDING_APPROVAL", "PENDING_MANAGER_APPROVAL"];
+const FINANCE_STAGE = ["PENDING_FINANCE_APPROVAL", "PENDING_FINANCE"];
+
 export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab = "pending", searchTerm = "", amountFilter = "ALL", embedded = false, onRowCount, onDecided, windowStart = 0, windowEnd }) {
   const { user, hasRole } = useAuth();
   const ws = useApprovalWebSocket();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  // A cost-center or Finance stage approval, shown in its own dialog (see handleApprove).
+  const [stageApproving, setStageApproving] = useState(null);
 
   // Approve Confirmation Modal
   const [approvingAdvance, setApprovingAdvance] = useState(null);
@@ -533,6 +554,12 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
   }, [approvingAdvance]);
 
   const handleApprove = (adv) => {
+    // The decision dialog is the manager's (approve in full, lower, set off, defer). Once the manager has decided, the
+    // cost-center owner and Finance approve in the stage dialog: the progress, the manager's decision and the payout.
+    if (!MANAGER_STAGE.includes(String(adv.status || "").toUpperCase())) {
+      setStageApproving(adv);
+      return;
+    }
     setApprovingAdvance(adv);
     setApprovalRemarks("");
     setDecision("FULL");
@@ -1006,6 +1033,47 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
           </div>
         );
       })()}
+
+      {stageApproving && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" data-stage-approval>
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-2xl">
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-100 bg-white px-6 py-4">
+              <h3 className="text-base font-bold text-gray-900">
+                {FINANCE_STAGE.includes(String(stageApproving.status || "").toUpperCase()) ? "Finance Approval" : "Cost Center Approval"}
+              </h3>
+              <button onClick={() => setStageApproving(null)} aria-label="Close" className="p-1 text-gray-400 hover:text-gray-600">
+                <XCircle size={18} />
+              </button>
+            </div>
+            <div className="space-y-4 p-5">
+              <div className="rounded-xl border border-gray-200 bg-white p-4 text-xs text-gray-700">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-gray-900">{stageApproving.title || "Cash advance"}</p>
+                    <p className="mt-0.5 font-mono text-[11px] text-gray-400">{formatAdvanceNumber(stageApproving)}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-mono text-sm font-bold tabular-nums text-gray-900">
+                      {formatMoney(Number(stageApproving.amount) || 0, stageApproving.currencyCode || "INR")}
+                    </p>
+                    <p className="text-[11px] text-gray-500">Trip {formatTripDates(stageApproving)}</p>
+                  </div>
+                </div>
+                {stageApproving.purpose && <p className="mt-2 line-clamp-2 text-gray-600">{stageApproving.purpose}</p>}
+              </div>
+              <CashAdvanceApprovalPanel
+                advance={stageApproving}
+                canAct
+                onChanged={() => {
+                  setStageApproving(null);
+                  fetchAdvances();
+                  onDecided?.();
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Reject Reason Modal */}
       {rejectingAdvance && (

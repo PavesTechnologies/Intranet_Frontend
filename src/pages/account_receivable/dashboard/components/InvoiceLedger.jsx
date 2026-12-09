@@ -1,12 +1,11 @@
 import { useMemo } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   AlertCircle,
   ArrowDown,
   ArrowRight,
   ArrowUp,
   ArrowUpDown,
-  ArrowUpRight,
   Receipt,
   Search,
   SearchX,
@@ -17,7 +16,7 @@ import SegmentedControl from "./SegmentedControl";
 import StatusBadge from "./StatusBadge";
 import { formatDisplayDate } from "../../utils/format";
 import { formatMoney, getAgingTone, getInvoiceStatus, pluralize, toIsoDate } from "../utils/dashboardFormatters";
-import { AR_ROUTES } from "../utils/dashboardRoutes";
+import { AR_ROUTES, LEDGER_ANCHOR } from "../utils/dashboardRoutes";
 
 const VIEWS = [
   { value: "ALL", label: "All" },
@@ -34,7 +33,6 @@ const COLUMNS = [
   { key: "grandTotal", label: "Gross Total", sortable: true, align: "right" },
   { key: "outstandingBalance", label: "Outstanding", sortable: true, align: "right" },
   { key: "status", label: "Status" },
-  { key: "action", label: "Open", srOnly: true, align: "right" },
 ];
 
 const AGING_TEXT = {
@@ -87,6 +85,16 @@ export default function InvoiceLedger({ rows, loading, error, onRetry, filters, 
   const { q, view, sort, dir } = filters;
   const visibleRows = useMemo(() => [...rows].sort(compareRows(sort, dir)), [rows, sort, dir]);
   const hasFilters = Boolean(q) || view !== "ALL";
+  const navigate = useNavigate();
+
+  // The whole row opens the invoice. The invoice number stays a real link
+  // (keyboard / Ctrl+click); clicks that land on it are left to the link.
+  const openRow = (event, invoiceId) => {
+    if (event.target.closest("a, button")) return;
+    const href = AR_ROUTES.invoice(invoiceId);
+    if (event.ctrlKey || event.metaKey) window.open(href, "_blank", "noopener");
+    else navigate(href);
+  };
 
   let body;
   if (error) {
@@ -147,11 +155,20 @@ export default function InvoiceLedger({ rows, loading, error, onRetry, filters, 
       const statusInfo = getInvoiceStatus(row.displayStatus);
       const note = dueNote(row);
       return (
-        <tr key={row.invoiceId} className="transition-colors hover:bg-slate-50">
+        <tr
+          key={row.invoiceId}
+          onClick={(e) => openRow(e, row.invoiceId)}
+          title="Open invoice"
+          className="group cursor-pointer transition-colors hover:bg-indigo-50/50"
+        >
           <td className="whitespace-nowrap px-4 py-3 text-left">
-            <span translate="no" className="block font-mono font-semibold text-indigo-700">
+            <Link
+              to={AR_ROUTES.invoice(row.invoiceId)}
+              translate="no"
+              className="block rounded font-mono font-semibold text-indigo-700 group-hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            >
               {row.invoiceNumber || "—"}
-            </span>
+            </Link>
             <span className="block text-[11px] text-slate-500">{row.billingType || "—"}</span>
           </td>
           <td className="max-w-[260px] px-4 py-3 text-left">
@@ -181,16 +198,6 @@ export default function InvoiceLedger({ rows, loading, error, onRetry, filters, 
           <td className="whitespace-nowrap px-4 py-3 text-left">
             <StatusBadge tone={statusInfo.tone}>{statusInfo.label}</StatusBadge>
           </td>
-          <td className="whitespace-nowrap px-4 py-3 text-right">
-            <Link
-              to={AR_ROUTES.invoice(row.invoiceId)}
-              aria-label={`View invoice ${row.invoiceNumber || ""}`.trim()}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-            >
-              View
-              <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-            </Link>
-          </td>
         </tr>
       );
     });
@@ -198,6 +205,7 @@ export default function InvoiceLedger({ rows, loading, error, onRetry, filters, 
 
   return (
     <DashboardCard
+      id={LEDGER_ANCHOR}
       title="Invoice Ledger"
       description="Invoices with their balance, aging and status, soonest due first."
       icon={Receipt}
@@ -250,7 +258,7 @@ export default function InvoiceLedger({ rows, loading, error, onRetry, filters, 
     >
       {/* relative: keeps sr-only (absolute) header text inside the scroll box */}
       <div className="relative overflow-x-auto" aria-busy={loading}>
-        <table className="w-full min-w-[860px] text-left text-xs">
+        <table className="w-full min-w-[780px] text-left text-xs">
           <caption className="sr-only">
             Invoices sorted by {COLUMNS.find((c) => c.key === sort)?.label} {dir === "asc" ? "ascending" : "descending"}
           </caption>
