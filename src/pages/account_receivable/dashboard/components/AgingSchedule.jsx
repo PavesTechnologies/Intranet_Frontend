@@ -1,4 +1,5 @@
-import { AlertTriangle, ShieldAlert } from "lucide-react";
+import { Link } from "react-router-dom";
+import { AlertTriangle, ArrowRight, ShieldAlert } from "lucide-react";
 
 import DashboardCard from "./DashboardCard";
 import { formatAmounts, formatPercent, pluralize } from "../utils/dashboardFormatters";
@@ -10,7 +11,14 @@ import { AGING_BUCKET_COLORS } from "../utils/chartTheme";
  * When more than one currency is open the bar shows share of invoices
  * (amounts in different currencies can't be added up).
  */
-export default function AgingSchedule({ buckets, unknownDateCount = 0, critical, className = "" }) {
+export default function AgingSchedule({
+  buckets,
+  unknownDateCount = 0,
+  critical,
+  ledgerHref,
+  overdueHref,
+  className = "",
+}) {
   const currencies = new Set(buckets.flatMap((b) => b.amounts.map((a) => a.currencyCode)));
   const byAmount = currencies.size === 1;
   const value = (b) => (byAmount ? Number(b.amounts[0]?.amount) || 0 : b.count);
@@ -31,13 +39,18 @@ export default function AgingSchedule({ buckets, unknownDateCount = 0, critical,
           <p className="text-xs text-slate-500">Invoices appear here once they are sent to the client.</p>
         </div>
       ) : (
-        <ul className="mb-5 space-y-3.5">
+        <ul className="mb-5 space-y-1.5">
           {buckets.map((bucket) => {
             const share = total ? (value(bucket) / total) * 100 : 0;
             return (
               <li key={bucket.key}>
+                <Link
+                  to={ledgerHref}
+                  title="Open in Invoice Ledger"
+                  className="group -mx-2 block rounded-lg px-2 py-1.5 transition-colors duration-150 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                >
                 <div className="flex items-baseline justify-between gap-3 text-xs">
-                  <span className="shrink-0 font-medium text-slate-700">{bucket.label}</span>
+                  <span className="shrink-0 font-medium text-slate-700 group-hover:text-indigo-700">{bucket.label}</span>
                   <span className="flex min-w-0 items-baseline gap-2 tabular-nums">
                     <span className="shrink-0 text-[11px] text-slate-500">{pluralize(bucket.count, "invoice")}</span>
                     <span className="truncate font-semibold text-slate-900" title={formatAmounts(bucket.amounts)}>
@@ -64,6 +77,7 @@ export default function AgingSchedule({ buckets, unknownDateCount = 0, critical,
                     {formatPercent(share)}
                   </span>
                 </div>
+                </Link>
               </li>
             );
           })}
@@ -77,9 +91,9 @@ export default function AgingSchedule({ buckets, unknownDateCount = 0, critical,
       ) : null}
 
       {critical?.count > 0 ? (
-        <div
-          role="note"
-          className="mt-auto flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900"
+        <Link
+          to={overdueHref}
+          className="group mt-auto flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 transition-colors duration-150 hover:border-amber-300 hover:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         >
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
           <p>
@@ -87,8 +101,12 @@ export default function AgingSchedule({ buckets, unknownDateCount = 0, critical,
               {pluralize(critical.count, "invoice")} over {critical.days} days past due
             </span>
             {critical.clientNames?.length ? ` — ${critical.clientNames.join(", ")}` : ""}.
+            <span className="ml-1 inline-flex items-center gap-0.5 font-semibold text-amber-800 group-hover:underline">
+              Review overdue
+              <ArrowRight className="h-3 w-3" aria-hidden="true" />
+            </span>
           </p>
-        </div>
+        </Link>
       ) : null}
     </DashboardCard>
   );

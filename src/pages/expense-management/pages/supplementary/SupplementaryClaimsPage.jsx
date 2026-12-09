@@ -66,6 +66,9 @@ export default function SupplementaryClaimsPage() {
   const [cancelling, setCancelling] = useState(false);
 
   const [settledReports, setSettledReports] = useState([]);
+  // A failed report load is shown as an error with Retry, not as "none of your reports is ready".
+  const [reportsError, setReportsError] = useState("");
+  const [reportsLoadKey, setReportsLoadKey] = useState(0);
   // Titles of all the employee's reports, so each claim can say which report it belongs to by name.
   const [reportTitleById, setReportTitleById] = useState({});
   // Backend eligibility per candidate report: { [reportId]: { eligible, reason, hasCashAdvance } }.
@@ -96,6 +99,7 @@ export default function SupplementaryClaimsPage() {
 
   useEffect(() => {
     let cancelled = false;
+    setReportsError("");
     expenseReportService
       .getAll({ limit: 1000, page: 1 })
       .then((res) => {
@@ -105,11 +109,15 @@ export default function SupplementaryClaimsPage() {
           reportRows(res).filter((r) => CANDIDATE_REPORT_STATUSES.includes((r.reportStatus || "").toUpperCase())),
         );
       })
-      .catch(() => !cancelled && setSettledReports([]));
+      .catch((err) => {
+        if (cancelled) return;
+        setSettledReports([]);
+        setReportsError(errorMessage(err, "Could not load your expense reports."));
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reportsLoadKey]);
 
   // Ask the backend about every candidate, so the dropdown lists only reports whose money is settled (paid by AP, or
   // settled against a reconciled cash advance) and the rest are shown with the reason they are not ready yet.
@@ -277,7 +285,14 @@ export default function SupplementaryClaimsPage() {
             </ul>
           </details>
         )}
-        {checkingAll ? (
+        {reportsError ? (
+          <div className="text-sm text-rose-700" role="alert">
+            {reportsError}{" "}
+            <button type="button" className="font-semibold underline" onClick={() => setReportsLoadKey((k) => k + 1)}>
+              Retry
+            </button>
+          </div>
+        ) : checkingAll ? (
           <p className="text-sm text-gray-500" role="status">Checking which of your reports are paid or settled…</p>
         ) : readyReports.length === 0 ? (
           <p className="text-sm text-gray-600" data-no-ready-reports>

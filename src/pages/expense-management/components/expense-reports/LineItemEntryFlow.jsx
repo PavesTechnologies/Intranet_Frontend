@@ -36,6 +36,7 @@ import { toIsoDate } from "@/pages/expense-management/pages/reports/reportUtils"
 import CurrencyConversionCard from "@/pages/expense-management/components/expense-reports/CurrencyConversionCard";
 import LivePolicyWarnings, { usePolicyPreview } from "@/pages/expense-management/components/expense-reports/LivePolicyWarnings";
 import CorporateCardField from "@/pages/expense-management/components/expense-reports/CorporateCardField";
+import { RECEIPT_ACCEPT, RECEIPT_EXTENSIONS, RECEIPT_TYPES_LABEL } from "@/pages/expense-management/components/common/receiptFileTypes";
 
 const MAX_RECEIPTS = 10;
 
@@ -544,13 +545,13 @@ export default function LineItemEntryFlow({
   const handleReceiptFiles = (fileList) => {
     const files = Array.from(fileList || []);
     if (!files.length) return;
-    const allowedExtensions = ["pdf", "png", "jpg", "jpeg"];
+    const allowedExtensions = RECEIPT_EXTENSIONS;
     const valid = files.filter((f) => allowedExtensions.includes(f.name.split(".").pop().toLowerCase()));
     if (valid.length < files.length) {
       showStatusToast(
         valid.length
-          ? `${files.length - valid.length} file(s) skipped: only PDF, PNG, JPG, and JPEG files are allowed.`
-          : "Only PDF, PNG, JPG, and JPEG files are allowed.",
+          ? `${files.length - valid.length} file(s) skipped: only ${RECEIPT_TYPES_LABEL} files are allowed.`
+          : `Only ${RECEIPT_TYPES_LABEL} files are allowed.`,
         "error"
       );
     }
@@ -930,7 +931,7 @@ export default function LineItemEntryFlow({
                 type="file"
                 id="ocr-receipt-upload"
                 className="hidden"
-                accept=".pdf,.png,.jpg,.jpeg"
+                accept={RECEIPT_ACCEPT}
                 multiple
                 onChange={(e) => {
                   if (e.target.files?.length) {
@@ -955,7 +956,7 @@ export default function LineItemEntryFlow({
                   </p>
                 </div>
                 <div className="text-[10px] text-gray-400 border border-gray-200/60 rounded-full px-2.5 py-0.5 bg-white font-medium">
-                  Supports PDF, PNG, JPG up to 10MB
+                  Supports {RECEIPT_TYPES_LABEL} up to 10MB
                 </div>
                 <p className="max-w-xs text-[11px] text-gray-500">
                   Pick up to {MAX_RECEIPTS} receipts at once. Each one is scanned in turn and becomes its own line item for you to check.

@@ -75,6 +75,8 @@ export default function CorporateCardField({
   }, [usable, loading, expenseDate]);
 
   const selected = usable.find((c) => c.cardId === value);
+  // Held that day but not usable here, e.g. given for another trip: the server says why.
+  const heldElsewhere = cards.find((c) => !c.selectable && covers(c, expenseDate) && c.unavailableReason);
 
   return (
     <div className="space-y-1" data-field={name}>
@@ -92,6 +94,14 @@ export default function CorporateCardField({
         </p>
       ) : loadError ? (
         <p className="rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-[11px] text-red-700">{loadError}</p>
+      ) : usable.length === 0 && heldElsewhere ? (
+        <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-800">
+          <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+          <span>
+            <b>{cardLine(heldElsewhere)}</b>: {heldElsewhere.unavailableReason} If this expense belongs to that trip, add it to
+            that trip's report. Otherwise choose how it was really paid.
+          </span>
+        </div>
       ) : usable.length === 0 ? (
         <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-800">
           <AlertTriangle size={14} className="mt-0.5 shrink-0" />
@@ -107,6 +117,7 @@ export default function CorporateCardField({
             <p className="truncate text-xs font-semibold text-[#0a174e]">{cardLine(usable[0])}</p>
             <p className="text-[11px] text-gray-500">
               Selected automatically: the only card assigned to you on {formatCardDate(expenseDate)}.
+              {tripText(usable[0]) && ` ${tripText(usable[0])}`}
             </p>
           </div>
         </div>
@@ -129,7 +140,7 @@ export default function CorporateCardField({
               </option>
             ))}
           </select>
-          {selected && <p className="text-[11px] text-gray-500">{heldText(selected)}</p>}
+          {selected && <p className="text-[11px] text-gray-500">{heldText(selected)}{tripText(selected) && ` ${tripText(selected)}`}</p>}
         </>
       )}
 
@@ -147,6 +158,13 @@ const heldText = (c) =>
   c.assignedTo
     ? `Assigned to you ${formatCardDate(c.assignedFrom)} – ${formatCardDate(c.assignedTo)}`
     : `Assigned to you since ${formatCardDate(c.assignedFrom)}`;
+
+/** "Given for trip ER-101 (Client visit Pune)." or "" when the card was not given for a trip. */
+const tripText = (c) => {
+  const t = c?.trip;
+  if (!t || t.removed) return "";
+  return `Given for trip ${t.reference || ""}${t.title ? ` (${t.title})` : ""}.`;
+};
 
 const covers = (c, date) => !!date && c.assignedFrom <= date && (!c.assignedTo || date <= c.assignedTo);
 

@@ -42,6 +42,7 @@ import TableFilterBar, {
   inAmountRange,
   inDateRange,
 } from "@/pages/expense-management/components/common/TableFilterBar";
+import { ADVANCE_ROUND_BLOCK } from "./RequestAdvancePage";
 // Re-exported so existing imports from this page keep working.
 export { advanceMoney, advanceMovementLines };
 
@@ -545,6 +546,18 @@ export default function MyAdvancesPage() {
     e.preventDefault();
     if (!editingAdvance) return;
     const advanceId = editingAdvance.advanceId || editingAdvance.id;
+    // Same amount and date rules as the request form, so a draft can't be saved in a state it couldn't be created in.
+    const amount = Number(editingAdvance.amount);
+    if (!(amount > 0) || amount % ADVANCE_ROUND_BLOCK !== 0) {
+      showStatusToast(`The advance amount must be a positive multiple of ${ADVANCE_ROUND_BLOCK}.`, "error");
+      return;
+    }
+    const neededBy = (editingAdvance.neededByDate || "").split("T")[0];
+    const settlementDue = (editingAdvance.settlementDueDate || "").split("T")[0];
+    if (neededBy && settlementDue && settlementDue < neededBy) {
+      showStatusToast(`Needed by date cannot be after the settlement expected date (${settlementDue}).`, "error");
+      return;
+    }
     setSubmittingAction(true);
     try {
       await cashAdvanceApi.update(advanceId, editingAdvance);
@@ -869,7 +882,8 @@ export default function MyAdvancesPage() {
                 label="Amount"
                 name="amount"
                 type="number"
-                step="0.01"
+                min={ADVANCE_ROUND_BLOCK}
+                step={ADVANCE_ROUND_BLOCK}
                 value={editingAdvance.amount || ""}
                 onChange={(e) => setEditingAdvance({ ...editingAdvance, amount: e.target.value })}
                 required
