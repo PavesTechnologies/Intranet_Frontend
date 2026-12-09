@@ -240,7 +240,7 @@ export default function CustomerLedgerDetail() {
               loading={agingQuery.loading}
               asOfDate={reportedDate}
               onOpen={setSelected}
-              columns={["invoice", "invoiceDate", "dueDate", "invoiceAmount", "allocated", "outstanding", "daysOverdue", "bucket", "paymentStatus", "currency"]}
+              columns={["invoice", "invoiceDate", "dueDate", "invoiceAmount", "allocated", "outstanding", "lastPayment", "daysOverdue", "bucket", "paymentStatus", "currency"]}
               emptyMessage="This customer has no outstanding invoices on the selected reporting date."
             />
             <ServerPagination

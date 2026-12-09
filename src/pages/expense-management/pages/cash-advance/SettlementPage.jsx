@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import Pagination from "@/components/Pagination/pagination";
 import { loadSettlementLock, SETTLEMENT_LOCK } from "@/pages/expense-management/pages/cash-advance/components/settlementLock";
-import { CheckCircle2, RefreshCw, Eye, Receipt, XCircle, Loader2 } from "lucide-react";
+import { CheckCircle2, Eye, Receipt, XCircle, Loader2 } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import Button from "@/components/Button/Button";
 import FormInput from "@/components/forms/FormInput";
@@ -625,14 +625,6 @@ export default function SettlementPage() {
             Settle outstanding cash advance balances against submitted expenses, record repayments/reimbursements, and achieve zero-balance closure.
           </p>
         </div>
-
-        <button
-          onClick={fetchSettlementAdvances}
-          title="Refresh list"
-          className="p-2 text-gray-500 hover:text-blue-600 hover:bg-gray-100 rounded-md transition self-start sm:self-auto"
-        >
-          <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
-        </button>
       </div>
 
       {/* Money summary: where the disbursed cash went, for the advances on the list */}

@@ -491,8 +491,7 @@ describe("Payment commitment detail", () => {
 describe("navigation", () => {
   const labels = (roles) => {
     const has = (allowed) => allowed.some((r) => roles.includes(r));
-    const receivables = getArSubmenu(has).find((i) => i.label === "Receivables");
-    return (receivables?.children || []).map((c) => c.label);
+    return getArSubmenu(has).flatMap((i) => (i.children || []).map((c) => c.label));
   };
   it("shows Promise-to-Pay and Customer Follow-ups to both finance roles only", () => {
     expect(labels(["Finance_Executive"])).toEqual(expect.arrayContaining(["Promise-to-Pay", "Customer Follow-ups"]));

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import CashAdvanceApprovalPanel from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceApprovalPanel";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, XCircle, Eye, DollarSign, Calendar, RefreshCw, Send, AlertCircle, ChevronRight, MessageSquareWarning } from "lucide-react";
+import { CheckCircle2, XCircle, Eye, DollarSign, Calendar, Send, AlertCircle, ChevronRight, MessageSquareWarning } from "lucide-react";
 import { ApprovalStatusBadge, cashStatusKey } from "@/pages/expense-management/approval-engine/components/approvalStatus";
 import Button from "@/components/Button/Button";
 import LoadingSpinner from "@/components/LoadingSpinner";

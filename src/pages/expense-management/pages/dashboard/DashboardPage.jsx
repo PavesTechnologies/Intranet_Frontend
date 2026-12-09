@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, RefreshCw } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import Button from "@/components/Button/Button";
@@ -37,7 +37,7 @@ const VIEWS = [
     steps: [
       { key: "advanceBalance", label: "Outstanding advance", help: "Advance balance yet to be settled.", tone: "amber" },
       { key: "claimed", label: "Total claimed", help: "All expense reports you have submitted.", tone: "indigo" },
-      { key: "payment", label: "Pending payment", help: "Approved and released to Accounts Payable.", tone: "blue" },
+      { key: "payment", label: "In payment process", help: "Approved and with Accounts Payable for bank transfer.", tone: "blue" },
       { key: "paid", label: "Amount reimbursed", help: "Reimbursement credited to you.", tone: "emerald" },
     ],
     // The employee's ledgers: one per money flow (direct expenses, cash advance), then the total of both.
@@ -46,7 +46,7 @@ const VIEWS = [
       direct: {
         title: "Direct expense ledger",
         caption: "Out-of-pocket expenses reimbursed to your bank account",
-        checks: [{ label: "Reimbursable amount = Pending release to AP + Pending payment + Disbursed", total: "drPayable", parts: ["drToSendAp", "drPendingAp", "drPaid"] }],
+        checks: [{ label: "Approved payable = Awaiting payment release + In payment process + Paid", total: "drPayable", parts: ["drToSendAp", "drPendingAp", "drPaid"] }],
       },
       advance: {
         title: "Cash advance ledger",
@@ -54,7 +54,7 @@ const VIEWS = [
         checks: [
           // An approver approves the full amount or less, never more, so approval only takes away from what was asked.
           {
-            label: "Approved amount = Requested amount − Pending approval − Approval reduction",
+            label: "Sanctioned amount = Requested amount − Under review − Sanction reduction",
             total: "caApproved",
             parts: ["caRequested"],
             minus: ["caAwaitingApproval", "caCut"],
@@ -62,7 +62,7 @@ const VIEWS = [
           // Carried forward is the net carry: a carry between two paid-out advances leaves one and arrives in the
           // other, so it is not counted twice.
           {
-            label: "Amount disbursed = Utilized against expenses + Amount repaid + Carried forward + Outstanding balance",
+            label: "Amount disbursed = Set off against expenses + Repaid / recovered + Carried forward + Outstanding balance",
             total: "caDisbursed",
             parts: ["caUsedOnBills", "caReturned", "caCarriedForward", "caOutstanding"],
           },
@@ -260,9 +260,6 @@ export default function DashboardPage() {
   const { data, isLoading, isError, error, refetch } = useDashboard(active.view, !showTeam);
   const showApprovals = canApprove && active.view === "employee" && !showTeam;
   const approvals = useDashboard("manager", showApprovals);
-  const isFetching = useIsFetching({ queryKey: ["xmsDashboard"] }) > 0;
-  const refreshAll = () => queryClient.invalidateQueries({ queryKey: ["xmsDashboard"] });
-
   // Live: when one of the user's reports changes status (or their approval queue or a notification arrives), reload the
   // figures instead of waiting for the one-minute cache. No connection (tests, signed out) simply means no live reload.
   const ws = useApprovalWebSocket();
@@ -285,9 +282,6 @@ export default function DashboardPage() {
             {showTeam ? "What your team has claimed, who spent how much, and where it stands." : active.subtitle}
           </p>
         </div>
-        <Button variant="outline" size="small" onClick={refreshAll} disabled={isFetching}>
-          <RefreshCw size={14} className={`mr-1 ${isFetching ? "animate-spin" : ""}`} /> Refresh
-        </Button>
       </div>
 
       {available.length > 1 && (

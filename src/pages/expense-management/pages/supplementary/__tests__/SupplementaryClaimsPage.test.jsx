@@ -19,6 +19,7 @@ const claim = (id, status, extra = {}) => ({
   claimId: id,
   claimNumber: `SUP-${id}`,
   reportNumber: `EXP-${id}`,
+  reportTitle: `Trip ${id}`,
   status,
   totalAmount: 588,
   currencyCode: "INR",
@@ -52,29 +53,53 @@ describe("My Supplementary Claims page", () => {
     expenseReportService.getAll.mockResolvedValue({ data: { data: [] } });
   });
 
-  it("shows the title and the five summary cards calculated from the claims", async () => {
+  it("shows the title and one card per stage, and the stages add up to the total", async () => {
     supplementaryClaimService.listMine.mockResolvedValue(listResponse(ALL_CLAIMS));
     renderPage();
 
     expect(screen.getByRole("heading", { name: "My Supplementary Claims" })).toBeInTheDocument();
-    expect(await screen.findByTestId("summary-Total claims")).toHaveTextContent("5");
-    expect(screen.getByTestId("summary-Draft")).toHaveTextContent("2");
-    expect(screen.getByTestId("summary-Pending approval")).toHaveTextContent("1");
-    expect(screen.getByTestId("summary-Clarification required")).toHaveTextContent("1");
-    expect(screen.getByTestId("summary-Settled")).toHaveTextContent("1");
+    expect(await screen.findByTestId("summary-ACTION")).toHaveTextContent("3");
+    expect(screen.getByTestId("summary-APPROVAL")).toHaveTextContent("1");
+    expect(screen.getByTestId("summary-PAYING")).toHaveTextContent("0");
+    expect(screen.getByTestId("summary-PAID")).toHaveTextContent("1");
+    expect(screen.getByTestId("summary-CLOSED")).toHaveTextContent("0");
+    expect(screen.getByTestId("summary-ALL")).toHaveTextContent("5");
   });
 
-  it("renders the table columns and keeps a Draft with zero expenses visible", async () => {
+  it("filters the table to a stage when its chip is clicked, and back with All", async () => {
+    supplementaryClaimService.listMine.mockResolvedValue(listResponse(ALL_CLAIMS));
+    renderPage();
+    await screen.findByRole("table");
+
+    fireEvent.click(screen.getByRole("button", { name: /Needs your action/ }));
+    expect(screen.getByText("Showing 3 of 5 claims")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Total claims/ }));
+    expect(screen.getByText("Showing 5 of 5 claims")).toBeInTheDocument();
+  });
+
+  it("names each claim by what it is for, not by reference numbers, and keeps a Draft with zero expenses visible", async () => {
     supplementaryClaimService.listMine.mockResolvedValue(listResponse(ALL_CLAIMS));
     renderPage();
 
     const table = await screen.findByRole("table");
-    for (const header of ["Claim reference", "Original report", "Created", "Expense items", "Claim amount", "Status", "Payment"]) {
+    for (const header of ["Claim for", "Raised on", "Trip dates", "Missing expenses", "Amount", "Status", "Actions"]) {
       expect(within(table).getByRole("columnheader", { name: header })).toBeInTheDocument();
     }
-    const zeroRow = within(table).getByText("SUP-DRAFT0").closest("tr");
+    expect(within(table).queryByText(/^SUP-/)).toBeNull();
+    expect(within(table).queryByText(/^EXP-/)).toBeNull();
+    const zeroRow = within(table).getByText("Trip DRAFT0").closest("tr");
     expect(within(zeroRow).getByText("Draft")).toBeInTheDocument();
-    expect(within(zeroRow).getByText("0")).toBeInTheDocument();
+    expect(within(zeroRow).queryByText("Add the missing expenses")).toBeNull();
+  });
+
+  it("falls back to the report title from the report list when the claim does not carry it", async () => {
+    supplementaryClaimService.listMine.mockResolvedValue(listResponse([claim("OLD", "PENDING_MANAGER", { reportTitle: undefined, reportId: "r-9" })]));
+    expenseReportService.getAll.mockResolvedValue({ data: { data: [{ reportId: "r-9", title: "Mumbai client visit", reportStatus: "REIMBURSED" }] } });
+    supplementaryClaimService.eligibility.mockResolvedValue({ data: { data: { eligible: true } } });
+    renderPage();
+
+    expect(await screen.findByText("Mumbai client visit")).toBeInTheDocument();
+    expect(screen.getByText("With your manager")).toBeInTheDocument();
   });
 
   it("opens each claim's detail page from View, including a Draft with zero expenses", async () => {
@@ -100,11 +125,14 @@ describe("My Supplementary Claims page", () => {
     expect(screen.getByRole("button", { name: "Cancel SUP-SET" })).toBeDisabled();
   });
 
-  it("shows the payment reference once a claim is paid", async () => {
+  it("shows a paid claim as Paid, without the bank reference on the list", async () => {
     supplementaryClaimService.listMine.mockResolvedValue(listResponse(ALL_CLAIMS));
     renderPage();
 
-    expect(await screen.findByText("UTR-123")).toBeInTheDocument();
+    await screen.findByRole("table");
+    expect(screen.queryByText("UTR-123")).toBeNull();
+    const paidRow = screen.getByText("Trip SET").closest("tr");
+    expect(within(paidRow).getByText("Paid")).toBeInTheDocument();
   });
 
   it("cancels a claim only after confirmation, then reloads the list", async () => {
@@ -120,18 +148,24 @@ describe("My Supplementary Claims page", () => {
     await waitFor(() => expect(supplementaryClaimService.listMine).toHaveBeenCalledTimes(2));
   });
 
-  it("searches by claim or report reference and filters by status", async () => {
-    supplementaryClaimService.listMine.mockResolvedValue(listResponse(ALL_CLAIMS));
+  it("searches by report title or merchant and filters by stage", async () => {
+    supplementaryClaimService.listMine.mockResolvedValue(listResponse([
+      ...ALL_CLAIMS,
+      claim("TAXI", "PENDING_MANAGER", { items: [{ claimItemId: "t1", amount: 300, merchantName: "Uber" }] }),
+    ]));
     renderPage();
     await screen.findByRole("table");
 
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "EXP-PEND" } });
-    expect(screen.getByText("Showing 1 of 5 claims")).toBeInTheDocument();
-    expect(screen.queryByText("SUP-DRAFT1")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "trip pend" } });
+    expect(screen.getByText("Showing 1 of 6 claims")).toBeInTheDocument();
+    expect(screen.queryByText("Trip DRAFT1")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "uber" } });
+    expect(screen.getByText("Showing 1 of 6 claims")).toBeInTheDocument();
 
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } });
-    fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "DRAFT" } });
-    expect(screen.getByText("Showing 2 of 5 claims")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /In approval/ }));
+    expect(screen.getByText("Showing 2 of 6 claims")).toBeInTheDocument();
   });
 
   it("says when nothing matches and clears the filters", async () => {
@@ -154,8 +188,8 @@ describe("My Supplementary Claims page", () => {
     await screen.findByRole("table");
 
     fireEvent.change(screen.getByLabelText("Sort claims"), { target: { value: "amount-desc" } });
-    const refs = screen.getAllByText(/^SUP-/).map((el) => el.textContent);
-    expect(refs).toEqual(["SUP-HIGH", "SUP-LOW"]);
+    const titles = screen.getAllByText(/^Trip [A-Z]+$/).map((el) => el.textContent);
+    expect(titles).toEqual(["Trip HIGH", "Trip LOW"]);
   });
 
   it("shows the empty state when the employee has no claims, with a way to raise one", async () => {
@@ -213,10 +247,10 @@ describe("My Supplementary Claims page", () => {
       return el;
     });
     expect(notReady.textContent).toMatch(/1 approved report is not paid or settled yet/);
-    expect(notReady.textContent).toMatch(/EXP-2: The report's payment through AP is not complete yet\./);
+    expect(notReady.textContent).toMatch(/Pune visit: The report's payment through AP is not complete yet\./);
     fireEvent.click(screen.getByRole("button", { name: "Select a report" }));
-    expect(await screen.findByRole("option", { name: /EXP-1 — Delhi visit \(paid by AP\)/ })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: /EXP-2/ })).toBeNull();
+    expect(await screen.findByRole("option", { name: /Delhi visit — paid by AP/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Pune visit/ })).toBeNull();
   });
 
   it("after a carry-forward, says the claim is set against the next advance and how much it holds", async () => {
@@ -231,7 +265,7 @@ describe("My Supplementary Claims page", () => {
 
     fireEvent.click((await screen.findAllByRole("button", { name: "Raise a claim" }))[0]);
     fireEvent.click(await screen.findByRole("button", { name: "Select a report" }));
-    fireEvent.click(await screen.findByRole("option", { name: /EXP-3 — Chennai visit \(balance carried to Advance 2\)/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Chennai visit — balance carried to Advance 2/ }));
     const note = await waitFor(() => {
       const el = document.querySelector("[data-settle-against]");
       expect(el).not.toBeNull();

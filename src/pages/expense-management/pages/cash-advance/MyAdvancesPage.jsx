@@ -13,7 +13,6 @@ import {
   DollarSign,
   Calendar,
   FileText,
-  RefreshCw,
   AlertCircle,
   CheckCircle,
   ChevronRight,
@@ -592,14 +591,6 @@ export default function MyAdvancesPage() {
             options={SORT_OPTIONS}
             className="sm:w-52"
           />
-          <button
-            onClick={fetchMyAdvances}
-            title="Refresh list"
-            aria-label="Refresh list"
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 shadow-sm transition hover:border-[#0a0082]/30 hover:text-[#0a0082]"
-          >
-            <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
-          </button>
 
           <Button
             variant="primary"

@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { AlertTriangle, CheckCircle2, Eye, Inbox, MessageSquareWarning, XCircle } from "lucide-react";
 import { ApprovalStatusBadge, expenseStatusKey } from "../components/approvalStatus";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
@@ -74,9 +75,23 @@ export default function ApprovalHistoryPage({ rowFilter = null, outcome: fixedOu
     if (!isPending && !isError && onRowCount) onRowCount(filteredItems.length);
   }, [isPending, isError, filteredItems.length, onRowCount]);
 
+  // The review panel is a full-screen overlay. It goes to document.body so it also opens when the rows sit inside the
+  // approvals page table, where a <div> in the table would not render.
+  const reviewPanel = createPortal(
+    <ExpenseReviewPanel
+      isOpen={!!reviewingItem}
+      onClose={() => setReviewingItem(null)}
+      reportId={reviewingItem?.reportId}
+      mode="history"
+      historyItem={reviewingItem}
+    />,
+    document.body,
+  );
+
   if (embedded) {
     return (
       <>
+        {reviewPanel}
         {isPending && (
           <tbody><tr><td colSpan={9} className="py-10 text-center text-xs text-gray-500">Loading…</td></tr></tbody>
         )}
@@ -256,13 +271,7 @@ export default function ApprovalHistoryPage({ rowFilter = null, outcome: fixedOu
         </div>
       )}
 
-      <ExpenseReviewPanel
-        isOpen={!!reviewingItem}
-        onClose={() => setReviewingItem(null)}
-        reportId={reviewingItem?.reportId}
-        mode="history"
-        historyItem={reviewingItem}
-      />
+      {reviewPanel}
     </div>
   );
 }

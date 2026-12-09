@@ -64,6 +64,7 @@ import { getTaxCalculation } from "../services/taxCalculationService";
 import { getBillingOccurrence } from "../services/billingOccurrenceService";
 import InvoiceDocument from "../components/invoice/InvoiceDocument";
 import InvoicePaymentBalance from "../components/payments/InvoicePaymentBalance";
+import { InvoiceReminderPanel } from "../components/reminders/ReminderUI";
 import { RECORD_LOCK_ACTION, RECORD_LOCK_RESOURCE } from "../services/recordLockService";
 import useRecordLock from "../hooks/useRecordLock";
 
@@ -917,6 +918,11 @@ export default function InvoiceDetail() {
         <InvoicePaymentBalance invoiceId={invoice.invoiceId} />
       )}
       */}
+
+      {/* Payment reminders of this invoice — sent invoices only (reminders exist once there is a receivable); Finance roles only. */}
+      {invoice?.invoiceId && (invoice?.invoiceStatus === "SENT" || deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT) && (
+        <InvoiceReminderPanel invoiceId={invoice.invoiceId} />
+      )}
 
       {/* Correction Section (Phase 2B & Phase 2C Non-Financial Correction) */}
       {invoice?.invoiceStatus === "REJECTED" && (

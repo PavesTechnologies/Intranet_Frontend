@@ -192,6 +192,7 @@ export function settlementReminders(advances = [], now = new Date()) {
         id: `reminder-${a.advanceId || a.id}`,
         advanceId: a.advanceId || a.id,
         reference: shortRef(a.advanceId || a.id),
+        purpose: a.purpose || a.title || "",
         outstanding,
         currencyCode: a.currencyCode,
         dueDate: a.settlementDueDate || a.settlement_due_date,
@@ -219,7 +220,8 @@ export function reminderItems(advances = [], now = new Date()) {
   return settlementReminders(advances, now).map((r) => ({
     reportId: r.advanceId,
     reportNumber: r.reference,
-    title: "Cash advance settlement",
+    title: r.purpose || "Cash advance",
+    kind: "Cash advance settlement",
     status: r.overdue ? "Overdue" : "Due soon",
     amount: r.outstanding,
     at: null,

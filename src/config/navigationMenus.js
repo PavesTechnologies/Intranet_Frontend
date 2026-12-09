@@ -36,89 +36,91 @@ export const resourceManagementSubmenu = [
   },
 ];
 
+const AR = "/account-receivable";
+
+/**
+ * Account Receivable menu: functional categories (first flyout) and their pages
+ * (second flyout). Dashboard and Configuration are direct links.
+ *
+ * Visibility is declared per item and applied by filterMenuByRole (a category
+ * disappears when none of its pages survive):
+ *  - allowedRoles AR_MAKER_ROLES   — Maker screens (Super Admin / Finance Executive)
+ *  - allowedRoles AR_CHECKER_ROLES — approvals (Finance Manager)
+ *  - allowedRoles AR_FINANCE_ROLES — screens the backend opens to Finance roles only
+ *  - no allowedRoles               — every AR user
+ *
+ * `match`: path prefixes (default: `to`) whose pages — including detail / edit
+ * sub-routes — highlight the item and its category.
+ */
 export const accountReceivableSubmenu = [
-  // Temporarily hidden — this is the only sidebar entry that opens
-  // /account-receivable/dashboard, and both the Maker and Checker submenus are
-  // derived from this list, so commenting it here removes it for every role.
-  // The route itself still exists in App.jsx; restore by uncommenting.
-  // { label: "Dashboard", to: "/account-receivable/dashboard" },
+  { label: "Dashboard", to: `${AR}/dashboard`, allowedRoles: AR_MAKER_ROLES },
   {
-    label: "Project Billing Setup",
-    to: "/account-receivable/project-billing-setup/overview",
-    // Child menu commented out, not deleted — the item renders as a single link
-    // to Overview for now. Both child routes still exist in App.jsx and remain
-    // reachable by URL. Restore by uncommenting the block below, unchanged:
-    // children: [
-    //   {
-    //     label: "Overview",
-    //     to: "/account-receivable/project-billing-setup/overview",
-    //   },
-    //   {
-    //     label: "Billing Config Workspace",
-    //     to: "/account-receivable/project-billing-setup/workspace",
-    //   },
-    // ],
-  },
-  {
-    label: "Billing Approvals",
-    to: "/account-receivable/billing-approvals",
-  },
-  {
-    label: "Billing Data Acquisition",
-    to: "/account-receivable/billing-data-acquisition/workspace",
-  },
-  {
-    label: "Tax Calculation",
-    to: "/account-receivable/tax-calculation",
-  },
-  {
-    label: "Invoice Generation",
-    to: "/account-receivable/invoice-generation",
-  },
-  {
-    label: "Invoice Approval",
-    to: "/account-receivable/invoice-approval",
+    label: "Billing & Invoicing",
+    children: [
+      // Overview links to the Billing Config Workspace ("+ Create Billing Setup"); both stay under this entry.
+      { label: "Project Billing Setup", to: `${AR}/project-billing-setup/overview`, match: [`${AR}/project-billing-setup`], allowedRoles: AR_MAKER_ROLES },
+      // Approvals are the Finance Manager's (Checker) billing/invoice pages.
+      { label: "Billing Approvals", to: `${AR}/billing-approvals`, allowedRoles: AR_CHECKER_ROLES },
+      { label: "Billing Data Acquisition", to: `${AR}/billing-data-acquisition/workspace`, match: [`${AR}/billing-data-acquisition`], allowedRoles: AR_MAKER_ROLES },
+      { label: "Tax Calculation", to: `${AR}/tax-calculation`, allowedRoles: AR_MAKER_ROLES },
+      { label: "Invoice Generation", to: `${AR}/invoice-generation`, match: [`${AR}/invoice-generation`, `${AR}/invoices`], allowedRoles: AR_MAKER_ROLES },
+      { label: "Invoice Approval", to: `${AR}/invoice-approval`, allowedRoles: AR_CHECKER_ROLES },
+    ],
   },
   {
     // Everything after an invoice is sent to the client.
-    label: "Receivables",
-    to: "/account-receivable/receivables",
+    label: "Receivables & Payments",
     children: [
-      { label: "Outstanding Receivables", to: "/account-receivable/receivables" },
-      // Received client emails (IMAP) — Finance roles only, as the backend enforces.
-      { label: "Incoming Client Emails", to: "/account-receivable/incoming-emails", allowedRoles: AR_FINANCE_ROLES },
-      { label: "Payment Confirmations", to: "/account-receivable/payment-confirmations", allowedRoles: AR_FINANCE_ROLES },
-      { label: "Payment Tracking", to: "/account-receivable/payment-tracking", allowedRoles: AR_FINANCE_ROLES },
-      { label: "Customer Issues", to: "/account-receivable/customer-issues", allowedRoles: AR_FINANCE_ROLES },
-      // Customer payment commitments and scheduled follow-ups — Finance roles only, as the backend enforces.
-      { label: "Promise-to-Pay", to: "/account-receivable/promise-to-pay", allowedRoles: AR_FINANCE_ROLES },
-      { label: "Customer Follow-ups", to: "/account-receivable/customer-follow-ups", allowedRoles: AR_FINANCE_ROLES },
-      { label: "Payments", to: "/account-receivable/payments" },
-      // Due-date aging reports and the customer ledger (dashboard, customer / invoice aging, overdue, ledger).
-      // Replaces the earlier "Customer Ledger & Aging" entry, whose page used a ledger endpoint the backend does not have.
-      { label: "Aging & Customer Ledger", to: "/account-receivable/outstanding-receivables", allowedRoles: AR_FINANCE_ROLES },
-      { label: "Credit & Debit Notes", to: "/account-receivable/adjustment-notes" },
-      { label: "Reminders & Collections", to: "/account-receivable/collections" },
+      // GET /api/v1/receivables/outstanding is @AnyFinanceRole — Finance roles only.
+      { label: "Outstanding Receivables", to: `${AR}/receivables`, allowedRoles: AR_FINANCE_ROLES },
+      { label: "Payment Tracking", to: `${AR}/payment-tracking`, allowedRoles: AR_FINANCE_ROLES },
+      { label: "Payment Confirmations", to: `${AR}/payment-confirmations`, allowedRoles: AR_FINANCE_ROLES },
+      // Customer payment commitments — Finance roles only, as the backend enforces.
+      { label: "Promise-to-Pay", to: `${AR}/promise-to-pay`, allowedRoles: AR_FINANCE_ROLES },
+      { label: "Payments", to: `${AR}/payments` },
+    ],
+  },
+  {
+    // Received client emails (IMAP), follow-ups and issues — Finance roles only, as the backend enforces.
+    label: "Customer Management",
+    children: [
+      { label: "Incoming Client Emails", to: `${AR}/incoming-emails`, allowedRoles: AR_FINANCE_ROLES },
+      { label: "Customer Follow-ups", to: `${AR}/customer-follow-ups`, allowedRoles: AR_FINANCE_ROLES },
+      { label: "Customer Issues", to: `${AR}/customer-issues`, allowedRoles: AR_FINANCE_ROLES },
+    ],
+  },
+  {
+    label: "Collections & Reminders",
+    children: [
+      { label: "Payment Reminders", to: `${AR}/payment-reminders`, allowedRoles: AR_FINANCE_ROLES },
+      { label: "Reminders & Collections", to: `${AR}/collections` },
+    ],
+  },
+  {
+    label: "Reports & Adjustments",
+    children: [
+      // Due-date aging reports, the customer ledger and collection performance (all tabs of one section).
+      { label: "Aging & Customer Ledger", to: `${AR}/outstanding-receivables`, match: [`${AR}/outstanding-receivables`, `${AR}/customer-ledger`], allowedRoles: AR_FINANCE_ROLES },
+      { label: "Credit & Debit Notes", to: `${AR}/adjustment-notes` },
+      // Read-only operations reconciliation (billing + payment checks) — Finance Manager, as the backend's default authority.
+      { label: "Reconciliation", to: `${AR}/operations/reconciliation`, allowedRoles: AR_CHECKER_ROLES },
     ],
   },
   {
     label: "Configuration",
-    to: "/account-receivable/master-data",
+    to: `${AR}/master-data`,
+    match: [`${AR}/master-data`, `${AR}/configurations`, `${AR}/configuration`, `${AR}/tax-configuration`],
+    allowedRoles: AR_MAKER_ROLES,
   },
 ];
 
-// Maker-Checker split of the AR submenu above.
-// Finance Manager (Checker) only gets Billing Approvals, Invoice Approval and the shared items.
-// Maker roles (Finance Executive / Super Admin / Admin) only get create/draft/workflow items with NO approvals.
-const CHECKER_ONLY_LABELS = ["Billing Approvals", "Invoice Approval"];
-// Post-invoice receivables work both roles need.
-const AR_SHARED_LABELS = ["Receivables"];
-export const accountReceivableMakerSubmenu = accountReceivableSubmenu.filter(
-  (item) => !CHECKER_ONLY_LABELS.includes(item.label),
-);
-export const accountReceivableCheckerSubmenu = accountReceivableSubmenu.filter(
-  (item) => CHECKER_ONLY_LABELS.includes(item.label) || AR_SHARED_LABELS.includes(item.label),
-);
+/** True when `pathname` is the item's page or one of its sub-pages (detail, edit, new…). */
+export const isArMenuItemActive = (item, pathname) =>
+  (item.match || (item.to ? [item.to] : [])).some((p) => pathname === p || pathname.startsWith(`${p}/`));
+
+/** The visible category (or top-level link) that owns `pathname`, if any. */
+export const findActiveArCategory = (menu, pathname) =>
+  menu.find((item) => (item.children ? item.children.some((c) => isArMenuItemActive(c, pathname)) : isArMenuItemActive(item, pathname))) || null;
 
 export const airsSubmenu = [
   { label: "Dashboard", to: "/ai-screening/dashboard" },
@@ -177,22 +179,15 @@ export const deliveryManagerResourceManagementSubmenu =
   );
 
 /**
- * Account Receivable submenu for the current user (Maker-Checker split).
- * - Maker AND Finance Manager: full submenu.
- * - Finance Manager only: approvals + shared receivables items.
- * - Everyone else (Super Admin, Finance Executive): maker items, no approvals.
+ * Account Receivable menu for the current user. The Maker-Checker split is
+ * declared on the items (see accountReceivableSubmenu):
+ * - Maker AND Finance Manager: everything.
+ * - Finance Manager only: approvals + the shared receivables pages.
+ * - Super Admin / Finance Executive: Maker pages, no approvals; Finance-only
+ *   pages (received emails, reminders…) for Finance Executive only.
  */
 export function getArSubmenu(hasRole) {
-  const isFinanceManager = hasRole(AR_CHECKER_ROLES);
-  const canSeeArMaker = hasRole(AR_MAKER_ROLES);
-  const menu =
-    canSeeArMaker && isFinanceManager
-      ? accountReceivableSubmenu
-      : isFinanceManager
-        ? accountReceivableCheckerSubmenu
-        : accountReceivableMakerSubmenu;
-  // Drops items that declare allowedRoles the user lacks (e.g. the received-email screens for Super Admin).
-  return filterMenuByRole(menu, hasRole);
+  return filterMenuByRole(accountReceivableSubmenu, hasRole);
 }
 
 /** True when the user can see the Account Receivable module at all. */

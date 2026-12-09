@@ -367,8 +367,11 @@ export function Budgets({ budgets, currency }) {
 
 // ---------------------------------------------------------------- lists
 
-/** Report rows (attention queue or activity timeline). `timeline` draws a connecting rail. */
-export function ItemList({ items, currency, linkFor, timeline = false, showEmployee = false, empty }) {
+/**
+ * Report rows (attention queue or activity timeline). `timeline` draws a connecting rail. `titleFirst` leads with what
+ * the record is (its title and type) instead of its reference number, for the employee's own lists.
+ */
+export function ItemList({ items, currency, linkFor, timeline = false, showEmployee = false, titleFirst = false, empty }) {
   const navigate = useNavigate();
   if (!items?.length) return <Empty text={empty} />;
   return (
@@ -386,6 +389,18 @@ export function ItemList({ items, currency, linkFor, timeline = false, showEmplo
             {timeline && (
               <span className="absolute left-[5px] top-4 h-[10px] w-[10px] rounded-full bg-[#0A0082] ring-4 ring-white" aria-hidden="true" />
             )}
+            {titleFirst ? (
+              <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="truncate text-sm font-semibold text-[#0a174e]" title={it.title}>{it.title || "Untitled"}</span>
+                  <StatusBadge label={it.status} size="sm" />
+                </div>
+                <p className="mt-0.5 truncate text-xs text-slate-500">
+                  {it.kind || "Expense report"}
+                  {it.note && <span className="text-slate-400"> · {it.note}</span>}
+                </p>
+              </div>
+            ) : (
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <span className="font-mono text-[11px] font-semibold text-[#0a174e]">{it.reportNumber}</span>
@@ -396,6 +411,7 @@ export function ItemList({ items, currency, linkFor, timeline = false, showEmplo
                 {it.note && <span className="text-slate-400"> · {it.note}</span>}
               </p>
             </div>
+            )}
             <div className="shrink-0 text-right">
               <p className="text-sm font-bold tabular-nums text-[#0a174e]">{formatMoney(it.amount, currency)}</p>
               <p className="text-[11px] text-slate-400">{timeAgo(it.at)}</p>

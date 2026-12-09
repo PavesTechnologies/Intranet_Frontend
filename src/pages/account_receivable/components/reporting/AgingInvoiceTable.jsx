@@ -16,6 +16,7 @@ const ALL = {
   invoiceAmount: "Invoice Amount",
   allocated: "Allocated Payments",
   outstanding: "Outstanding",
+  lastPayment: "Last Payment Date",
   daysOverdue: "Days Overdue",
   bucket: "Aging Bucket",
   paymentStatus: "Payment Status",
@@ -49,6 +50,7 @@ export function AgingInvoiceTable({ rows, loading, emptyMessage, onOpen, asOfDat
     invoiceAmount: <Money amount={r.invoiceAmount} currency={r.currency} />,
     allocated: <Money amount={r.allocatedAmount} currency={r.currency} />,
     outstanding: <Money amount={r.outstandingAmount} currency={r.currency} className="font-semibold text-slate-900" />,
+    lastPayment: <LastPaymentDate value={r.lastPaymentDate} />,
     daysOverdue: (
       <span className={`tabular-nums ${r.daysOverdue > 0 ? "font-semibold text-rose-700" : "text-slate-500"}`}>{r.daysOverdue ?? "—"}</span>
     ),
@@ -65,6 +67,11 @@ export function AgingInvoiceTable({ rows, loading, emptyMessage, onOpen, asOfDat
       emptyMessage={emptyMessage}
     />
   );
+}
+
+/** lastPaymentDate (Phase 7): null when no payment is applied on the reporting date — never a made-up date. */
+function LastPaymentDate({ value }) {
+  return value ? <span className="whitespace-nowrap">{formatDisplayDate(value)}</span> : <span className="text-xs text-slate-400">No payment applied</span>;
 }
 
 /** Read-only aging detail of one invoice on the reporting date. */
@@ -107,6 +114,7 @@ export function AgingInvoiceDialog({ invoice, asOfDate, onClose }) {
         {item("Invoice amount", <Money amount={r.invoiceAmount} currency={r.currency} />)}
         {item("Allocated payments", <Money amount={r.allocatedAmount} currency={r.currency} />)}
         {item("Outstanding", <Money amount={r.outstandingAmount} currency={r.currency} className="text-base font-bold" />)}
+        {item("Last payment date", <LastPaymentDate value={r.lastPaymentDate} />)}
         {item("Days overdue", r.daysOverdue ?? "—")}
         {item("Aging bucket", <AgingBucketBadge bucket={r.agingBucket} />)}
         {item("Payment status", <PaymentStatusBadge status={r.paymentStatus} />)}

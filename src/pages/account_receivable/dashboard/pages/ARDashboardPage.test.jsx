@@ -12,6 +12,11 @@ vi.mock("../services/arDashboardService", () => ({
   getDashboardErrorMessage: (err, fallback) => err?.response?.data?.message || fallback,
 }));
 vi.mock("../../../../components/toastfy/toast", () => ({ showStatusToast: vi.fn() }));
+// The page reads the user's roles (the collections report link is Finance-only); the app always has the provider.
+const auth = { roles: ["FINANCE_EXECUTIVE"] };
+vi.mock("../../../../contexts/AuthContext", () => ({
+  useAuth: () => ({ user: null, hasRole: (allowed) => allowed.some((r) => auth.roles.includes(String(r).toUpperCase())) }),
+}));
 // Recharts needs real layout; the chart panels are covered by their own rendering, not by jsdom.
 vi.mock("../components/InvoicingTrendChart", () => ({ default: () => <section aria-label="invoicing trend" /> }));
 vi.mock("../components/BillingModelChart", () => ({ default: () => <section aria-label="billing model mix" /> }));
@@ -294,5 +299,106 @@ describe("ARDashboardPage", () => {
     const activity = await screen.findByRole("region", { name: "Recent Activity" });
     expect(within(activity).getByText("Invoice approved")).toBeInTheDocument();
     expect(within(activity).getByText("INV-20261027153547")).toBeInTheDocument();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Phase 7: collections from kpis.collections                           */
+/* ------------------------------------------------------------------ */
+
+const perf = (over = {}) => ({
+  currency: "USD", openingReceivables: 5000, invoiced: 2000, cashCollected: 3000, paymentsCollected: 2, cashApplied: 2500,
+  closingReceivables: 4500, collectionRatePercent: 35.71, dsoDays: 15.75, invoicesSettled: 2, averageDaysToPay: 21.5,
+  medianDaysToPay: 21.5, invoicesDue: 4, invoicesPaidByDueDate: 1, paidByDueDatePercent: 25, ...over,
+});
+const withCollections = (collections) => ({ ...SUMMARY, kpis: { ...SUMMARY.kpis, collections } });
+
+describe("ARDashboardPage collections", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    auth.roles = ["FINANCE_EXECUTIVE"];
+    getDashboardInvoices.mockResolvedValue(ROWS);
+  });
+
+  it("shows one currency's collected cash, collection rate, DSO and the reporting period", async () => {
+    getDashboardSummary.mockResolvedValue(
+      withCollections({
+        tracked: true, reason: null, collected: [{ currencyCode: "USD", amount: 3000 }], collectionRate: 35.71, dsoDays: 15.75,
+        periodStart: [2026, 10, 1], periodEnd: [2026, 10, 27], byCurrency: [perf()],
+      })
+    );
+    await renderPage();
+    const section = screen.getByRole("region", { name: "Collections" });
+    expect(within(section).getByText(/Reporting period: 01 Oct 2026 – 27 Oct 2026/)).toBeInTheDocument();
+    expect(within(screen.getByTestId("collections-collected")).getByText("$3,000.00")).toBeInTheDocument();
+    expect(within(screen.getByTestId("collections-rate")).getByText("35.71%")).toBeInTheDocument();
+    expect(within(screen.getByTestId("collections-dso")).getByText("15.8 days")).toBeInTheDocument();
+    expect(within(section).getByRole("link", { name: "View collection performance" })).toHaveAttribute(
+      "href",
+      "/account-receivable/outstanding-receivables/collection-performance"
+    );
+    // Existing KPI cards are unchanged.
+    expect(within(kpis()).getByText("Total Outstanding AR")).toBeInTheDocument();
+    expect(within(kpis()).getByText("Overdue Exposure")).toBeInTheDocument();
+    expect(screen.queryByTestId("collections-not-tracked")).not.toBeInTheDocument();
+  });
+
+  it("lists several currencies separately, with ratios per currency and never a combined total", async () => {
+    getDashboardSummary.mockResolvedValue(
+      withCollections({
+        tracked: true,
+        reason: "Several currencies in the period: collection rate and DSO are given per currency in byCurrency.",
+        collected: [{ currencyCode: "USD", amount: 3000 }, { currencyCode: "INR", amount: 50000 }],
+        collectionRate: null, dsoDays: null, periodStart: [2026, 10, 1], periodEnd: [2026, 10, 27],
+        byCurrency: [perf(), perf({ currency: "INR", cashCollected: 50000, cashApplied: 40000, collectionRatePercent: 80, dsoDays: null })],
+      })
+    );
+    await renderPage();
+    const collected = screen.getByTestId("collections-collected");
+    expect(within(collected).getByText("$3,000.00")).toBeInTheDocument();
+    expect(within(collected).getByText("₹50,000.00")).toBeInTheDocument();
+    expect(within(screen.getByTestId("collections-rate")).getByText("Per currency")).toBeInTheDocument();
+    const table = screen.getByRole("table", { name: "Collections by currency" });
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    expect(within(table).getByText("80.00%")).toBeInTheDocument();
+    expect(within(table).getByText("N/A")).toBeInTheDocument();
+    expect(screen.getByText(/given per currency in byCurrency/)).toBeInTheDocument();
+  });
+
+  it("shows null single-currency metrics as N/A, not zero", async () => {
+    getDashboardSummary.mockResolvedValue(
+      withCollections({
+        tracked: true, reason: null, collected: [{ currencyCode: "USD", amount: 0 }], collectionRate: null, dsoDays: null,
+        periodStart: [2026, 10, 1], periodEnd: [2026, 10, 27], byCurrency: [perf({ collectionRatePercent: null, dsoDays: null })],
+      })
+    );
+    await renderPage();
+    expect(within(screen.getByTestId("collections-rate")).getByText("N/A")).toBeInTheDocument();
+    expect(within(screen.getByTestId("collections-dso")).getByText("N/A")).toBeInTheDocument();
+    expect(within(screen.getByTestId("collections-rate")).queryByText("0%")).not.toBeInTheDocument();
+  });
+
+  it("shows the backend reason when collections are not tracked", async () => {
+    getDashboardSummary.mockResolvedValue(
+      withCollections({
+        tracked: false, reason: "Collection figures cannot be calculated for this date: toDate cannot be in the future.",
+        collected: [], byCurrency: [], periodStart: [2026, 10, 1], periodEnd: [2026, 10, 27],
+      })
+    );
+    await renderPage();
+    const note = screen.getByTestId("collections-not-tracked");
+    expect(note).toHaveTextContent("toDate cannot be in the future.");
+    expect(note).toHaveTextContent("01 Oct 2026 – 27 Oct 2026");
+    expect(screen.queryByRole("region", { name: "Collections" })).not.toBeInTheDocument();
+  });
+
+  it("does not link the Finance-only report for other roles", async () => {
+    auth.roles = ["SUPER_ADMIN"];
+    getDashboardSummary.mockResolvedValue(
+      withCollections({ tracked: true, collected: [{ currencyCode: "USD", amount: 1 }], collectionRate: 1, dsoDays: 1, byCurrency: [perf()] })
+    );
+    await renderPage();
+    expect(screen.getByRole("region", { name: "Collections" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "View collection performance" })).not.toBeInTheDocument();
   });
 });

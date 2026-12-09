@@ -33,16 +33,104 @@ export const TONE_CLASSES = {
 export const statusTone = (status) => STATUS_TONE[status] || "neutral";
 export const statusLabel = (status) => SUPP_STATUS_LABEL[status] || status || "—";
 
-/** The five summary cards. Pending Approval counts both manager and Finance review. */
+/**
+ * Where a claim stands, in the employee's words. Every status falls in exactly one stage, so the stage counts always add
+ * up to the total number of claims.
+ */
+export const STAGES = [
+  { key: "ACTION", label: "Needs your action", hint: "Drafts to finish and questions to answer", tone: "warning",
+    statuses: [SUPP_STATUS.DRAFT, SUPP_STATUS.CLARIFICATION_REQUIRED] },
+  { key: "APPROVAL", label: "In approval", hint: "With your manager or Finance", tone: "info",
+    statuses: [SUPP_STATUS.PENDING_MANAGER, SUPP_STATUS.PENDING_FINANCE] },
+  { key: "PAYING", label: "Approved, being paid", hint: "Payment is being released", tone: "info",
+    statuses: [SUPP_STATUS.APPROVED, SUPP_STATUS.PAYMENT_PENDING] },
+  { key: "PAID", label: "Paid", hint: "Credited or set off against your advance", tone: "success",
+    statuses: [SUPP_STATUS.SETTLED] },
+  { key: "CLOSED", label: "Rejected or cancelled", hint: "Closed without payment", tone: "muted",
+    statuses: [SUPP_STATUS.MANAGER_REJECTED, SUPP_STATUS.FINANCE_REJECTED, SUPP_STATUS.CANCELLED] },
+];
+
+export const stageOf = (status) => STAGES.find((s) => s.statuses.includes(status))?.key || "ACTION";
+
+/** Claim count and amount per stage, plus the total. The stages cover every status, so they tally to the total. */
 export function summarizeClaims(claims = []) {
-  const count = (...statuses) => claims.filter((c) => statuses.includes(c.status)).length;
-  return {
-    total: claims.length,
-    draft: count(SUPP_STATUS.DRAFT),
-    pendingApproval: count(SUPP_STATUS.PENDING_MANAGER, SUPP_STATUS.PENDING_FINANCE),
-    clarification: count(SUPP_STATUS.CLARIFICATION_REQUIRED),
-    settled: count(SUPP_STATUS.SETTLED),
-  };
+  const byStage = Object.fromEntries(STAGES.map((s) => [s.key, { count: 0, amount: 0 }]));
+  for (const c of claims) {
+    const bucket = byStage[stageOf(c.status)];
+    bucket.count += 1;
+    bucket.amount += Number(c.totalAmount || 0);
+  }
+  return { total: claims.length, byStage };
+}
+
+/** What the claim is for: the original report's title and trip or period, never just its reference number. */
+export function claimPurpose(claim, reportTitleById = {}) {
+  const title = claim?.reportTitle || reportTitleById[claim?.reportId] || "Expense report";
+  const fmt = (d) => new Date(d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  let period = "";
+  if (claim?.reportTripStart && claim?.reportTripEnd && claim.reportTripStart !== claim.reportTripEnd) {
+    period = `${fmt(claim.reportTripStart)} – ${fmt(claim.reportTripEnd)}`;
+  } else if (claim?.reportTripStart || claim?.reportTripEnd) {
+    period = fmt(claim.reportTripStart || claim.reportTripEnd);
+  }
+  return { title, period, costCenter: claim?.costCenterName || "" };
+}
+
+/** The missing expenses in a few words: the first two merchants or descriptions, then how many more. */
+export function expenseSummary(claim) {
+  const items = Array.isArray(claim?.items) ? claim.items : [];
+  if (items.length === 0) return { count: 0, text: "No expenses added yet" };
+  const names = [...new Set(items.map((i) => (i.merchantName || i.description || "").trim()).filter(Boolean))];
+  const shown = names.slice(0, 2).join(", ");
+  const more = items.length - Math.min(names.length, 2);
+  const countText = `${items.length} expense${items.length === 1 ? "" : "s"}`;
+  if (!shown) return { count: items.length, text: countText };
+  return { count: items.length, text: more > 0 ? `${shown} +${more} more` : shown, countText };
+}
+
+/** The four steps every claim goes through, shown as a small tracker on each row. */
+export const PROGRESS_STEPS = ["Submitted", "Manager", "Finance", "Paid"];
+
+/**
+ * Where the claim is now and what happens next. `done` is how many steps are complete; `stopped` marks a claim that
+ * ended without payment.
+ */
+export function claimProgress(claim) {
+  const status = claim?.status;
+  const offset = Number(claim?.advanceOffsetAmount || 0);
+  const total = Number(claim?.totalAmount || 0);
+  switch (status) {
+    case SUPP_STATUS.DRAFT:
+      return { done: 0, label: "Draft", hint: (claim?.items || []).length ? "Finish and submit it" : "Add the missing expenses", tone: "warning" };
+    case SUPP_STATUS.CLARIFICATION_REQUIRED:
+      return { done: 1, label: "Your reply needed", hint: "Answer the question and resubmit", tone: "warning" };
+    case SUPP_STATUS.PENDING_MANAGER:
+      return { done: 1, label: "With your manager", hint: "Waiting for approval", tone: "info" };
+    case SUPP_STATUS.PENDING_FINANCE:
+      return { done: 2, label: "With Finance", hint: "Manager approved", tone: "info" };
+    case SUPP_STATUS.APPROVED:
+    case SUPP_STATUS.PAYMENT_PENDING:
+      return {
+        done: 3,
+        label: "Approved",
+        hint: claim?.paymentStatus === "REQUESTED" ? "Payment in process" : "Payment being arranged",
+        tone: "info",
+      };
+    case SUPP_STATUS.SETTLED: {
+      let hint = "Credited to your bank";
+      if (offset > 0 && offset >= total) hint = "Set off against your advance";
+      else if (offset > 0) hint = "Part set off against advance, rest credited";
+      return { done: 4, label: "Paid", hint, tone: "success", reference: claim?.paymentReference || "" };
+    }
+    case SUPP_STATUS.MANAGER_REJECTED:
+      return { done: 1, label: "Rejected by manager", hint: "Not paid", tone: "danger", stopped: true };
+    case SUPP_STATUS.FINANCE_REJECTED:
+      return { done: 2, label: "Rejected by Finance", hint: "Not paid", tone: "danger", stopped: true };
+    case SUPP_STATUS.CANCELLED:
+      return { done: 0, label: "Cancelled", hint: "Closed by you", tone: "muted", stopped: true };
+    default:
+      return { done: 0, label: statusLabel(status), hint: "", tone: "neutral" };
+  }
 }
 
 /** Payment progress from the API's paymentStatus: NONE until Finance approves, REQUESTED once AP has the payment, PAID after AP confirms. */
@@ -56,19 +144,10 @@ export function paymentInfo(claim) {
   return { label: "Not started", tone: "muted", reference: "" };
 }
 
-/** The status filter's choices, in the order a claim moves through them. */
+/** The filter's choices: one per stage, in the order a claim moves through them. */
 export const STATUS_FILTER_OPTIONS = [
-  { value: "ALL", label: "All statuses" },
-  { value: SUPP_STATUS.DRAFT, label: statusLabel(SUPP_STATUS.DRAFT) },
-  { value: SUPP_STATUS.PENDING_MANAGER, label: statusLabel(SUPP_STATUS.PENDING_MANAGER) },
-  { value: SUPP_STATUS.PENDING_FINANCE, label: statusLabel(SUPP_STATUS.PENDING_FINANCE) },
-  { value: SUPP_STATUS.CLARIFICATION_REQUIRED, label: statusLabel(SUPP_STATUS.CLARIFICATION_REQUIRED) },
-  { value: SUPP_STATUS.APPROVED, label: statusLabel(SUPP_STATUS.APPROVED) },
-  { value: SUPP_STATUS.PAYMENT_PENDING, label: statusLabel(SUPP_STATUS.PAYMENT_PENDING) },
-  { value: SUPP_STATUS.SETTLED, label: statusLabel(SUPP_STATUS.SETTLED) },
-  { value: SUPP_STATUS.MANAGER_REJECTED, label: statusLabel(SUPP_STATUS.MANAGER_REJECTED) },
-  { value: SUPP_STATUS.FINANCE_REJECTED, label: statusLabel(SUPP_STATUS.FINANCE_REJECTED) },
-  { value: SUPP_STATUS.CANCELLED, label: statusLabel(SUPP_STATUS.CANCELLED) },
+  { value: "ALL", label: "All claims" },
+  ...STAGES.map((s) => ({ value: s.key, label: s.label })),
 ];
 
 export const SORT_OPTIONS = [
@@ -79,16 +158,20 @@ export const SORT_OPTIONS = [
 ];
 
 /**
- * Search matches the claim reference or the original report reference. The API has no filter or paging for this list,
- * so the claims already returned are filtered and sorted here.
+ * Search matches what the claim is for (report title, cost center), its expenses (merchant, description) and, for
+ * anyone who has one, the claim or report number. The filter is by stage. The API has no filter or paging for this
+ * list, so the claims already returned are filtered and sorted here.
  */
-export function filterAndSortClaims(claims = [], { search = "", status = "ALL", sort = "created-desc" } = {}) {
+export function filterAndSortClaims(claims = [], { search = "", status = "ALL", sort = "created-desc", reportTitleById = {} } = {}) {
   const query = search.trim().toLowerCase();
   const option = SORT_OPTIONS.find((o) => o.value === sort) || SORT_OPTIONS[0];
   const rows = claims.filter((c) => {
-    if (status !== "ALL" && c.status !== status) return false;
+    if (status !== "ALL" && stageOf(c.status) !== status) return false;
     if (!query) return true;
-    return [c.claimNumber, c.reportNumber].some((v) => String(v || "").toLowerCase().includes(query));
+    const items = Array.isArray(c.items) ? c.items : [];
+    const purpose = claimPurpose(c, reportTitleById);
+    return [purpose.title, purpose.costCenter, c.claimNumber, c.reportNumber, ...items.flatMap((i) => [i.merchantName, i.description])]
+      .some((v) => String(v || "").toLowerCase().includes(query));
   });
   const keyOf = option.key === "amount"
     ? (c) => Number(c.totalAmount || 0)

@@ -66,7 +66,7 @@ export default function EmployeeMoneyFlow({ data, config, currency, approvals = 
           className={`${ANCHOR_CLASS} xl:col-span-2`}
           {...anchorProps(SECTION.needsYou)}
         >
-          <ItemList items={attention} currency={currency} linkFor={(it) => it.to || config.link(it)} empty={config.attentionEmpty} />
+          <ItemList items={attention} currency={currency} titleFirst linkFor={(it) => it.to || config.link(it)} empty={config.attentionEmpty} />
         </SectionCard>
       </div>
 

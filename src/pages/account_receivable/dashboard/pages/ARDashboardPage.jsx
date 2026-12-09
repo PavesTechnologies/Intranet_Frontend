@@ -9,7 +9,6 @@ import {
   FileClock,
   FileText,
   FolderKanban,
-  Info,
   Layers,
   RefreshCw,
   ShieldCheck,
@@ -25,6 +24,9 @@ import BillingModelChart from "../components/BillingModelChart";
 import PriorityWorklist from "../components/PriorityWorklist";
 import InvoiceLedger from "../components/InvoiceLedger";
 import RecentActivityCard from "../components/RecentActivityCard";
+import CollectionsCard from "../components/CollectionsCard";
+import useInboxRoles from "../../components/inbox/useInboxRoles";
+import { REPORTING_PATHS } from "../../components/reporting/ReportingUI";
 import SegmentedControl from "../components/SegmentedControl";
 import { useArDashboard } from "../hooks/useArDashboard";
 import { useDashboardFilters } from "../hooks/useDashboardFilters";
@@ -276,6 +278,8 @@ function DashboardSkeleton() {
 export default function ARDashboardPage() {
   const { filters, setFilter, toggleSort, resetLedgerFilters } = useDashboardFilters();
   const { summary, loading, refreshing, error, refresh } = useArDashboard(filters.period);
+  // Collection Performance is a Finance-role report (backend @AnyFinanceRole).
+  const { isFinance } = useInboxRoles();
   const [ledgerReloadKey, setLedgerReloadKey] = useState(0);
   const ledger = useDashboardInvoices(filters.view, filters.q, ledgerReloadKey);
 
@@ -345,6 +349,12 @@ export default function ARDashboardPage() {
       <>
         <KpiGrid kpis={kpis} />
 
+        <CollectionsCard
+          collections={summary.kpis.collections}
+          canOpenReport={isFinance}
+          reportPath={REPORTING_PATHS.performance}
+        />
+
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           <PriorityWorklist items={worklist} className="lg:col-span-7 xl:col-span-8" />
           <AgingSchedule
@@ -403,19 +413,6 @@ export default function ARDashboardPage() {
           </>
         }
       />
-
-      {summary && !summary.kpis.collections?.tracked ? (
-        <div
-          role="note"
-          className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs leading-relaxed text-slate-700"
-        >
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" aria-hidden="true" />
-          <p>
-            Amounts are shown per currency. Collected cash, DSO and collection rate will appear once payments are
-            recorded in AR.
-          </p>
-        </div>
-      ) : null}
 
       {content}
 

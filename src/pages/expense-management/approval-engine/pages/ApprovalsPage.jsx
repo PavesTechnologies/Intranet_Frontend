@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, ClipboardCheck, Clock, Inbox, Layers, RefreshCw, XCircle } from "lucide-react";
+import { CheckCircle2, ClipboardCheck, Clock, Inbox, Layers, XCircle } from "lucide-react";
 
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import Pagination from "@/components/Pagination/pagination";
@@ -306,7 +306,6 @@ export default function ApprovalsPage({ embedded = false }) {
   const cashTotal = (cashAdvancePendingQuery.data ?? 0) + (cashAdvanceApprovedQuery.data ?? 0) + (cashAdvanceRejectedQuery.data ?? 0);
   const suppTotal = (suppPendingQuery.data ?? 0) + (suppApprovedQuery.data ?? 0) + (suppRejectedQuery.data ?? 0);
   const pct = (n) => (decided > 0 ? Math.round((n / decided) * 100) : null);
-  const isRefreshing = queueQuery.isFetching || approvedQuery.isFetching || rejectedQuery.isFetching;
 
   // -----------------------------
   // Tabs: each is also a summary card, so the numbers and the list never disagree about what is selected.
@@ -393,14 +392,6 @@ export default function ApprovalsPage({ embedded = false }) {
               </span>
             )}
           </p>
-          <button
-            type="button"
-            onClick={handleReload}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0A0082] transition hover:border-[#0A0082]/30"
-          >
-            <RefreshCw size={13} className={isRefreshing ? "animate-spin" : ""} aria-hidden="true" />
-            Refresh approvals
-          </button>
         </div>
       )}
 
