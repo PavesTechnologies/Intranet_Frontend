@@ -497,6 +497,18 @@ describe("Payment Tracking dashboard", () => {
     api.get.mockImplementation((url, config) => {
       const status = config?.params?.status;
       if (url.endsWith("/api/v1/payment-confirmations")) return Promise.resolve(ok([{ paymentConfirmationId: CONF_ID }]));
+      // Phase 7: the tile shows the backend's totals per currency over every customer, not a client-side sum.
+      if (url.endsWith("/api/v1/payments/unapplied")) {
+        return Promise.resolve(
+          ok({
+            payments: { content: [], page: 0, size: 1, totalElements: 2, totalPages: 2, first: true, last: false },
+            totalsByCurrency: [
+              { currency: "INR", paymentCount: 1, unappliedAmount: 1000 },
+              { currency: "USD", paymentCount: 1, unappliedAmount: 250.5 },
+            ],
+          })
+        );
+      }
       if (url.endsWith("/api/v1/payments") && status === "POSTED") {
         return Promise.resolve(
           ok([
@@ -514,7 +526,8 @@ describe("Payment Tracking dashboard", () => {
     renderAt("/pt", "/pt", <PaymentTracking />);
     expect(await screen.findByText("INR 1,000.00")).toBeInTheDocument();
     expect(screen.getByText("USD 250.50")).toBeInTheDocument();
-    expect(screen.getByText("2 posted payments")).toBeInTheDocument();
+    expect(screen.getByText("2 posted payments · all customers")).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith(expect.stringMatching(/\/payments\/unapplied$/), expect.objectContaining({ params: { page: 0, size: 1 } }));
     const draftTile = screen.getByText("Draft Payments").closest("div.relative");
     expect(within(draftTile).getByText("2")).toBeInTheDocument();
   });

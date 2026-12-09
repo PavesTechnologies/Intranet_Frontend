@@ -412,7 +412,7 @@ describe("Customer issue workflow", () => {
 describe("AR navigation", () => {
   const childLabels = (roles) => {
     const hasRole = (allowed) => allowed.some((r) => roles.includes(r));
-    return getArSubmenu(hasRole).find((i) => i.label === "Receivables")?.children.map((c) => c.label) || [];
+    return getArSubmenu(hasRole).flatMap((i) => (i.children || []).map((c) => c.label));
   };
 
   it("shows the received-email screens to Finance roles only", () => {
@@ -423,6 +423,9 @@ describe("AR navigation", () => {
     expect(childLabels(["Super_Admin"])).not.toContain("Payment Tracking");
     expect(childLabels(["Finance_Manager"])).toContain("Customer Issues");
     expect(childLabels(["Super_Admin"])).not.toContain("Incoming Client Emails");
-    expect(childLabels(["Super_Admin"])).toContain("Outstanding Receivables");
+    // GET /api/v1/receivables/outstanding is @AnyFinanceRole: Super Admin would only get a 403.
+    expect(childLabels(["Super_Admin"])).not.toContain("Outstanding Receivables");
+    expect(childLabels(["Finance_Executive"])).toContain("Outstanding Receivables");
+    expect(childLabels(["Finance_Manager"])).toContain("Outstanding Receivables");
   });
 });
