@@ -31,7 +31,7 @@ import Modal from "../../../components/Modal/modal";
 import { showStatusToast } from "../../../components/toastfy/toast";
 import { useAuth } from "../../../contexts/AuthContext";
 import { ROLES } from "../../../config/sidebarConfig";
-import { formatCurrency, formatDisplayDate, formatDisplayDateTime } from "../utils/format";
+import { formatCurrency, formatDateTime24, formatDisplayDate, formatDisplayDateTime } from "../utils/format";
 import {
   getInvoice,
   submitInvoiceForApproval,
@@ -881,15 +881,7 @@ export default function InvoiceDetail() {
                 <div className="space-y-0.5 text-xs text-slate-600">
                   <p>
                     <span className="font-semibold text-slate-700">Sent On: </span>
-                    {deliveryState.sentAt
-                      ? new Date(deliveryState.sentAt).toLocaleString("en-IN", {
-                        day: "2-digit",
-                        month: "short",
-                        year: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })
-                      : "—"}
+                    {formatDateTime24(deliveryState.sentAt)}
                   </p>
                   <p>
                     <span className="font-semibold text-slate-700">Sent By: </span>
