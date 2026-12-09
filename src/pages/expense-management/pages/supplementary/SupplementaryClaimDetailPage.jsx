@@ -93,6 +93,8 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
   // The edited expense is tracked by id and read from the claim, so the drawer always shows the latest receipts.
   const [editingId, setEditingId] = useState(null);
   const [deletingItem, setDeletingItem] = useState(null);
+  // Cancelling closes the claim and detaches its receipts, and can't be undone, so it is confirmed first.
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   // Search and sort over the claim's expenses, as on the expense report.
   const [itemSearch, setItemSearch] = useState("");
   const [itemSort, setItemSort] = useState("date-desc");
@@ -255,6 +257,21 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
         variant="danger"
       />
 
+      <ConfirmationModal
+        isOpen={confirmingCancel}
+        title="Cancel Claim"
+        message={`Cancel claim ${claim.claimNumber || ""}? It will be closed and can't be reopened. Your original report is not changed.`}
+        confirmText="Cancel Claim"
+        cancelText="Keep Claim"
+        onConfirm={async () => {
+          await runAction(() => supplementaryClaimService.cancel(claimId), "Claim cancelled.");
+          setConfirmingCancel(false);
+        }}
+        onCancel={() => setConfirmingCancel(false)}
+        isLoading={busy}
+        variant="danger"
+      />
+
       {/* The claim at the top, laid out like an expense report: status, total, actions, facts and the five steps. */}
       <ClaimHeroCard
         claim={claim}
@@ -267,7 +284,7 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
             onAcknowledge={() => runAction(() => supplementaryClaimService.acknowledge(claimId), "Acknowledged. This does not approve the claim.")}
             onSubmit={() => runAction(() => supplementaryClaimService.submit(claimId), "Submitted to your manager.")}
             onResubmit={() => runAction(() => supplementaryClaimService.resubmit(claimId), "Resubmitted.")}
-            onCancel={() => runAction(() => supplementaryClaimService.cancel(claimId), "Claim cancelled.")}
+            onCancel={() => setConfirmingCancel(true)}
           />
         ) : null}
         notice={claim.createdOnBehalf ? (

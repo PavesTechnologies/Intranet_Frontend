@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { RefreshCw, AlertCircle } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import SearchInput from "@/components/filter/Searchbar";
@@ -9,7 +9,7 @@ import CashAdvanceApprovalsList from "@/pages/expense-management/approval-engine
 
 export default function CashAdvanceApprovalsPage() {
   const [activeTab, setActiveTab] = useState("pending");
-  const [reloadKey, setReloadKey] = useState(0);
+  const [reloadKey] = useState(0);
   const [searchTerm, setSearchTerm] = useState("");
 
   const breadcrumbs = [
@@ -25,10 +25,6 @@ export default function CashAdvanceApprovalsPage() {
       label: "My Approvals",
     },
   ];
-
-  const handleReload = () => {
-    setReloadKey((prev) => prev + 1);
-  };
 
   const statusFilterOptions = [
     {
@@ -60,15 +56,6 @@ export default function CashAdvanceApprovalsPage() {
             your team.
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={handleReload}
-          title="Reload current tab data"
-          className="self-start rounded-md p-2 text-gray-500 transition hover:bg-gray-100 hover:text-blue-600 lg:self-auto"
-        >
-          <RefreshCw size={16} />
-        </button>
       </div>
 
       <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">

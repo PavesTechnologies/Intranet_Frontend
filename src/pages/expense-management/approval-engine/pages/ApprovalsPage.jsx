@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, ClipboardCheck, Clock, Inbox, Layers, RefreshCw, XCircle } from "lucide-react";
+import { CheckCircle2, ClipboardCheck, Clock, Inbox, Layers, XCircle } from "lucide-react";
 
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import Pagination from "@/components/Pagination/pagination";
@@ -10,6 +10,7 @@ import FinanceVerificationApprovalsList, { FINANCE_APPROVALS_PAGE_SIZE } from ".
 import { useFinanceQueue } from "@/pages/expense-management/pages/finance/hooks/useFinanceVerification";
 import SupplementaryApprovalsList, { SUPP_APPROVALS_KEY, supplementaryApprovalsQuery } from "../components/SupplementaryApprovalsList";
 import MyDelegateCard from "../components/MyDelegateCard";
+import CardRequestApprovals from "../components/CardRequestApprovals";
 import { useMyQueue, useMyHistory } from "../hooks/useApprovalWorkflow";
 import TableFilterBar from "@/pages/expense-management/components/common/TableFilterBar";
 import { HeroQuickActions } from "@/pages/expense-management/components/dashboard/DashboardHero";
@@ -305,7 +306,6 @@ export default function ApprovalsPage({ embedded = false }) {
   const cashTotal = (cashAdvancePendingQuery.data ?? 0) + (cashAdvanceApprovedQuery.data ?? 0) + (cashAdvanceRejectedQuery.data ?? 0);
   const suppTotal = (suppPendingQuery.data ?? 0) + (suppApprovedQuery.data ?? 0) + (suppRejectedQuery.data ?? 0);
   const pct = (n) => (decided > 0 ? Math.round((n / decided) * 100) : null);
-  const isRefreshing = queueQuery.isFetching || approvedQuery.isFetching || rejectedQuery.isFetching;
 
   // -----------------------------
   // Tabs: each is also a summary card, so the numbers and the list never disagree about what is selected.
@@ -392,14 +392,6 @@ export default function ApprovalsPage({ embedded = false }) {
               </span>
             )}
           </p>
-          <button
-            type="button"
-            onClick={handleReload}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0A0082] transition hover:border-[#0A0082]/30"
-          >
-            <RefreshCw size={13} className={isRefreshing ? "animate-spin" : ""} aria-hidden="true" />
-            Refresh approvals
-          </button>
         </div>
       )}
 
@@ -477,6 +469,9 @@ export default function ApprovalsPage({ embedded = false }) {
       {/* Delegate: only relevant while there is a queue to cover */}
       {(activeTab === "pending" || activeTab === "all") && <MyDelegateCard />}
 
+      {/* Company card requests from direct reports: the manager approves them before they reach Finance. */}
+      <CardRequestApprovals reloadKey={reloadKey} />
+
       {/* Filters: one per table column, the same bar as My Expenses and My Advances. The cards above choose the status. */}
       <TableFilterBar
         filters={[
@@ -528,11 +523,13 @@ export default function ApprovalsPage({ embedded = false }) {
                 Actions has a fixed width wide enough for four icon buttons, so they never wrap onto a second line. */}
             <colgroup>
               {/* Type holds the row checkbox and the widest badge ("Advance settlement") without overlapping Employee. */}
-              <col className="w-[15%]" />
-              <col className="w-[12%]" />
-              <col className="w-[18%]" />
-              <col className="w-[8%]" />
-              <col className="w-[11%]" />
+              <col className="w-[164px]" />
+              <col className="w-[13%]" />
+              <col className="w-[24%]" />
+              {/* Cost Center and Status are wide enough for "Engineering" and the longest pill ("Pending manager"),
+                  so the pill never runs into the Requested amount. */}
+              <col className="w-[10%]" />
+              <col className="w-[13%]" />
               <col className="w-[10%]" />
               <col className="w-[10%]" />
               <col className="w-[9%]" />
@@ -649,6 +646,7 @@ export default function ApprovalsPage({ embedded = false }) {
             .approvals-table > tbody > tr { background: #fff !important; border-bottom: 1px solid #EEF0F6; transition: background-color .15s ease; }
             .approvals-table > tbody > tr:hover { background: #F8F9FD !important; }
             .approvals-table > tbody > tr > td:not([colspan]) { padding: 14px 12px !important; vertical-align: middle; }
+            .approvals-table > thead > tr > th { padding-left: 12px !important; padding-right: 12px !important; vertical-align: middle; }
             .approvals-table > tbody > tr > td[title="Shown for cash advances only"] { color: #CBD5E1; }
           `}</style>
           </div>

@@ -250,7 +250,18 @@ function MemberRows({ members, total, currency, onOpen }) {
               >
                 <td className="px-2 py-2.5">
                   <p className="font-semibold text-slate-900">
-                    {m.name || m.employeeId}
+                    {/* The name is a real button so keyboard and screen-reader users can open the member too. */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpen(m.employeeId);
+                      }}
+                      aria-label={`Open ${m.name || m.employeeId}'s expense reports`}
+                      className="rounded text-left hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                    >
+                      {m.name || m.employeeId}
+                    </button>
                     {inactive && <span className="ml-2 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">{humanizeEnum(m.employmentStatus)}</span>}
                   </p>
                   <p className="text-[10px] text-slate-400">{[m.email, m.employeeId].filter(Boolean).join(" · ")}</p>

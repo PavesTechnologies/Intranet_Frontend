@@ -10,21 +10,21 @@ import { getBillingTypeDisplayName } from "./billingType";
 
 export const PIPELINE_STAGES = {
   UPCOMING: "UPCOMING",
-  READY_FOR_TAX: "READY_FOR_TAX",
+  TAXABLE: "TAXABLE",
   TAX_CALCULATED: "TAX_CALCULATED",
   INVOICED: "INVOICED",
 };
 
 export const PIPELINE_STAGE_ORDER = [
   PIPELINE_STAGES.UPCOMING,
-  PIPELINE_STAGES.READY_FOR_TAX,
+  PIPELINE_STAGES.TAXABLE,
   PIPELINE_STAGES.TAX_CALCULATED,
   PIPELINE_STAGES.INVOICED,
 ];
 
 export const PIPELINE_STAGE_LABELS = {
   [PIPELINE_STAGES.UPCOMING]: "Upcoming",
-  [PIPELINE_STAGES.READY_FOR_TAX]: "Ready for Tax",
+  [PIPELINE_STAGES.TAXABLE]: "Taxable",
   [PIPELINE_STAGES.TAX_CALCULATED]: "Tax Calculated",
   [PIPELINE_STAGES.INVOICED]: "Invoiced",
 };
@@ -32,7 +32,7 @@ export const PIPELINE_STAGE_LABELS = {
 export const PIPELINE_EMPTY_MESSAGES = {
   ALL: "No billing records in the tax calculation workspace.",
   [PIPELINE_STAGES.UPCOMING]: "No upcoming billing occurrences.",
-  [PIPELINE_STAGES.READY_FOR_TAX]: "No billing occurrences are currently pending tax calculation.",
+  [PIPELINE_STAGES.TAXABLE]: "No billing occurrences are currently pending tax calculation.",
   [PIPELINE_STAGES.TAX_CALCULATED]: "No records with completed tax calculation awaiting invoice.",
   [PIPELINE_STAGES.INVOICED]: "No invoiced billing records.",
 };
@@ -66,14 +66,14 @@ export function hasGeneratedInvoice(record) {
  *
  *   1. INVOICED        — an invoice was actually generated
  *   2. TAX_CALCULATED  — tax calculated, no invoice yet
- *   3. READY_FOR_TAX   — eligible and TAX_PENDING (periodStatus/taxStatus)
+ *   3. TAXABLE         — eligible and TAX_PENDING (periodStatus/taxStatus)
  *   4. UPCOMING        — not yet eligible (e.g. periodStatus SCHEDULED)
  */
 export function getTaxPipelineStatus(record) {
   if (hasGeneratedInvoice(record)) return PIPELINE_STAGES.INVOICED;
   const statuses = recordStatuses(record);
   if (statuses.some((s) => TAX_CALCULATED_STATUSES.has(s))) return PIPELINE_STAGES.TAX_CALCULATED;
-  if (statuses.some((s) => TAX_PENDING_STATUSES.has(s))) return PIPELINE_STAGES.READY_FOR_TAX;
+  if (statuses.some((s) => TAX_PENDING_STATUSES.has(s))) return PIPELINE_STAGES.TAXABLE;
   return PIPELINE_STAGES.UPCOMING;
 }
 
@@ -224,7 +224,7 @@ export function toOccurrencePipelineRecord(occurrence) {
   };
 }
 
-// { ALL, UPCOMING, READY_FOR_TAX, TAX_CALCULATED, INVOICED } counts from the
+// { ALL, UPCOMING, TAXABLE, TAX_CALCULATED, INVOICED } counts from the
 // records' normalized stage — shared by the summary cards and stage tabs.
 export function countPipelineStages(records = []) {
   const counts = { ALL: records.length };

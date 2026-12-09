@@ -17,7 +17,7 @@ export default function NotificationBell() {
 
   useNotificationLiveSync();
   const { data: unread = 0 } = useUnreadCount();
-  const { data, isLoading } = useNotificationList({ status: "all", page: 0, size: 8 }, { enabled: open });
+  const { data, isLoading, isError, refetch } = useNotificationList({ status: "all", page: 0, size: 8 }, { enabled: open });
   const markRead = useMarkRead();
   const markAll = useMarkAllRead();
 
@@ -79,6 +79,17 @@ export default function NotificationBell() {
           <div className="max-h-[420px] divide-y divide-slate-100 overflow-y-auto">
             {isLoading ? (
               <p className="px-4 py-10 text-center text-xs text-slate-400">Loading…</p>
+            ) : isError && items.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+                <p className="text-xs text-rose-600">Could not load notifications.</p>
+                <button
+                  type="button"
+                  onClick={() => refetch()}
+                  className="rounded-md px-2 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                >
+                  Retry
+                </button>
+              </div>
             ) : items.length === 0 ? (
               <div className="flex flex-col items-center gap-1.5 px-4 py-10 text-center">
                 <Inbox className="h-6 w-6 text-slate-300" />

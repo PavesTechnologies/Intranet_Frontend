@@ -39,12 +39,13 @@ function Check({ id, total, parts, minus = [], label, byKey, currency }) {
   return (
     <span
       data-check={id}
-      className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium ${
+      className={`inline-flex max-w-full items-start gap-1.5 rounded-xl px-3 py-1 text-[11px] font-medium leading-snug ${
         ok ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"
       }`}
     >
-      <Icon size={13} className="shrink-0" />
-      <span className="truncate">
+      <Icon size={13} className="mt-px shrink-0" />
+      {/* Wraps instead of truncating: the formula is the point of the check, so it must be readable in full. */}
+      <span className="min-w-0 break-words">
         {difference === null ? "Waiting for figures" : ok ? `Balanced: ${label}` : `Off by ${formatMoney(Math.abs(difference), currency)}: ${label}`}
       </span>
     </span>
@@ -196,17 +197,17 @@ function BankSplit({ px, byKey, currency }) {
   const paid = num(byKey, `${px}Paid`);
   const shared = { byKey, currency };
   const parts = [
-    { label: "Disbursed", value: paid, color: COLOR.done },
-    { label: "Pending payment", value: waiting, color: COLOR.waiting },
-    { label: "Pending release to AP", value: toSend, color: COLOR.idle },
+    { label: "Paid", value: paid, color: COLOR.done },
+    { label: "In payment process", value: waiting, color: COLOR.waiting },
+    { label: "Awaiting payment release", value: toSend, color: COLOR.idle },
   ];
   return (
     <div className="mt-2">
       <Bar base={payable} parts={parts} />
       <div className="mt-1 divide-y divide-slate-100">
-        <Line kpi={`${px}ToSendAp`} label="Pending release to AP" note="Approved, not yet released for payment" indent dot={COLOR.idle} pct={share(toSend, payable)} {...shared} />
-        <Line kpi={`${px}PendingAp`} label="Pending payment" note="Released to Accounts Payable, awaiting payment" indent dot={COLOR.waiting} pct={share(waiting, payable)} {...shared} />
-        <Line kpi={`${px}Paid`} label="Disbursed" note="Credited to your bank account" indent dot={COLOR.done} pct={share(paid, payable)} {...shared} />
+        <Line kpi={`${px}ToSendAp`} label="Awaiting payment release" note="Approved, not yet released to Accounts Payable" indent dot={COLOR.idle} pct={share(toSend, payable)} {...shared} />
+        <Line kpi={`${px}PendingAp`} label="In payment process" note="With Accounts Payable for bank transfer" indent dot={COLOR.waiting} pct={share(waiting, payable)} {...shared} />
+        <Line kpi={`${px}Paid`} label="Paid" note="Credited to your bank account" indent dot={COLOR.done} pct={share(paid, payable)} {...shared} />
       </div>
     </div>
   );
@@ -226,16 +227,16 @@ export function DirectExpenseCard({ ledger, byKey, currency }) {
       anchor={SECTION.direct}
       tile="bg-[#0A0082]/10 text-[#0A0082]"
       headline={
-        <Headline label="Reimbursable amount" value={payable} currency={currency} note={payable > 0 ? `${share(paid, payable)}% already paid` : "Nothing approved yet"} />
+        <Headline label="Approved payable" value={payable} currency={currency} note={payable > 0 ? `${share(paid, payable)}% already paid` : "Nothing approved yet"} />
       }
     >
       <div className="mt-4 divide-y divide-dashed divide-slate-200">
         <div>
-          <Line kpi="drClaimed" label="Claimed amount" note="Total expenses submitted" strong {...shared} />
-          <Line kpi="drNotApproved" label="Pending approval" note="Under review, returned or rejected" minus {...shared} />
+          <Line kpi="drClaimed" label="Gross claim" note="Total expenses submitted" strong {...shared} />
+          <Line kpi="drNotApproved" label="Under review" note="Not yet approved: in review, returned or rejected" minus {...shared} />
         </div>
         <div className="pt-1">
-          <Line kpi="drPayable" label="Approved for reimbursement" note="Payable in full by Accounts Payable" result {...shared} />
+          <Line kpi="drPayable" label="Approved payable" note="Due to you from Accounts Payable" result {...shared} />
         </div>
       </div>
       <div className="mt-3">
@@ -272,8 +273,8 @@ export function CashAdvanceCard({ ledger, byKey, currency }) {
   const [showApproval, setShowApproval] = useState(false);
   const [showBills, setShowBills] = useState(false);
   const parts = [
-    { label: "Utilized against expenses", value: used, color: COLOR.done },
-    { label: "Amount repaid", value: returned, color: COLOR.returned },
+    { label: "Set off against expenses", value: used, color: COLOR.done },
+    { label: "Repaid / recovered", value: returned, color: COLOR.returned },
     ...(carried > 0 ? [{ label: "Carried forward", value: carried, color: COLOR.idle }] : []),
     { label: "Outstanding balance", value: outstanding, color: COLOR.waiting },
   ];
@@ -330,26 +331,26 @@ export function CashAdvanceCard({ ledger, byKey, currency }) {
               {...shared}
             />
             {awaiting > 0 && (
-              <Line kpi="caAwaitingApproval" label="Pending approval" note="Under review by your manager or Finance" minus muted {...shared} />
+              <Line kpi="caAwaitingApproval" label="Under review" note="Awaiting sanction by your manager or Finance" minus muted {...shared} />
             )}
             {reduced > 0 && (
-              <Line kpi="caCut" label="Approval reduction" note="Approved below the requested amount" minus muted {...shared} />
+              <Line kpi="caCut" label="Sanction reduction" note="Sanctioned below the requested amount" minus muted {...shared} />
             )}
           </div>
-          <Line kpi="caApproved" label="Approved amount" note="Approved by your manager and Finance" muted {...shared} />
-          <FoldToggle open={showApproval} onToggle={() => setShowApproval((v) => !v)} label="Approval breakdown" controls="ca-approval-steps" />
+          <Line kpi="caApproved" label="Sanctioned amount" note="Sanctioned by your manager and Finance" muted {...shared} />
+          <FoldToggle open={showApproval} onToggle={() => setShowApproval((v) => !v)} label="Sanction breakdown" controls="ca-approval-steps" />
         </div>
         <div className="pt-1">
           {differs(notPaidOut, 0) && notPaidOut > 0 && (
             <Line kpi="caNotPaidOut" label="Pending disbursement" note="Approved, not yet disbursed" value={notPaidOut} minus muted {...shared} />
           )}
-          <Line kpi="caDisbursed" label="Amount disbursed" note="Advance credited to you" strong {...shared} />
-          <Line kpi="caUsedOnBills" label="Utilized against expenses" note="Approved expenses adjusted against the advance" minus dot={COLOR.done} {...shared} />
-          <Line kpi="caReturned" label="Amount repaid" note="Refunded by you or recovered through payroll" minus dot={COLOR.returned} {...shared} />
+          <Line kpi="caDisbursed" label="Amount disbursed" note="Advance credited to your account" strong {...shared} />
+          <Line kpi="caUsedOnBills" label="Set off against expenses" note="Approved expenses set off against the advance" minus dot={COLOR.done} {...shared} />
+          <Line kpi="caReturned" label="Repaid / recovered" note="Repaid by you or recovered through payroll" minus dot={COLOR.returned} {...shared} />
           {carried > 0 && <Line kpi="caCarriedForward" label="Carried forward" note="Held for or transferred to a subsequent advance" minus dot={COLOR.idle} {...shared} />}
         </div>
         <div className="pt-1">
-          <Line kpi="caOutstanding" label="Outstanding balance" note="To be settled by expenses or repayment" result {...shared} />
+          <Line kpi="caOutstanding" label="Outstanding balance" note="Due for settlement by expenses or repayment" result {...shared} />
         </div>
       </div>
 
@@ -359,10 +360,10 @@ export function CashAdvanceCard({ ledger, byKey, currency }) {
           <div id="ca-bill-lines" hidden={!showBills}>
             <Line kpi="avClaimed" label="Claimed amount" note="Expenses claimed against the advance" muted {...shared} />
             <Line kpi="avApproved" label="Approved amount" note="Approved expenses" strong {...shared} />
-            <Line kpi="avAdvanceOffset" label="Adjusted against advance" note="Settled from the advance, not paid to your bank" minus {...shared} />
+            <Line kpi="avAdvanceOffset" label="Set off against advance" note="Settled from the advance, not paid to your bank" minus {...shared} />
           </div>
           <div className="pt-1">
-            <Line kpi="avPayable" label="Excess reimbursable" note="Expenses above the advance, paid to your bank" result {...shared} />
+            <Line kpi="avPayable" label="Excess claim payable" note="Expenses above the advance, credited to your bank" result {...shared} />
           </div>
         </div>
         {extra > 0 && (
@@ -432,7 +433,7 @@ export function TotalCard({ ledger, byKey, currency }) {
         <div className="divide-y divide-dashed divide-slate-200">
           <SectionLabel>Settlement mode</SectionLabel>
           <div className="pt-1">
-            <Line kpi="erAdvanceOffset" label="Adjusted against advance" note="Settled from your cash advance" dot={COLOR.done} {...shared} />
+            <Line kpi="erAdvanceOffset" label="Set off against advance" note="Settled from your cash advance" dot={COLOR.done} {...shared} />
             <Line kpi="erPaid" label="Amount reimbursed" note="Direct + excess over advance" dot={COLOR.done} {...shared} />
             <Line kpi="erPending" label="Pending disbursement" note="Approved, not yet paid" dot={COLOR.waiting} value={pending} {...shared} />
           </div>

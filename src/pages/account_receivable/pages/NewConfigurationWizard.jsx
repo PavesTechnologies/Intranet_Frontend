@@ -1156,7 +1156,7 @@ export default function NewConfigurationWizard() {
           wizardData={wizardData}
           // Backend-reported changes awaiting approval (empty unless pending).
           pendingChanges={wizardData.changes}
-          leading={<BackIconButton onClick={() => navigate(CONFIGURATIONS_PATH)} label="Back to Overview" />}
+          leading={<BackIconButton onClick={() => navigate(CONFIGURATIONS_PATH)} label="Back to Overview" showTooltip={false} />}
         />
       </div>
     );

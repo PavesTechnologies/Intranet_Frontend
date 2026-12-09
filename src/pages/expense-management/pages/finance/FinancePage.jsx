@@ -728,10 +728,13 @@ export default function FinancePage() {
         ]}
         values={{ search: searchTerm, ...columnFilters }}
         onChange={(v) => {
+          // A new filter can shrink the list below the current page, so start again from page 1.
+          setPageByTab({});
           setSearchTerm(v.search ?? "");
           setColumnFilters({ type: v.type ?? "", status: v.status ?? "", employee: v.employee ?? "", tax: v.tax ?? "", amount: v.amount, date: v.date });
         }}
         onReset={() => {
+          setPageByTab({});
           setSearchTerm("");
           setColumnFilters(EMPTY_COLUMNS);
         }}

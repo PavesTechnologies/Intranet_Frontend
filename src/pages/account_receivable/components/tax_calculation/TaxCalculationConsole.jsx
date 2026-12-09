@@ -1,15 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-  Calculator,
-  CheckCircle2,
-  CalendarClock,
-  Layers,
-  FileText,
-} from "lucide-react";
+import { Receipt, RefreshCw } from "lucide-react";
 
 import PageHeader from "../../../../components/ui/PageHeader";
-import ARKPICard from "../common/ARKPICard";
 import { showStatusToast } from "../../../../components/toastfy/toast";
 
 import {
@@ -30,6 +23,7 @@ import {
   comparePipelineRecords,
 } from "../../utils/taxPipeline";
 import BillingTaxPipeline from "./BillingTaxPipeline";
+import PipelineOverview from "./PipelineOverview";
 
 /* ------------------------------------------------------------------ */
 /* Global constants                                                    */
@@ -37,14 +31,6 @@ import BillingTaxPipeline from "./BillingTaxPipeline";
 
 const OCCURRENCE_DETAIL_BASE = "/account-receivable/tax-calculation/occurrence";
 const ALL = "ALL";
-
-const KPI_CARDS = [
-  { key: ALL, label: "Total", icon: Layers, color: "bg-[#0A0082] text-white" },
-  { key: PIPELINE_STAGES.UPCOMING, label: "Upcoming", icon: CalendarClock, color: "bg-slate-500 text-white" },
-  { key: PIPELINE_STAGES.READY_FOR_TAX, label: "Ready for Tax", icon: Calculator, color: "bg-amber-500 text-white" },
-  { key: PIPELINE_STAGES.TAX_CALCULATED, label: "Tax Calculated", icon: CheckCircle2, color: "bg-indigo-600 text-white" },
-  { key: PIPELINE_STAGES.INVOICED, label: "Invoiced", icon: FileText, color: "bg-emerald-600 text-white" },
-];
 
 export default function TaxCalculationConsole() {
   const navigate = useNavigate();
@@ -282,9 +268,9 @@ export default function TaxCalculationConsole() {
 
   const pipelineLoading = (loading && !refreshing) || occLoading;
 
-  // KPI cards double as stage filters; clicking the active card clears it.
-  const handleKpiClick = (key) => {
-    setStage((prev) => (key === ALL || prev === key ? ALL : key));
+  const handleRefresh = () => {
+    loadData(true);
+    loadOccurrences();
   };
 
   /* ---------------------------- Row actions ---------------------------- */
@@ -314,41 +300,40 @@ export default function TaxCalculationConsole() {
         }
         : () => openOccurrenceTax(record.original);
 
-    if (record.stage === PIPELINE_STAGES.READY_FOR_TAX) {
+    if (record.stage === PIPELINE_STAGES.TAXABLE) {
       return { label: "Calculate Tax", emphasis: true, onClick: open };
     }
     return { label: "View", onClick: open };
   };
 
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full space-y-5 sm:space-y-6">
       {/* 1. Page Header */}
       <PageHeader
+        icon={Receipt}
         title="Tax Calculation"
-        subtitle="Calculate and review tax for acquired billing snapshots and billing occurrences."
+        subtitle="Calculate and review tax for T&M billing snapshots, milestone and recurring billing occurrences."
+        actions={
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={pipelineLoading || refreshing}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-sm transition-colors hover:border-[#0A0082]/30 hover:text-[#0A0082] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/40 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
+            {refreshing ? "Refreshing…" : "Refresh"}
+          </button>
+        }
       />
 
-      {/* 2. KPI Cards — counts come from the same records the pipeline renders */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {KPI_CARDS.map((kpi) => (
-          <button
-            key={kpi.key}
-            type="button"
-            onClick={() => handleKpiClick(kpi.key)}
-            title={`Show ${kpi.label}`}
-            className="w-full rounded-xl text-left transition-transform active:scale-[0.99] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
-          >
-            <ARKPICard
-              label={kpi.label}
-              value={pipelineLoading ? "…" : stageCounts[kpi.key]}
-              icon={<kpi.icon className="h-5 w-5" />}
-              color={kpi.color}
-              active={stage === kpi.key}
-              className="h-full w-full"
-            />
-          </button>
-        ))}
-      </div>
+      {/* 2. Pipeline overview — counts/values come from the same records the table renders */}
+      <PipelineOverview
+        records={records}
+        counts={stageCounts}
+        loading={pipelineLoading}
+        stage={stage}
+        onStageChange={setStage}
+      />
 
       {/* 3. Billing Tax Pipeline — one table for every billing type and stage */}
       <BillingTaxPipeline
