@@ -26,6 +26,8 @@ import {
   getResourceManagementSubmenu,
   canSeeAccountReceivable,
   AIRS_ACCESS_ROLES,
+  isArMenuItemActive,
+  findActiveArCategory,
 } from "../../config/navigationMenus";
 import { filterMenuByRole } from "../../utils/sidebarPermissions";
 import ArModuleIcon from "../icons/ArModuleIcon";
@@ -155,6 +157,13 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
   const [childMenuOwner, setChildMenuOwner] = useState(null);
   const [childTop, setChildTop] = useState(0);
   const [childLeft, setChildLeft] = useState(null);
+  // Which first-level row opened the second-level flyout (AR: expanded state, accessible name, focus return).
+  const [childMenuLabel, setChildMenuLabel] = useState(null);
+  const childMenuRef = useRef(null);
+  const arFlyoutRef = useRef(null);
+  const arRowRefs = useRef({});
+  // Bumped each time the AR flyout opens, so the active category's pages open with it.
+  const [arOpenTick, setArOpenTick] = useState(0);
   const parentHoverRef = useRef(false);
   const childHoverRef = useRef(false);
   const closeTimerRef = useRef(null);
@@ -206,18 +215,27 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
     }, 200);
   };
 
+  const SUBMENU_MIN_WIDTH = 220;
+
+  const openChildMenu = (item, el, owner) => {
+    const rect = el.getBoundingClientRect();
+    setChildTop(computeSubmenuTop(rect, item.children.length) + 4);
+    // Open right beside the hovered row so the pointer never crosses a gap between the two flyouts.
+    // AR: kept inside the viewport on narrow screens.
+    const left = rect.right + 4;
+    setChildLeft(owner === "ar" ? Math.max(VIEWPORT_MARGIN, Math.min(left, window.innerWidth - SUBMENU_MIN_WIDTH - VIEWPORT_MARGIN)) : left);
+    setChildMenu(item.children);
+    setChildMenuOwner(owner);
+    setChildMenuLabel(item.label);
+  };
+
   const handleParentHover = (item, e, owner = "eo") => {
     cancelClose();
 
     parentHoverRef.current = true;
 
     if (item.children) {
-      const rect = e.currentTarget.getBoundingClientRect();
-      setChildTop(computeSubmenuTop(rect, item.children.length) + 4);
-      // Open right beside the hovered row so the pointer never crosses a gap between the two flyouts.
-      setChildLeft(rect.right + 4);
-      setChildMenu(item.children);
-      setChildMenuOwner(owner);
+      openChildMenu(item, e.currentTarget, owner);
     } else {
       setChildMenu(null);
       setChildMenuOwner(null);
@@ -326,7 +344,105 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
       setSubmenuTop(computeSubmenuTop(rect, arSubmenu.length));
     }
     setArHovered(true);
+    setArOpenTick((t) => t + 1);
   };
+
+  const closeArMenus = () => {
+    cancelClose();
+    parentHoverRef.current = false;
+    childHoverRef.current = false;
+    setArHovered(false);
+    setChildMenu(null);
+    setChildMenuOwner(null);
+  };
+
+  const isArCategoryExpanded = (item) => childMenuOwner === "ar" && Boolean(childMenu) && childMenuLabel === item.label;
+
+  // Click (or Enter / Space) on a category: open its pages, or collapse them when already open. One at a time.
+  const toggleArCategory = (item, el) => {
+    cancelClose();
+    if (isArCategoryExpanded(item)) {
+      setChildMenu(null);
+      setChildMenuOwner(null);
+    } else {
+      parentHoverRef.current = true;
+      openChildMenu(item, el, "ar");
+    }
+  };
+
+  const focusFirstChildLink = () =>
+    requestAnimationFrame(() => childMenuRef.current?.querySelector("a")?.focus());
+
+  const handleArTriggerKeyDown = (e) => {
+    if (e.key === "Enter" || e.key === " " || e.key === "ArrowRight") {
+      e.preventDefault();
+      if (!arHovered) handleArMouseEnter();
+      requestAnimationFrame(() => arFlyoutRef.current?.querySelector("a, button")?.focus());
+    } else if (e.key === "Escape") {
+      closeArMenus();
+    }
+  };
+
+  const handleArCategoryKeyDown = (item, e) => {
+    if (e.key === "ArrowRight" && item.children) {
+      e.preventDefault();
+      if (!isArCategoryExpanded(item)) openChildMenu(item, e.currentTarget, "ar");
+      focusFirstChildLink();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const rows = [...(arFlyoutRef.current?.querySelectorAll("[data-ar-row]") || [])];
+      const i = rows.indexOf(e.currentTarget);
+      rows[(i + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
+    } else if (e.key === "Escape" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      if (childMenuOwner === "ar" && childMenu) {
+        setChildMenu(null);
+        setChildMenuOwner(null);
+      } else {
+        closeArMenus();
+        arRef.current?.querySelector("[data-ar-trigger]")?.focus();
+      }
+    }
+  };
+
+  // Second-level flyout (AR): Escape / ArrowLeft returns to the category that opened it.
+  const handleArChildKeyDown = (e) => {
+    if (childMenuOwner !== "ar") return;
+    if (e.key === "Escape" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      const label = childMenuLabel;
+      setChildMenu(null);
+      setChildMenuOwner(null);
+      arRowRefs.current[label]?.focus();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const links = [...(childMenuRef.current?.querySelectorAll("a") || [])];
+      const i = links.indexOf(document.activeElement);
+      links[(i + (e.key === "ArrowDown" ? 1 : -1) + links.length) % links.length]?.focus();
+    }
+  };
+
+  const activeArCategory = findActiveArCategory(arSubmenu, location.pathname);
+
+  // Opening the AR flyout also opens the category of the page being viewed (direct URL, refresh, or moving between its pages).
+  useEffect(() => {
+    if (!arHovered || !activeArCategory?.children) return;
+    const el = arRowRefs.current[activeArCategory.label];
+    if (el) openChildMenu(activeArCategory, el, "ar");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arOpenTick]);
+
+  // Click outside the AR flyouts closes them (hover already closes them on mouse leave).
+  useEffect(() => {
+    if (!arHovered) return undefined;
+    const onDown = (e) => {
+      const inside = [arRef.current, childMenuRef.current].some((el) => el && el.contains(e.target));
+      if (!inside) closeArMenus();
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arHovered]);
 
   const handleArMouseLeave = () => {
     parentHoverRef.current = false;
@@ -919,7 +1035,11 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                   </div>
 
                   {arHovered && (
+                    // First level: functional categories (Dashboard / Configuration link straight to their page).
                     <ul
+                      ref={arFlyoutRef}
+                      role="menu"
+                      aria-label="Account Receivable"
                       className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
                         }`}
                       style={{ top: `${submenuTop}px` }}
@@ -932,29 +1052,58 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                         scheduleClose();
                       }}
                     >
-                      {arSubmenu.map((item) => (
-                        <li
-                          key={item.label}
-                          className="group relative"
-                          onMouseEnter={(e) => handleParentHover(item, e, "ar")}
-                          onMouseDown={() => handleParentLeave()}
-                        >
-                          <NavLink
-                            to={item.to}
-                            className={({ isActive }) =>
-                              `flex items-center justify-between px-4 py-2 text-xs transition-colors ${isActive
-                                ? "bg-blue-100 text-[#0a174e] font-semibold"
-                                : "hover:bg-[#263383] hover:text-white"
-                              }`
-                            }
+                      {arSubmenu.map((item) => {
+                        const active = activeArCategory?.label === item.label;
+                        const expanded = isArCategoryExpanded(item);
+                        const rowClass = `flex w-full items-center gap-2.5 px-4 py-2 text-left text-xs transition-colors focus:outline-none focus-visible:bg-[#263383] focus-visible:text-white ${active || expanded
+                          ? "bg-blue-100 text-[#0a174e] font-semibold"
+                          : "hover:bg-[#263383] hover:text-white"
+                          }`;
+                        return (
+                          <li
+                            key={item.label}
+                            role="none"
+                            className="group relative"
+                            onMouseEnter={(e) => handleParentHover(item, e, "ar")}
+                            onMouseDown={() => {
+                              if (!item.children) handleParentLeave();
+                            }}
                           >
-                            <span>{item.label}</span>
-                            {item.children && (
-                              <ChevronRight className="h-3 w-3 transition-transform duration-200 group-hover:translate-x-1" />
+                            {item.children ? (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                data-ar-row
+                                aria-haspopup="menu"
+                                aria-expanded={expanded}
+                                ref={(el) => {
+                                  arRowRefs.current[item.label] = el;
+                                }}
+                                onClick={(e) => toggleArCategory(item, e.currentTarget)}
+                                onKeyDown={(e) => handleArCategoryKeyDown(item, e)}
+                                className={rowClass}
+                              >
+                                <span className="flex-1">{item.label}</span>
+                                <ChevronRight className="h-3 w-3 transition-transform duration-200 group-hover:translate-x-1" aria-hidden="true" />
+                              </button>
+                            ) : (
+                              <Link
+                                to={item.to}
+                                role="menuitem"
+                                data-ar-row
+                                aria-current={active ? "page" : undefined}
+                                ref={(el) => {
+                                  arRowRefs.current[item.label] = el;
+                                }}
+                                onKeyDown={(e) => handleArCategoryKeyDown(item, e)}
+                                className={rowClass}
+                              >
+                                <span className="flex-1">{item.label}</span>
+                              </Link>
                             )}
-                          </NavLink>
-                        </li>
-                      ))}
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </li>
@@ -966,6 +1115,10 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
 
         {childMenu && childMenuOpen && (
           <ul
+            ref={childMenuRef}
+            role={childMenuOwner === "ar" ? "menu" : undefined}
+            aria-label={childMenuOwner === "ar" ? childMenuLabel : undefined}
+            onKeyDown={handleArChildKeyDown}
             className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${childLeft != null ? "" : isCollapsed ? "left-[305px]" : "left-[480px]"
               }`}
             style={{ top: `${childTop - 4}px`, ...(childLeft != null ? { left: `${childLeft}px` } : {}) }}
@@ -982,12 +1135,17 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
               scheduleClose();
             }}
           >
-            {childMenu.map((child) => (
-              <li key={child.label} className="group relative">
+            {childMenu.map((child) => {
+              // AR pages also count as active on their detail / edit sub-routes (item.match).
+              const arActive = childMenuOwner === "ar" && isArMenuItemActive(child, location.pathname);
+              return (
+              <li key={child.label} className="group relative" role={childMenuOwner === "ar" ? "none" : undefined}>
                 <NavLink
                   to={child.to}
+                  role={childMenuOwner === "ar" ? "menuitem" : undefined}
+                  aria-current={arActive ? "page" : undefined}
                   className={({ isActive }) =>
-                    `flex items-center justify-between px-4 py-2 text-xs transition-colors ${isActive
+                    `flex items-center justify-between px-4 py-2 text-xs transition-colors focus:outline-none focus-visible:bg-[#263383] focus-visible:text-white ${(childMenuOwner === "ar" ? arActive : isActive)
                       ? "bg-blue-100 text-[#0a174e] font-semibold"
                       : "hover:bg-[#263383] hover:text-white"
                     }`
@@ -999,7 +1157,8 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                   )}
                 </NavLink>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </nav>
