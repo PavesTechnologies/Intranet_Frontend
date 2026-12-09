@@ -102,16 +102,16 @@ describe("employee dashboard: two ledgers", () => {
   it("cash advance ledger reconciles: received = used + returned + carried + still to settle", async () => {
     renderPage();
     await waitFor(() => expect(document.querySelector('[data-check^="Cash advance ledger: Amount disbursed"]')).not.toBeNull());
-    expect(document.querySelector('[data-check^="Cash advance ledger: Amount disbursed"]').textContent).toMatch(/Amount disbursed = Utilized against expenses \+ Amount repaid \+ Carried forward \+ Outstanding balance/);
+    expect(document.querySelector('[data-check^="Cash advance ledger: Amount disbursed"]').textContent).toMatch(/Amount disbursed = Set off against expenses \+ Repaid \/ recovered \+ Carried forward \+ Outstanding balance/);
     expect(document.querySelector('[data-check^="Cash advance ledger: Amount disbursed"]').textContent).not.toMatch(/Carried in/);
     expect(document.querySelector('[data-check^="Cash advance ledger: Amount disbursed"]').textContent).toMatch(/Balanced/);
   });
 
   it("cash advance approval reconciles with the figures the server sends: approved = requested − awaiting − reduced", async () => {
     renderPage();
-    await waitFor(() => expect(document.querySelector('[data-check^="Cash advance ledger: Approved amount"]')).not.toBeNull());
-    const check = document.querySelector('[data-check^="Cash advance ledger: Approved amount"]').textContent;
-    expect(check).toMatch(/Approved amount = Requested amount − Pending approval − Approval reduction/);
+    await waitFor(() => expect(document.querySelector('[data-check^="Cash advance ledger: Sanctioned amount"]')).not.toBeNull());
+    const check = document.querySelector('[data-check^="Cash advance ledger: Sanctioned amount"]').textContent;
+    expect(check).toMatch(/Sanctioned amount = Requested amount − Under review − Sanction reduction/);
     expect(check).not.toMatch(/Increased|Waiting for figures/);
     expect(check).toMatch(/Balanced/);
   });

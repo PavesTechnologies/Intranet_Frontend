@@ -3,7 +3,6 @@ import {
   DollarSign,
   Clock,
   CheckCircle2,
-  RefreshCw,
   Eye,
   Send,
   XCircle,
@@ -557,14 +556,6 @@ export default function ReimbursementsPage() {
               <span>Record Adjustment</span>
             </Button>
           )}
-
-          <button
-            onClick={fetchAdvances}
-            title="Refresh queue"
-            className="p-2 text-gray-500 hover:text-blue-600 hover:bg-gray-100 rounded-md transition"
-          >
-            <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
-          </button>
         </div>
       </div>
 

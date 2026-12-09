@@ -26,7 +26,7 @@ import {
 import { timeAgo } from "./dashboardTheme";
 
 // The employee's cash advances and expense reports in one table, newest first. Each row is a real record.
-// Columns: reference (with the record type), description, date, status, amount. Approver and audit details are not shown.
+// Columns: type, title or purpose, date, status, amount. Reference numbers are not shown; search still matches them. Approver and audit details are not shown.
 
 // Status colours follow the site palette: navy for "in the system", pink for "back with you", teal for "done",
 // amber for "waiting", slate for "not started". The label always carries the meaning; the colour only supports it.
@@ -106,6 +106,14 @@ const EMPTY_DETAIL = {
 };
 
 const KIND_LABEL = { advance: "Cash advance", report: "Expense report" };
+
+// Purposes are often typed in Title Case or all capitals; show them as a normal sentence.
+const sentenceCase = (text) => {
+  const t = String(text || "").trim();
+  if (!t) return "-";
+  const lower = t.toLowerCase();
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+};
 
 // A native select styled as a pill, so it stays keyboard- and screen-reader-friendly.
 function FilterSelect({ label, icon: Icon, value, onChange, options, active }) {
@@ -222,68 +230,66 @@ export default function RecentActivity({
 
   return (
     <div className="space-y-3" data-testid="recent-activity">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <SegmentedControl
           label="Filter activity"
           options={filters}
           value={filter}
           onChange={change(setFilter)}
         />
-        {viewAll && (
-          <button
-            type="button"
-            onClick={() => navigate(viewAll.to)}
-            className="group inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-[#0A0082] transition hover:bg-[#0A0082]/[0.06] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/40"
-          >
-            {viewAll.label}
-            <ArrowRight
-              size={14}
-              aria-hidden="true"
-              className="transition-transform group-hover:translate-x-0.5"
-            />
-          </button>
-        )}
-      </div>
-
-      {rows.length > 0 && (
-        <div
-          className="flex flex-wrap items-center gap-2 rounded-2xl bg-slate-50/80 p-2"
-          data-activity-filters
-        >
-          <label className="relative flex min-w-[200px] flex-1 items-center">
-            <Search
-              size={14}
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3 text-slate-400"
-            />
-            <input
-              type="search"
-              aria-label="Search activity"
-              value={search}
-              onChange={(e) => change(setSearch)(e.target.value)}
-              placeholder="Search by reference or description"
-              className="w-full rounded-full bg-white py-1.5 pl-8 pr-3 text-xs text-slate-700 ring-1 ring-inset ring-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0A0082]/40"
-            />
-          </label>
-          <FilterSelect
-            label="Filter by status"
-            icon={ListFilter}
-            value={status}
-            active={status !== "all"}
-            onChange={change(setStatus)}
-            options={statusOptions}
-          />
-          {refined && (
+        <div className="ml-auto flex flex-wrap items-center gap-2" data-activity-filters>
+          {rows.length > 0 && (
+            <>
+              <label className="relative flex w-full items-center sm:w-64">
+                <Search
+                  size={14}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 text-slate-400"
+                />
+                <input
+                  type="search"
+                  aria-label="Search activity"
+                  value={search}
+                  onChange={(e) => change(setSearch)(e.target.value)}
+                  placeholder="Search by title or purpose"
+                  className="w-full rounded-full bg-white py-1.5 pl-8 pr-3 text-xs text-slate-700 ring-1 ring-inset ring-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0A0082]/40"
+                />
+              </label>
+              <FilterSelect
+                label="Filter by status"
+                icon={ListFilter}
+                value={status}
+                active={status !== "all"}
+                onChange={change(setStatus)}
+                options={statusOptions}
+              />
+              {refined && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold text-[#d81b5a] transition hover:bg-[#ff3d72]/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff3d72]/40"
+                >
+                  <X size={13} aria-hidden="true" /> Clear filters
+                </button>
+              )}
+            </>
+          )}
+          {viewAll && (
             <button
               type="button"
-              onClick={clearFilters}
-              className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold text-[#d81b5a] transition hover:bg-[#ff3d72]/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff3d72]/40"
+              onClick={() => navigate(viewAll.to)}
+              className="group inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-[#0A0082] transition hover:bg-[#0A0082]/[0.06] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/40"
             >
-              <X size={13} aria-hidden="true" /> Clear filters
+              {viewAll.label}
+              <ArrowRight
+                size={14}
+                aria-hidden="true"
+                className="transition-transform group-hover:translate-x-0.5"
+              />
             </button>
           )}
         </div>
-      )}
+      </div>
 
       {loading ? (
         <div
@@ -333,20 +339,20 @@ export default function RecentActivity({
             data-testid="activity-list"
           >
             <colgroup>
-              <col className="w-[24%]" />
+              <col className="w-[18%]" />
               <col />
-              <col className="w-[14%]" />
+              <col className="w-[15%]" />
               <col className="w-[16%]" />
               <col className="w-[15%]" />
-              <col className="w-10" />
+              <col className="w-12" />
             </colgroup>
-            <thead className="bg-gradient-to-r from-[#0A0082]/[0.04] to-transparent text-[11px] font-semibold uppercase tracking-wider text-[#0a174e]/60">
-              <tr className="border-b border-slate-100">
+            <thead className="bg-gradient-to-r from-blue-900 to-indigo-900 text-[11px] font-semibold uppercase tracking-wider text-white">
+              <tr>
                 <th scope="col" className="px-5 py-3 text-left font-semibold">
-                  Reference
+                  Type
                 </th>
                 <th scope="col" className="px-4 py-3 text-left font-semibold">
-                  Description
+                  Title / purpose
                 </th>
                 <th scope="col" className="px-4 py-3 text-left font-semibold">
                   Date
@@ -385,25 +391,17 @@ export default function RecentActivity({
                         >
                           <KindIcon size={17} aria-hidden="true" />
                         </span>
-                        <div className="min-w-0">
-                          <span
-                            className="block truncate font-mono text-xs font-semibold text-[#0a174e]"
-                            title={row.reference}
-                          >
-                            {row.reference}
-                          </span>
-                          <span className="block text-[11px] text-slate-400">
-                            {KIND_LABEL[row.kind]}
-                          </span>
-                        </div>
+                        <span className="truncate text-sm font-semibold text-[#0a174e]">
+                          {KIND_LABEL[row.kind]}
+                        </span>
                       </div>
                     </td>
                     <td className="px-4 py-3.5 align-middle">
                       <span
-                        className="block truncate font-medium capitalize text-slate-700"
-                        title={row.description}
+                        className="block truncate font-medium text-slate-700"
+                        title={sentenceCase(row.description)}
                       >
-                        {row.description}
+                        {sentenceCase(row.description)}
                       </span>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3.5 align-middle">

@@ -36,15 +36,14 @@ const Field = ({ label, children }) => (
   </div>
 );
 
-const SummaryStat = ({ icon: Icon, label, children }) => (
-  <div className="flex min-w-0 items-start gap-2.5">
-    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gray-50 text-gray-500 ring-1 ring-gray-200">
-      <Icon className="h-4 w-4" />
-    </span>
-    <div className="min-w-0">
-      <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">{label}</p>
-      <div className="truncate text-sm font-semibold text-gray-900">{children}</div>
-    </div>
+/** One column of the summary strip: the label (with a small icon) on top and the value under it, like the amount column. */
+const SummaryColumn = ({ icon: Icon, label, children }) => (
+  <div className="min-w-0">
+    <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-gray-400">
+      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+      {label}
+    </p>
+    <div className="mt-1.5 truncate text-base font-semibold text-gray-900">{children}</div>
   </div>
 );
 
@@ -207,13 +206,14 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-7xl space-y-4 p-4 sm:p-6">
           {/* Summary: what is being paid, to whom */}
-          <div className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              <div>
+          {/* Four equal columns, read left to right: the amount first, then who, when, and what. Same label/value rhythm in each. */}
+          <div className="rounded-xl border border-gray-200 bg-white" data-ap-summary>
+            <div className="grid grid-cols-2 divide-gray-100 lg:grid-cols-4 lg:divide-x [&>div]:px-5 [&>div]:py-4">
+              <div className="col-span-2 border-b border-gray-100 lg:col-span-1 lg:border-b-0">
                 <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">
                   {isPaid ? "Paid to employee" : "Amount to pay employee"}
                 </p>
-                <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900 sm:text-3xl">{formatMoney(reimbursableAmount, currencyCode)}</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900">{formatMoney(reimbursableAmount, currencyCode)}</p>
                 {breakdown.deductions.length > 0 && (
                   <p className="mt-0.5 text-xs text-gray-500" data-ap-summary-why>
                     {formatMoney(totalAmount, currencyCode)} claimed
@@ -227,18 +227,16 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
                   </p>
                 )}
               </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:min-w-[560px]">
-                <SummaryStat icon={User} label="Employee">
-                  <EmployeeLabel employeeId={employeeId} />
-                </SummaryStat>
-                <SummaryStat icon={Calendar} label="Approved on">
-                  {formatDate(approvedAt)}
-                </SummaryStat>
-                <SummaryStat icon={Layers} label="Line items">
-                  {lineItems.length || report?.lineItemCount || "—"}
-                  {policyFlagged > 0 && <span className="ml-1.5 text-xs font-medium text-amber-700">· {policyFlagged} policy-flagged</span>}
-                </SummaryStat>
-              </div>
+              <SummaryColumn icon={User} label="Employee">
+                <EmployeeLabel employeeId={employeeId} />
+              </SummaryColumn>
+              <SummaryColumn icon={Calendar} label="Approved on">
+                {formatDate(approvedAt)}
+              </SummaryColumn>
+              <SummaryColumn icon={Layers} label="Line items">
+                {lineItems.length || report?.lineItemCount || "—"}
+                {policyFlagged > 0 && <span className="ml-1.5 text-xs font-medium text-amber-700">· {policyFlagged} policy-flagged</span>}
+              </SummaryColumn>
             </div>
           </div>
 

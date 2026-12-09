@@ -16,13 +16,13 @@ import {
 } from "@/pages/expense-management/api/supplementaryClaimApi";
 import {
   SORT_OPTIONS,
-  STATUS_FILTER_OPTIONS,
+  STAGES,
   TONE_CLASSES,
+  claimProgress,
+  claimPurpose,
+  expenseSummary,
   listRowActionStates,
   filterAndSortClaims,
-  paymentInfo,
-  statusLabel,
-  statusTone,
   summarizeClaims,
 } from "@/pages/expense-management/pages/supplementary/supplementaryClaimList";
 
@@ -66,6 +66,8 @@ export default function SupplementaryClaimsPage() {
   const [cancelling, setCancelling] = useState(false);
 
   const [settledReports, setSettledReports] = useState([]);
+  // Titles of all the employee's reports, so each claim can say which report it belongs to by name.
+  const [reportTitleById, setReportTitleById] = useState({});
   // Backend eligibility per candidate report: { [reportId]: { eligible, reason, hasCashAdvance } }.
   const [eligibilityById, setEligibilityById] = useState({});
   const [checkingAll, setCheckingAll] = useState(false);
@@ -98,6 +100,7 @@ export default function SupplementaryClaimsPage() {
       .getAll({ limit: 1000, page: 1 })
       .then((res) => {
         if (cancelled) return;
+        setReportTitleById(Object.fromEntries(reportRows(res).filter((r) => r.title).map((r) => [r.reportId, r.title])));
         setSettledReports(
           reportRows(res).filter((r) => CANDIDATE_REPORT_STATUSES.includes((r.reportStatus || "").toUpperCase())),
         );
@@ -137,11 +140,17 @@ export default function SupplementaryClaimsPage() {
     // advance holding the carried balance is already in use.
     return "paid by AP";
   };
+  // Reports are named by title. The number is added only when two reports share a title, so they can be told apart.
+  const reportName = (r) => {
+    const title = r.title || "Expense report";
+    const twins = settledReports.filter((o) => (o.title || "Expense report") === title).length;
+    return twins > 1 && r.reportNumber ? `${title} (${r.reportNumber})` : title;
+  };
 
   const summary = useMemo(() => summarizeClaims(claims), [claims]);
   const visibleClaims = useMemo(
-    () => filterAndSortClaims(claims, { search, status: statusFilter, sort }),
-    [claims, search, statusFilter, sort],
+    () => filterAndSortClaims(claims, { search, status: statusFilter, sort, reportTitleById }),
+    [claims, search, statusFilter, sort, reportTitleById],
   );
   const filtersActive = search.trim() !== "" || statusFilter !== "ALL";
 
@@ -155,7 +164,7 @@ export default function SupplementaryClaimsPage() {
     setCancelling(true);
     try {
       await supplementaryClaimService.cancel(cancelTarget.claimId);
-      showStatusToast(`Claim ${cancelTarget.claimNumber} cancelled.`, "success");
+      showStatusToast(`Claim for ${claimPurpose(cancelTarget, reportTitleById).title} cancelled.`, "success");
       setCancelTarget(null);
       loadClaims();
     } catch (err) {
@@ -225,14 +234,6 @@ export default function SupplementaryClaimsPage() {
 
   const raiseClaim = () => setRaiseOpen(true);
 
-  const summaryCards = [
-    { label: "Total claims", value: summary.total, hint: "All your supplementary claims", tone: "neutral" },
-    { label: "Draft", value: summary.draft, hint: "Not yet submitted", tone: "neutral" },
-    { label: "Pending approval", value: summary.pendingApproval, hint: "With your manager or Finance", tone: "info" },
-    { label: "Clarification required", value: summary.clarification, hint: "Needs your reply", tone: "warning" },
-    { label: "Settled", value: summary.settled, hint: "Paid to you", tone: "success" },
-  ];
-
   return (
     <div className="mx-auto w-full max-w-6xl space-y-5 p-4 sm:p-6">
       <button type="button" onClick={goBack} className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-700 hover:underline">
@@ -248,7 +249,8 @@ export default function SupplementaryClaimsPage() {
           <div className="min-w-0">
             <h1 className="text-xl font-bold text-[#0a174e]">My Supplementary Claims</h1>
             <p className="mt-0.5 text-sm text-gray-500">
-              Track the expenses you missed on settled reports, from your manager and Finance through to payment. Your original report is not changed.
+              Claim an expense you missed on a report that is already paid. It goes to your manager, then Finance, then is
+              paid to you. Your original report is not changed.
             </p>
           </div>
         </div>
@@ -269,7 +271,7 @@ export default function SupplementaryClaimsPage() {
             <ul className="mt-2 space-y-1">
               {notReadyReports.map((r) => (
                 <li key={r.reportId}>
-                  <span className="font-mono">{r.reportNumber || r.reportId}</span>: {eligibilityById[r.reportId].reason}
+                  <span className="font-semibold">{reportName(r)}</span>: {eligibilityById[r.reportId].reason}
                 </li>
               ))}
             </ul>
@@ -291,7 +293,7 @@ export default function SupplementaryClaimsPage() {
               onChange={(e) => chooseReport(e.target.value)}
               options={readyReports.map((r) => ({
                 value: r.reportId,
-                label: `${r.reportNumber || r.reportId} — ${r.title || "Expense report"} (${settledHow(r)})`,
+                label: `${reportName(r)} — ${settledHow(r)}`,
               }))}
               placeholder="Select a report"
               maxVisibleOptions={6}
@@ -339,26 +341,32 @@ export default function SupplementaryClaimsPage() {
         </div>
       </Modal>
 
-      {/* Summary cards, calculated from the claims the API returned. */}
-      <section aria-label="Claim summary" className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        {summaryCards.map((card) => (
-          <div key={card.label} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-            <div className="flex items-center gap-2">
-              <span className={`h-2 w-2 rounded-full ${DOT_CLASSES[card.tone]}`} aria-hidden="true" />
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">{card.label}</p>
-            </div>
-            <p className="mt-2 text-2xl font-bold text-[#0a174e]" data-testid={`summary-${card.label}`}>
-              {loadingClaims ? "—" : card.value}
-            </p>
-            <p className="mt-0.5 text-xs text-gray-500">{card.hint}</p>
-          </div>
-        ))}
+      {/* KPI cards. Every claim is in exactly one stage, so the stages add up to Total. Clicking a card filters the table. */}
+      <section role="group" aria-label="Claim summary" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        {[{ key: "ALL", label: "Total claims", tone: "total", count: summary.total }, ...STAGES.map((s) => ({ ...s, count: summary.byStage[s.key].count }))].map((card) => {
+          const active = statusFilter === card.key;
+          return (
+            <button
+              key={card.key}
+              type="button"
+              onClick={() => setStatusFilter(active && card.key !== "ALL" ? "ALL" : card.key)}
+              aria-pressed={active}
+              className={`relative overflow-hidden rounded-xl border bg-white px-4 pb-3 pt-4 text-left shadow-sm transition hover:shadow-md ${active ? "border-indigo-400 ring-2 ring-indigo-100" : "border-gray-200"}`}
+            >
+              <span className={`absolute inset-x-0 top-0 h-1 ${ACCENT_CLASSES[card.tone]}`} aria-hidden="true" />
+              <p className="truncate text-xs font-medium text-gray-500">{card.label}</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums text-[#0a174e]" data-testid={`summary-${card.key}`}>
+                {loadingClaims ? "-" : card.count}
+              </p>
+            </button>
+          );
+        })}
       </section>
 
-      {/* Claims table with search, filter and sort. */}
+      {/* Claims table with search and sort. */}
       <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <h2 className="text-base font-semibold text-[#0a174e]">Claims</h2>
+          <h2 className="text-base font-semibold text-[#0a174e]">Your claims</h2>
           {!loadingClaims && !claimsError && claims.length > 0 && (
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <label className="relative block">
@@ -368,20 +376,10 @@ export default function SupplementaryClaimsPage() {
                   type="search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Claim or report number"
-                  className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-8 pr-3 text-sm sm:w-56"
+                  placeholder="Report, merchant or expense"
+                  className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-8 pr-3 text-sm sm:w-64"
                 />
               </label>
-              <select
-                aria-label="Filter by status"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
-              >
-                {STATUS_FILTER_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>{o.label}</option>
-                ))}
-              </select>
               <select
                 aria-label="Sort claims"
                 value={sort}
@@ -427,22 +425,30 @@ export default function SupplementaryClaimsPage() {
               </div>
             ) : (
               <div className="overflow-x-auto rounded-lg shadow-sm">
-                <table className="w-full min-w-[980px] table-auto border-collapse text-sm">
-                  <thead className="bg-gradient-to-r from-blue-900 to-indigo-900 text-left text-xs text-white">
+                <table className="w-full min-w-[960px] table-fixed border-collapse text-sm">
+                  <colgroup>
+                    <col className="w-[22%]" />
+                    <col className="w-[11%]" />
+                    <col className="w-[17%]" />
+                    <col className="w-[17%]" />
+                    <col className="w-[11%]" />
+                    <col className="w-[11%]" />
+                    <col className="w-[11%]" />
+                  </colgroup>
+                  <thead className="bg-gradient-to-r from-blue-900 to-indigo-900 text-left text-[11px] font-semibold uppercase tracking-wider text-white [&_th]:whitespace-nowrap">
                     <tr>
-                      <th className="px-3 py-3 font-semibold">Claim reference</th>
-                      <th className="px-3 py-3 font-semibold">Original report</th>
-                      <th className="px-3 py-3 font-semibold">Created</th>
-                      <th className="px-3 py-3 text-center font-semibold">Expense items</th>
-                      <th className="px-3 py-3 text-right font-semibold">Claim amount</th>
-                      <th className="px-3 py-3 font-semibold">Status</th>
-                      <th className="px-3 py-3 font-semibold">Payment</th>
-                      <th className="px-3 py-3 text-right font-semibold"><span className="sr-only">Actions</span></th>
+                      <th className="px-5 py-3">Claim for</th>
+                      <th className="px-5 py-3">Raised on</th>
+                      <th className="px-5 py-3">Trip dates</th>
+                      <th className="px-5 py-3">Missing expenses</th>
+                      <th className="px-5 py-3 text-right">Amount</th>
+                      <th className="px-5 py-3">Status</th>
+                      <th className="px-5 py-3 text-center">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
                     {visibleClaims.map((c) => (
-                      <ClaimRow key={c.claimId} claim={c} onCancel={() => setCancelTarget(c)} />
+                      <ClaimRow key={c.claimId} claim={c} reportTitleById={reportTitleById} onCancel={() => setCancelTarget(c)} />
                     ))}
                   </tbody>
                 </table>
@@ -455,7 +461,7 @@ export default function SupplementaryClaimsPage() {
       <ConfirmationModal
         isOpen={!!cancelTarget}
         title="Cancel Claim"
-        message={`Cancel claim ${cancelTarget?.claimNumber || ""}? It will be closed. Your original report is not changed.`}
+        message={`Cancel your claim for "${cancelTarget ? claimPurpose(cancelTarget, reportTitleById).title : ""}"? It will be closed and not paid. Your original report is not changed.`}
         confirmText="Cancel Claim"
         cancelText="Keep Claim"
         onConfirm={confirmCancel}
@@ -466,6 +472,14 @@ export default function SupplementaryClaimsPage() {
     </div>
   );
 }
+
+const ACCENT_CLASSES = {
+  total: "bg-[#0A0082]",
+  warning: "bg-amber-400",
+  info: "bg-indigo-400",
+  success: "bg-emerald-500",
+  muted: "bg-gray-300",
+};
 
 const DOT_CLASSES = {
   neutral: "bg-gray-400",
@@ -485,35 +499,46 @@ function StatusBadge({ tone, label }) {
 }
 
 /** One claim. Every row action is always shown; the ones that are not allowed are disabled, with the reason as a tooltip. */
-function ClaimRow({ claim: c, onCancel }) {
+function ClaimRow({ claim: c, reportTitleById, onCancel }) {
   const actions = listRowActionStates(c);
-  const payment = paymentInfo(c);
-  const itemCount = Array.isArray(c.items) ? c.items.length : 0;
+  const purpose = claimPurpose(c, reportTitleById);
+  const expenses = expenseSummary(c);
+  const progress = claimProgress(c);
   const path = detailPath(c.claimId);
 
   return (
-    <tr className="transition hover:bg-gray-50/80">
-      <td className="whitespace-nowrap px-3 py-3 font-mono text-xs font-semibold text-gray-900">{c.claimNumber}</td>
-      <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-gray-700">{c.reportNumber || "—"}</td>
-      <td className="whitespace-nowrap px-3 py-3 text-gray-700">{formatDate(c.createdAt)}</td>
-      <td className="px-3 py-3 text-center text-gray-700">{itemCount}</td>
-      <td className="whitespace-nowrap px-3 py-3 text-right font-semibold text-gray-900">{formatMoney(c.totalAmount, c.currencyCode)}</td>
-      <td className="px-3 py-3">
-        <StatusBadge tone={statusTone(c.status)} label={statusLabel(c.status)} />
+    <tr className="transition hover:bg-gray-50/80 [&>td]:align-middle" data-claim-row={c.claimId}>
+      <td className="px-5 py-3">
+        <Link to={path} className="block truncate font-semibold text-gray-900 hover:text-blue-700 hover:underline" title={purpose.title}>
+          {purpose.title}
+        </Link>
+        {purpose.costCenter && <p className="truncate text-xs text-gray-500">{purpose.costCenter}</p>}
       </td>
-      <td className="px-3 py-3">
-        <StatusBadge tone={payment.tone} label={payment.label} />
-        {payment.reference && <p className="mt-1 font-mono text-[11px] text-gray-500">{payment.reference}</p>}
+      <td className="whitespace-nowrap px-5 py-3 text-xs text-gray-700" data-raised-on>{formatDate(c.createdAt)}</td>
+      <td className="whitespace-nowrap px-5 py-3 text-xs text-gray-700">{purpose.period || "-"}</td>
+      <td className="px-5 py-3">
+        {expenses.count ? (
+          <>
+            <p className="truncate text-gray-800" title={expenses.text}>{expenses.text}</p>
+            {expenses.countText && <p className="text-xs text-gray-500">{expenses.countText}</p>}
+          </>
+        ) : (
+          <span className="text-gray-400">-</span>
+        )}
       </td>
-      <td className="px-3 py-3">
-        <div className="flex items-center justify-end gap-1">
-          <RowAction to={path} label={`View ${c.claimNumber}`} title="View claim" tone="text-gray-600 hover:bg-gray-100 hover:text-blue-700">
+      <td className="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-gray-900">{formatMoney(c.totalAmount, c.currencyCode)}</td>
+      <td className="whitespace-nowrap px-5 py-3">
+        <StatusBadge tone={progress.tone} label={progress.label} />
+      </td>
+      <td className="whitespace-nowrap px-5 py-3">
+        <div className="flex items-center justify-center gap-1">
+          <RowAction to={path} label={`View ${c.claimNumber}`} title="Open claim" tone="text-gray-600 hover:bg-gray-100 hover:text-blue-700">
             <Eye size={16} aria-hidden="true" />
           </RowAction>
           <RowAction
             to={actions.edit.allowed ? path : null}
             label={`Edit ${c.claimNumber}`}
-            title={actions.edit.allowed ? "Edit expenses on this claim" : actions.edit.reason}
+            title={actions.edit.allowed ? "Add or change expenses" : actions.edit.reason}
             tone="text-blue-600 hover:bg-blue-50 hover:text-blue-800"
           >
             <Pencil size={16} aria-hidden="true" />
