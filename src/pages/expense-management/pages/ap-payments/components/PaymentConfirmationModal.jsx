@@ -5,12 +5,11 @@ import EmployeeLabel from "../../../approval-engine/components/EmployeeLabel";
 import { formatMoney } from "../../../approval-engine/constants/approvalLabels";
 import { fileInputClass } from "@/pages/expense-management/components/common/fileInputClass";
 
-/** Mirrors the backend PaymentMethod enum. */
+/** The backend PaymentMethod enum, without Cash: AP pays employees electronically or by cheque. */
 export const PAYMENT_METHODS = [
   { value: "BANK_TRANSFER", label: "Bank transfer (NEFT / RTGS / IMPS)" },
   { value: "UPI", label: "UPI" },
   { value: "CHEQUE", label: "Cheque" },
-  { value: "CASH", label: "Cash" },
   { value: "OTHER", label: "Other" },
 ];
 

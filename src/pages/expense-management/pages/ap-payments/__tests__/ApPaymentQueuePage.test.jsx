@@ -21,7 +21,7 @@ vi.mock("@/pages/expense-management/api/supplementaryClaimApi", async (importOri
   ...(await importOriginal()),
   supplementaryPaymentService: {
     queue: vi.fn().mockResolvedValue({ data: { data: [
-      { paymentId: "p1", claimNumber: "SUP-1", reportNumber: "EXP-OLD", employeeId: "E1", employeeName: "Sindhu Yanala", amount: 1700, currencyCode: "INR", requestedAt: daysAgo(2), claimTotal: 4200, advanceOffsetAmount: 2500 },
+      { paymentId: "p1", claimNumber: "SUP-1", reportNumber: "EXP-OLD", reportTitle: "Delhi visit", employeeId: "E1", employeeName: "Sindhu Yanala", amount: 1700, currencyCode: "INR", requestedAt: daysAgo(2), claimTotal: 4200, advanceOffsetAmount: 2500 },
     ] } }),
     history: vi.fn().mockResolvedValue({ data: { data: [] } }),
   },
@@ -40,14 +40,19 @@ function renderPage() {
   );
 }
 
+// Rows are named by title; reference numbers are not shown.
 const rowNumbers = () =>
-  screen.getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell")[1].querySelector(".font-mono").textContent);
+  screen.getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell")[1].querySelector("span").textContent);
 
 describe("ApPaymentQueuePage", () => {
   it("lists reports and supplementary claims together, longest waiting first, with the amount owed and overdue count", async () => {
     renderPage();
-    expect(await screen.findByText("SUP-1")).toBeInTheDocument();
-    expect(rowNumbers()).toEqual(["EXP-OLD", "SUP-1", "EXP-NEW"]);
+    expect(await screen.findByText("Delhi visit")).toBeInTheDocument();
+    expect(rowNumbers()).toEqual(["Old trip", "Delhi visit", "New trip"]);
+    expect(screen.queryByText("SUP-1")).toBeNull();
+    expect(screen.queryByText("EXP-OLD")).toBeNull();
+    expect(screen.getByRole("columnheader", { name: "Title" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Pay Delhi visit")).toBeEnabled();
     // Total = Pending + Handoff failed + Paid; nothing failed or paid here, so Total equals Pending.
     const counts = [...document.querySelectorAll("[data-ap-kpis] button")].map((b) => b.querySelector(".text-xl").textContent);
     expect(counts).toEqual(["3", "3", "0", "0"]);
@@ -57,14 +62,14 @@ describe("ApPaymentQueuePage", () => {
 
   it("opens on the All tab, with a status on every row", async () => {
     renderPage();
-    await screen.findByText("SUP-1");
+    await screen.findByText("Delhi visit");
     expect(screen.getByRole("tab", { name: /All/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.getAllByText("Pending", { selector: "td span" })).toHaveLength(3);
   });
 
   it("shows one filter line; the other filters open from the Filters button", async () => {
     renderPage();
-    await screen.findByText("SUP-1");
+    await screen.findByText("Delhi visit");
     expect(screen.queryByText("Cost center")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Filters/ }));
     expect(screen.getByText("Cost center")).toBeInTheDocument();
@@ -72,10 +77,10 @@ describe("ApPaymentQueuePage", () => {
 
   it("the Pending figure opens the Pending tab, longest waiting first", async () => {
     renderPage();
-    await screen.findByText("SUP-1");
+    await screen.findByText("Delhi visit");
     fireEvent.click(screen.getByText("INR 2,500.00 · 1 overdue (>7 days)"));
     expect(screen.getByRole("tab", { name: /Pending/ })).toHaveAttribute("aria-selected", "true");
-    expect(rowNumbers()).toEqual(["EXP-OLD", "SUP-1", "EXP-NEW"]);
+    expect(rowNumbers()).toEqual(["Old trip", "Delhi visit", "New trip"]);
     expect(screen.getByText(/Waiting 10 days/)).toBeInTheDocument();
   });
 });
