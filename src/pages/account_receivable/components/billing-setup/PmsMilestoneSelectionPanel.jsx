@@ -146,8 +146,15 @@ export default function PmsMilestoneSelectionPanel({
       return { ...entry, billingDate: plannedDate };
     });
 
+    // Every milestone PMS returned becomes a plan entry, whatever its readiness.
+    // A Milestone Plan is the schedule for the whole project, so it is built once
+    // up front from the full PMS list rather than only from the milestones that
+    // happen to be Ready for billing today — readiness changes over the life of
+    // the project, and a milestone left out here would never be billed at all.
+    // Each row still shows its real PMS readiness, and the backend decides when
+    // an occurrence actually bills.
     const newEntries = milestones
-      .filter((milestone) => isMilestoneEligible(milestone) && !entryByMilestone.has(milestone.pmsMilestoneId))
+      .filter((milestone) => !entryByMilestone.has(milestone.pmsMilestoneId))
       .map((milestone) => {
         const billingDate = milestone.plannedCompletionDate || nextFreeDate(today, takenDates);
         takenDates.add(billingDate);
@@ -170,6 +177,11 @@ export default function PmsMilestoneSelectionPanel({
     }
     onEntriesChange(entries.filter((e) => e.pmsMilestoneId !== pmsMilestoneId));
   };
+
+  // How many of the included milestones PMS does not yet call ready — the plan
+  // bills all of them, so the notice says so rather than implying they are skipped.
+  const notReadyCount =
+    status === "success" ? milestones.filter((milestone) => !isMilestoneEligible(milestone)).length : 0;
 
   const billedCount = entries.length;
   const currentCycleTotalPercentage = entries.reduce((sum, e) => sum + (Number(e.percentage) || 0), 0);
@@ -226,6 +238,16 @@ export default function PmsMilestoneSelectionPanel({
               </span>
             </div>
           </div>
+          {notReadyCount > 0 && (
+            <p className="flex items-start gap-2 border-b border-amber-100 bg-amber-50 px-4 py-2.5 text-[11px] text-amber-800">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                All {milestones.length} PMS milestones are included in this plan, {notReadyCount} of which PMS does not
+                yet report as ready for billing. The plan is the schedule for the whole project — each row shows its
+                real readiness, and a milestone only bills once it actually becomes ready.
+              </span>
+            </p>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>

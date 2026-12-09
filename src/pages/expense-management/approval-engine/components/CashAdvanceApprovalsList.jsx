@@ -132,7 +132,7 @@ function AmountCells({ adv }) {
           ? `Cash Advance + Carry Forward: ${formatMoney(requested - carryForward, cur)} new cash + ${formatMoney(carryForward, cur)} carried forward${carryForwardMoved ? " (moved in)" : " (moves in on Finance's final approval)"}. Only the new cash is paid out.`
           : undefined}
       >
-        <span className="font-mono font-semibold tabular-nums text-gray-900">{formatMoney(requested, cur)}</span>
+        <span className="font-semibold tabular-nums text-gray-900">{formatMoney(requested, cur)}</span>
         {carryForward > 0 && (
           <span className="block text-[10px] text-violet-700">incl. {formatMoney(carryForward, cur)} carry forward</span>
         )}
@@ -150,7 +150,7 @@ function AmountCells({ adv }) {
       >
         {approved != null ? (
           <span className="cursor-help">
-            <span className={`block font-mono font-semibold tabular-nums ${cut > 0 ? "text-amber-700" : "text-emerald-700"}`}>{formatMoney(approved, cur)}</span>
+            <span className={`block font-semibold tabular-nums ${cut > 0 ? "text-amber-700" : "text-emerald-700"}`}>{formatMoney(approved, cur)}</span>
             <span className="block text-[10px] text-gray-500">
               {cut > 0 ? `Cut by ${formatMoney(cut, cur)}` : "In full"}
             </span>
@@ -163,7 +163,7 @@ function AmountCells({ adv }) {
       </td>
       <td className={cell}>
         {paid != null ? (
-          <span className="font-mono tabular-nums text-gray-800">{formatMoney(paid, cur)}</span>
+          <span className="tabular-nums text-gray-800">{formatMoney(paid, cur)}</span>
         ) : (
           <span className="text-[11px] text-gray-400">Not paid</span>
         )}
@@ -459,6 +459,8 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
   const advancesQuery = useQuery(cashAdvanceApprovalsQuery(tabToCashStatus(activeTab)));
   const advances = advancesQuery.data?.list ?? EMPTY_LIST;
   const loading = advancesQuery.isPending;
+  // A failed load (with nothing cached to show) is an error, not an empty queue.
+  const loadFailed = advancesQuery.isError && !advancesQuery.data;
   const fetchAdvances = () => queryClient.invalidateQueries({ queryKey: CASH_ADVANCE_APPROVALS_KEY });
 
   // Keep the pending list current while the approver is on the page: reload on any approval queue
@@ -1050,8 +1052,22 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
 
   // Tell the parent how many rows this list has, so the page can show one empty message for the whole table.
   useEffect(() => {
-    if (!loading && onRowCount) onRowCount(filteredAdvances.length);
-  }, [loading, filteredAdvances.length, onRowCount]);
+    // On a failed load, don't report a count: the parent would read 0 as "You're all caught up".
+    if (!loading && !loadFailed && onRowCount) onRowCount(filteredAdvances.length);
+  }, [loading, loadFailed, filteredAdvances.length, onRowCount]);
+
+  const loadErrorContent = (
+    <>
+      <p className="text-xs text-rose-700">Could not load cash advance approval requests.</p>
+      <button
+        type="button"
+        onClick={() => advancesQuery.refetch()}
+        className="mt-2 rounded-md border border-rose-300 bg-white px-3 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"
+      >
+        Retry
+      </button>
+    </>
+  );
 
   if (embedded) {
     return (
@@ -1063,7 +1079,14 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
             </tr>
           </tbody>
         )}
-        {!loading && filteredAdvances.length > 0 && (
+        {!loading && loadFailed && (
+          <tbody>
+            <tr>
+              <td colSpan={9} className="py-6 text-center">{loadErrorContent}</td>
+            </tr>
+          </tbody>
+        )}
+        {!loading && !loadFailed && filteredAdvances.length > 0 && (
           <tbody className="divide-y divide-gray-100">{rowNodes}</tbody>
         )}
         {modals}
@@ -1079,6 +1102,8 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
             <LoadingSpinner size="lg" className="mb-2" />
             <p className="text-xs">Loading cash advance approval requests...</p>
           </div>
+        ) : loadFailed ? (
+          <div className="p-12 text-center">{loadErrorContent}</div>
         ) : filteredAdvances.length === 0 ? (
           <div className="p-12 text-center text-gray-500">
             <CheckCircle2 className="mx-auto h-10 w-10 text-gray-300 mb-2" />

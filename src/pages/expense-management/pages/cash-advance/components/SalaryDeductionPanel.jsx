@@ -15,6 +15,7 @@ import {
   validateRequestAmount,
   validateResult,
 } from "@/pages/expense-management/pages/cash-advance/components/salaryDeduction";
+import { InstallmentPlanForm, InstallmentSchedule } from "@/pages/expense-management/pages/cash-advance/components/InstallmentPlan";
 
 const formatMoney = (amount, currency) =>
   `${currency || "INR"} ${Number(amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -45,6 +46,10 @@ export default function SalaryDeductionPanel({ advanceId, outstanding, currencyC
   const [resultErrors, setResultErrors] = useState({});
   const [cancelId, setCancelId] = useState(null);
   const [cancelReason, setCancelReason] = useState("");
+  // Recovery mode: one deduction, or an installment plan over several months.
+  const [mode, setMode] = useState("SINGLE");
+  const [plan, setPlan] = useState(null);
+  const [maxInstallments, setMaxInstallments] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -53,7 +58,20 @@ export default function SalaryDeductionPanel({ advanceId, outstanding, currencyC
     } catch (err) {
       showStatusToast(err.response?.data?.message || "Could not load salary deduction requests", "error");
     }
+    try {
+      setPlan((await Promise.resolve().then(() => recoveryApi.getPlan(advanceId))) || null);
+    } catch {
+      setPlan(null);
+    }
   }, [advanceId]);
+
+  useEffect(() => {
+    Promise.resolve()
+      .then(() => recoveryApi.planSettings())
+      .then((s) => setMaxInstallments(s?.maxInstallments || null))
+      .catch(() => setMaxInstallments(null));
+  }, []);
+  const planActive = plan?.status === "ACTIVE";
 
   useEffect(() => {
     load();
@@ -152,6 +170,40 @@ export default function SalaryDeductionPanel({ advanceId, outstanding, currencyC
 
   return (
     <div className="space-y-4">
+      {planActive ? (
+        <InstallmentSchedule plan={plan} canCancel onCancelled={() => notify("Installment plan cancelled.")} />
+      ) : (
+        <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-1 text-sm" role="radiogroup" aria-label="Recovery mode">
+          {[
+            { value: "SINGLE", label: "Single deduction" },
+            { value: "INSTALLMENTS", label: "Installments" },
+          ].map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              role="radio"
+              aria-checked={mode === o.value}
+              onClick={() => setMode(o.value)}
+              className={`rounded-md px-3 py-1.5 font-medium transition ${mode === o.value ? "bg-white text-[#0A0082] shadow-sm" : "text-gray-600 hover:text-gray-900"}`}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {!planActive && mode === "INSTALLMENTS" && (
+        <InstallmentPlanForm
+          advanceId={advanceId}
+          outstanding={outstanding}
+          currencyCode={currencyCode}
+          payrollMonths={months}
+          maxInstallments={maxInstallments}
+          onCreated={() => notify("Installment plan created.")}
+        />
+      )}
+
+      {!planActive && mode === "SINGLE" && (
       <form onSubmit={handleCreate} noValidate className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Field id="salary-amount" label={`Amount to deduct (max ${formatMoney(outstanding, currencyCode)})`} error={errors.amount}>
           <input
@@ -199,6 +251,14 @@ export default function SalaryDeductionPanel({ advanceId, outstanding, currencyC
           </Button>
         </div>
       </form>
+      )}
+
+      {plan && !planActive && (
+        <details className="rounded-lg border border-gray-200 p-3 text-sm">
+          <summary className="cursor-pointer font-medium text-gray-700">Last installment plan</summary>
+          <div className="mt-3"><InstallmentSchedule plan={plan} /></div>
+        </details>
+      )}
 
       {requests.length === 0 ? (
         <p className="text-xs text-gray-500">No salary deduction requests for this advance yet.</p>

@@ -132,7 +132,7 @@ const isOverdueAdvance = (advance) => {
 const SETTLEMENT_WINDOW_DAYS = 30;
 
 // Advances are requested in whole blocks of this amount. Keep in step with the server's ADVANCE_ROUND_BLOCK.
-const ADVANCE_ROUND_BLOCK = 500;
+export const ADVANCE_ROUND_BLOCK = 500;
 
 /** Today on the employee's calendar, as yyyy-mm-dd. Dates on or before this are refused. */
 const todayIso = () => toIsoDate(new Date());
@@ -1009,7 +1009,7 @@ export default function RequestAdvancePage() {
 
       showStatusToast(
         wantCard && cardOffered && !cardProblem
-          ? "Cash advance submitted for approval, and Finance has been asked for a company card for this trip."
+          ? "Cash advance submitted for approval. Your company card request goes to your reporting manager first, then to Finance."
           : "Cash advance request submitted for approval.",
         "success"
       );

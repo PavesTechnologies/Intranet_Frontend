@@ -1,12 +1,15 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Select from "react-select";
 import {
   ArrowLeftRight,
   Ban,
+  CalendarDays,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
+  Clock,
   CreditCard,
   History,
   Info,
@@ -20,6 +23,7 @@ import {
   UserCheck,
   UserMinus,
   Users,
+  XCircle,
 } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import Button from "@/components/Button/Button";
@@ -35,6 +39,7 @@ import api from "@/api/axiosInstance";
 import { XMS_BASE_URL } from "@/pages/expense-management/api/xmsBaseUrl";
 import { lookupService } from "@/pages/expense-management/api/expenseReportsApi";
 import { useEmployeeList } from "@/pages/expense-management/approval-engine/hooks/useEmployeeDirectory";
+import { useApprovalWebSocket } from "@/pages/expense-management/approval-engine/websocket/ApprovalWebSocketProvider";
 import {
   CARD_NETWORKS,
   CARD_STATUS_STYLE,
@@ -42,11 +47,21 @@ import {
   corporateCardApi,
   errorMessage,
   formatCardDate,
+  requestSentMessage,
   todayIso,
   TRIP_TYPE_LABELS,
   tripDates,
   tripLabel,
 } from "@/pages/expense-management/api/corporateCardApi";
+import {
+  assignForRequest,
+  cardChoices,
+  CHOICE,
+  defaultCardId,
+  defaultDates,
+  TakenBackNotAssignedError,
+  validate,
+} from "./cardRequestAssign";
 
 /**
  * Corporate Cards.
@@ -65,6 +80,7 @@ const FILTERS = [
   { key: "ALL", label: "All" },
   { key: "AVAILABLE", label: "Available" },
   { key: "ASSIGNED", label: "Assigned" },
+  { key: "OVERDUE", label: "Overdue" },
   { key: "BLOCKED", label: "Blocked" },
   { key: "CLOSED", label: "Closed" },
 ];
@@ -119,6 +135,14 @@ const HolderTrip = ({ holder }) => {
           {formatCardDate(holder.expectedReturnDate)}
         </p>
       )}
+      {holder.handBackReportedAt && (
+        <p
+          className="mt-1 inline-flex items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-800 ring-1 ring-inset ring-amber-600/20"
+          title="The employee says they handed the card back. Check you have it, then click Unassign to record the return."
+        >
+          <CheckCircle2 size={12} /> Handed back on {formatCardDate(String(holder.handBackReportedAt).slice(0, 10))} · Confirm &amp; unassign
+        </p>
+      )}
     </>
   );
 };
@@ -146,40 +170,27 @@ export default function CorporateCardsPage() {
   // Opened from an employee's card request notification, either
   //   ?cardRequestFor=<employeeId>&tripType=CASH_ADVANCE&tripId=..   (asked from a cash advance), or
   //   ?cardRequestId=<id>                                             (asked for an upcoming trip, dates only).
+  // The matching waiting request opens straight in the assign dialog (see the effect below).
   const [searchParams, setSearchParams] = useSearchParams();
-  const cardRequestId = canAssign ? searchParams.get("cardRequestId") : null;
-  const [plannedRequest, setPlannedRequest] = useState(null);
-  useEffect(() => {
-    if (!cardRequestId) {
-      setPlannedRequest(null);
-      return undefined;
-    }
-    let live = true;
-    setPlannedRequest(null); // never show the previous request's employee while the next one loads
-    corporateCardApi
-      .cardRequest(cardRequestId)
-      .then((data) => live && setPlannedRequest(data))
-      .catch((err) => live && showStatusToast(errorMessage(err, "Could not open the card request."), "error"));
-    return () => { live = false; };
-  }, [cardRequestId]);
-  const cardRequest = useMemo(() => {
-    const employeeId = searchParams.get("cardRequestFor");
-    if (canAssign && employeeId) {
-      return { employeeId, tripType: searchParams.get("tripType"), tripId: searchParams.get("tripId") };
-    }
-    return plannedRequest ? { employeeId: plannedRequest.employeeId, planned: plannedRequest } : null;
-  }, [searchParams, canAssign, plannedRequest]);
-  const clearCardRequest = () => {
-    const next = new URLSearchParams(searchParams);
-    ["cardRequestFor", "tripType", "tripId", "cardRequestId"].forEach((k) => next.delete(k));
-    setSearchParams(next, { replace: true });
-  };
+  const clearCardRequest = useCallback(() => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      ["cardRequestFor", "tripType", "tripId", "cardRequestId"].forEach((k) => next.delete(k));
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
 
   const [cards, setCards] = useState([]);
   const [loading, setLoading] = useState(canViewAll);
-  const [filter, setFilter] = useState(
-    canAssign && (searchParams.get("cardRequestFor") || searchParams.get("cardRequestId")) ? "AVAILABLE" : "ALL"
-  );
+  // ?filter=OVERDUE (from the overdue notification) or ?filter=ASSIGNED (from a hand-back notification) opens that tab.
+  const [filter, setFilter] = useState(() => {
+    const fromLink = (searchParams.get("filter") || "").toUpperCase();
+    return FILTERS.some((f) => f.key === fromLink) ? fromLink : "ALL";
+  });
+  const linkFilter = (searchParams.get("filter") || "").toUpperCase();
+  useEffect(() => {
+    if (FILTERS.some((f) => f.key === linkFilter)) setFilter(linkFilter);
+  }, [linkFilter]);
   const [search, setSearch] = useState("");
 
   const [myCards, setMyCards] = useState([]);
@@ -211,6 +222,7 @@ export default function CorporateCardsPage() {
 
   // Employees' card requests waiting for a card (Admin / Finance / Finance Executive).
   const [pendingRequests, setPendingRequests] = useState([]);
+  const [requestsLoaded, setRequestsLoaded] = useState(false);
   const loadRequests = useCallback(async () => {
     if (!canAssign) return;
     try {
@@ -218,22 +230,29 @@ export default function CorporateCardsPage() {
       setPendingRequests(Array.isArray(data) ? data : []);
     } catch {
       setPendingRequests([]);
+    } finally {
+      setRequestsLoaded(true);
     }
   }, [canAssign]);
 
-  /** Open a waiting request: same as arriving from its notification (banner + prefilled Assign). */
-  const openRequest = (r) => {
-    const next = new URLSearchParams();
-    if (r.kind === "UPCOMING_TRIP") {
-      next.set("cardRequestId", r.requestId);
+  // The waiting request whose assign dialog is open.
+  const [requestToAssign, setRequestToAssign] = useState(null);
+
+  // From a notification link: open that request's assign dialog once the waiting list has loaded. A request that is no
+  // longer waiting (a card was assigned, or its trip ended) is explained instead of opening an empty dialog.
+  const linkedTripId = canAssign ? searchParams.get("tripId") : null;
+  const linkedRequestId = canAssign ? searchParams.get("cardRequestId") : null;
+  useEffect(() => {
+    if ((!linkedTripId && !linkedRequestId) || !requestsLoaded) return;
+    const match = pendingRequests.find((r) =>
+      linkedRequestId ? r.requestId === linkedRequestId : r.tripId === linkedTripId);
+    if (match) {
+      setRequestToAssign(match);
     } else {
-      next.set("cardRequestFor", r.employeeId);
-      next.set("tripType", r.kind);
-      next.set("tripId", r.tripId);
+      showStatusToast("This card request is no longer waiting: a card was already assigned for it, or its trip has ended.", "info", { autoClose: 7000 });
     }
-    setSearchParams(next, { replace: true });
-    setFilter("AVAILABLE");
-  };
+    clearCardRequest();
+  }, [linkedTripId, linkedRequestId, requestsLoaded, pendingRequests, clearCardRequest]);
 
   const loadMine = useCallback(async () => {
     try {
@@ -261,23 +280,48 @@ export default function CorporateCardsPage() {
     loadRequests();
   }, [loadCards, loadMine, loadTeam, loadRequests]);
 
-  const refreshAll = () => {
+  const [liveVersion, setLiveVersion] = useState(0); // bumps on live card events so sections that load their own data reload
+
+  const refreshAll = useCallback(() => {
     setHistoryVersion((v) => v + 1);
+    setLiveVersion((v) => v + 1);
     loadCards();
     loadMine();
     loadTeam();
     loadRequests();
-  };
+  }, [loadCards, loadMine, loadTeam, loadRequests]);
 
-  const stats = useMemo(() => {
-    const active = cards.filter((c) => c.status === "ACTIVE");
-    return {
-      total: cards.length,
-      available: active.filter((c) => !c.currentHolder).length,
-      assigned: cards.filter((c) => c.currentHolder).length,
-      blocked: cards.filter((c) => c.status === "BLOCKED").length,
+  // Live: a card request, assignment or return pushed over the notification socket refreshes the page,
+  // so Finance sees a new request (and the employee their new card) without reloading.
+  const ws = useApprovalWebSocket();
+  useEffect(() => {
+    if (!ws?.subscribe) return undefined;
+    return ws.subscribe("notification", (n) => {
+      if (String(n?.eventType || "").startsWith("CORPORATE_CARD_")) refreshAll();
+    });
+  }, [ws, refreshAll]);
+
+  // Fallback when the socket is down: re-check waiting requests every minute and whenever the tab is focused again.
+  useEffect(() => {
+    if (!canAssign) return undefined;
+    const id = setInterval(loadRequests, 60_000);
+    const onVisible = () => { if (document.visibilityState === "visible") loadRequests(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [cards]);
+  }, [canAssign, loadRequests]);
+
+  // Counts shown on the filter tabs, keyed like FILTERS.
+  const stats = useMemo(() => ({
+    ALL: cards.length,
+    AVAILABLE: cards.filter((c) => c.status === "ACTIVE" && !c.currentHolder).length,
+    ASSIGNED: cards.filter((c) => c.currentHolder).length,
+    OVERDUE: cards.filter((c) => c.currentHolder?.overdue).length,
+    BLOCKED: cards.filter((c) => c.status === "BLOCKED").length,
+    CLOSED: cards.filter((c) => c.status === "CLOSED").length,
+  }), [cards]);
 
   const visibleCards = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -285,6 +329,7 @@ export default function CorporateCardsPage() {
       .filter((c) => {
         if (filter === "AVAILABLE") return c.status === "ACTIVE" && !c.currentHolder;
         if (filter === "ASSIGNED") return !!c.currentHolder;
+        if (filter === "OVERDUE") return !!c.currentHolder?.overdue;
         if (filter === "BLOCKED") return c.status === "BLOCKED";
         if (filter === "CLOSED") return c.status === "CLOSED";
         return true;
@@ -333,6 +378,7 @@ export default function CorporateCardsPage() {
                 ? "Every company card and who holds it. Only Admin and Finance can change cards."
                 : "The company cards assigned to you. Choose one under “How did you pay?” when you add a company-card expense."}
           </p>
+          {canViewAll && <HowItWorks />}
         </div>
         {canManage && (
           <Button onClick={() => setCardModal({ card: null })} variant="primary" size="medium" className="w-full whitespace-nowrap shadow-sm sm:w-auto">
@@ -341,45 +387,33 @@ export default function CorporateCardsPage() {
         )}
       </div>
 
-      {cardRequest && <CardRequestBanner request={cardRequest} onDismiss={clearCardRequest} />}
-
       {canAssign && pendingRequests.length > 0 && (
-        <CardRequestsPanel
-          requests={pendingRequests}
-          activeKey={searchParams.get("cardRequestId") || searchParams.get("tripId")}
-          onOpen={openRequest}
-        />
-      )}
-
-      {canViewAll && <HowItWorks />}
-
-      {canViewAll && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatTile label="All cards" value={stats.total} />
-          <StatTile label="Available to assign" value={stats.available} tone="emerald" />
-          <StatTile label="With an employee" value={stats.assigned} tone="indigo" />
-          <StatTile label="Blocked" value={stats.blocked} tone="amber" />
-        </div>
+        <CardRequestsPanel requests={pendingRequests} onAssign={setRequestToAssign} />
       )}
 
       {canViewAll && (
         <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
           <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter cards">
-              {FILTERS.map((f) => (
-                <button
-                  key={f.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={filter === f.key}
-                  onClick={() => setFilter(f.key)}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                    filter === f.key ? "bg-[#0a174e] text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
+              {FILTERS.map((f) => {
+                const count = stats[f.key];
+                const alert = f.key === "OVERDUE" && count > 0;
+                return (
+                  <button
+                    key={f.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={filter === f.key}
+                    onClick={() => setFilter(f.key)}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      filter === f.key ? "bg-[#0a174e] text-white" : alert ? "bg-red-50 text-red-700 hover:bg-red-100" : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                    }`}
+                  >
+                    {f.label}
+                    <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${filter === f.key ? "bg-white/20" : "bg-white"}`}>{count}</span>
+                  </button>
+                );
+              })}
             </div>
             <input
               type="search"
@@ -549,7 +583,7 @@ export default function CorporateCardsPage() {
         </section>
       )}
 
-      <MyCardsSection cards={myCards} />
+      <MyCardsSection cards={myCards} liveVersion={liveVersion} onChanged={loadMine} compact={canViewAll} />
 
       {cardModal && (
         <CardFormModal card={cardModal.card} onClose={() => setCardModal(null)} onSaved={() => { setCardModal(null); refreshAll(); }} />
@@ -557,9 +591,19 @@ export default function CorporateCardsPage() {
       {assignCard && (
         <AssignModal
           card={assignCard}
-          prefill={cardRequest}
           onClose={() => setAssignCard(null)}
-          onSaved={() => { setAssignCard(null); if (cardRequest) clearCardRequest(); refreshAll(); }}
+          onSaved={() => { setAssignCard(null); refreshAll(); }}
+        />
+      )}
+      {requestToAssign && (
+        <RequestAssignModal
+          request={requestToAssign}
+          cards={cards}
+          canAddCard={canManage}
+          onAddCard={() => { setRequestToAssign(null); setCardModal({ card: null }); }}
+          onClose={() => setRequestToAssign(null)}
+          onCardsChanged={refreshAll}
+          onSaved={() => { setRequestToAssign(null); refreshAll(); }}
         />
       )}
       {linkTripCard && (
@@ -591,8 +635,8 @@ export default function CorporateCardsPage() {
 
 const REQUEST_KIND_LABELS = { UPCOMING_TRIP: "Upcoming trip", CASH_ADVANCE: "Cash advance", EXPENSE_REPORT: "Expense report" };
 
-/** Finance: employees' card requests still waiting for a card, oldest first. "Assign a card" opens the request. */
-function CardRequestsPanel({ requests, activeKey, onOpen }) {
+/** Finance: employees' card requests still waiting for a card, oldest first. "Assign card" opens the assign dialog. */
+function CardRequestsPanel({ requests, onAssign }) {
   return (
     <section className="rounded-xl border border-amber-200 bg-white p-4 shadow-sm">
       <h2 className="flex items-center gap-2 text-sm font-bold text-[#0a174e]">
@@ -616,9 +660,8 @@ function CardRequestsPanel({ requests, activeKey, onOpen }) {
           </thead>
           <tbody className="divide-y divide-gray-100 bg-white">
             {requests.map((r) => {
-              const active = activeKey && activeKey === r.requestId;
               return (
-                <tr key={`${r.kind}:${r.requestId}`} className={`align-top ${active ? "bg-indigo-50/50" : ""}`}>
+                <tr key={`${r.kind}:${r.requestId}`} className="align-top">
                   <td className="px-3 py-2.5 text-xs">
                     <p className="font-semibold text-gray-800">{r.employeeName || r.employeeId}</p>
                     <p className="text-gray-500">{r.employeeId}</p>
@@ -635,8 +678,8 @@ function CardRequestsPanel({ requests, activeKey, onOpen }) {
                     {formatCardDate((r.requestedAt || "").slice(0, 10))}
                   </td>
                   <td className="px-3 py-2.5 text-right">
-                    <Button type="button" variant={active ? "outline" : "primary"} size="small" className="h-8 whitespace-nowrap px-2.5 text-xs" onClick={() => onOpen(r)}>
-                      {active ? "Selected" : "Assign a card"}
+                    <Button type="button" variant="primary" size="small" className="h-8 whitespace-nowrap px-2.5 text-xs" onClick={() => onAssign(r)}>
+                      <UserCheck size={14} /> Assign card
                     </Button>
                   </td>
                 </tr>
@@ -649,101 +692,32 @@ function CardRequestsPanel({ requests, activeKey, onOpen }) {
   );
 }
 
-/** Shown when Finance opens the page from an employee's card request: who asked, for which trip, and what to do. */
-function CardRequestBanner({ request, onDismiss }) {
-  const { data: employees = [] } = useEmployeeList();
-  const [trip, setTrip] = useState(null);
-  const planned = request.planned;
-
-  useEffect(() => {
-    if (planned) return undefined;
-    let live = true;
-    corporateCardApi
-      .tripOptions(request.employeeId)
-      .then((data) => live && setTrip((data || []).find((t) => t.type === request.tripType && t.id === request.tripId) || null))
-      .catch(() => live && setTrip(null));
-    return () => { live = false; };
-  }, [planned, request.employeeId, request.tripType, request.tripId]);
-
-  const name = planned?.employeeName || employees.find((e) => e.employeeId === request.employeeId)?.name || request.employeeId;
-
-  if (planned) {
-    return (
-      <div className="flex flex-col gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 items-start gap-3">
-          <CreditCard size={18} className="mt-0.5 shrink-0" />
-          <div className="min-w-0">
-            <p className="font-semibold">{name} requested a company card for an upcoming trip</p>
-            <p className="mt-0.5 text-indigo-800">
-              <span className="font-medium">{planned.purpose}</span> ({formatCardDate(planned.startDate)} – {formatCardDate(planned.endDate)}).
-              {planned.note ? <> Note: “{planned.note}”.</> : null}
-            </p>
-            <p className="mt-1 text-indigo-800">
-              {planned.assignedCard
-                ? <>Already handled: <span className="font-medium">{planned.assignedCard}</span> was assigned for these dates.</>
-                : <>Click <span className="font-medium">Assign</span> on an available card; the employee and dates are filled in. No trip link is needed: the expense report they raise after the trip can use the card.</>}
-            </p>
-          </div>
-        </div>
-        <Button type="button" variant="outline" size="small" onClick={onDismiss} className="shrink-0 bg-white">Dismiss</Button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900 sm:flex-row sm:items-start sm:justify-between">
-      <div className="flex min-w-0 items-start gap-3">
-        <CreditCard size={18} className="mt-0.5 shrink-0" />
-        <div className="min-w-0">
-          <p className="font-semibold">{name} requested a company card</p>
-          <p className="mt-0.5 text-indigo-800">
-            {trip
-              ? <>For trip <span className="font-medium">{tripLabel(trip)}</span>{tripDates(trip) ? ` (${tripDates(trip)})` : ""}. </>
-              : "The trip is no longer open, so assign without a trip or check with the employee. "}
-            Click <span className="font-medium">Assign</span> on an available card; the employee and trip are filled in.
-          </p>
-        </div>
-      </div>
-      <Button type="button" variant="outline" size="small" onClick={onDismiss} className="shrink-0 bg-white">Dismiss</Button>
-    </div>
-  );
-}
-
+/** The card lifecycle in four steps, collapsed by default so the card list stays near the top of the page. */
 function HowItWorks() {
   const steps = [
     { icon: <Plus size={14} />, title: "1. Add the card", text: "Bank, network and the last 4 digits only." },
-    { icon: <UserCheck size={14} />, title: "2. Assign before the trip", text: "Pick the employee and their trip (report or cash advance); dates fill in from the trip." },
+    { icon: <UserCheck size={14} />, title: "2. Assign before the trip", text: "From a card request, or Assign on an available card; dates fill in from the trip." },
     { icon: <CreditCard size={14} />, title: "3. Employee selects it", text: "On that trip's expenses: How did you pay? → Company card → the card." },
     { icon: <UserMinus size={14} />, title: "4. Unassign on return", text: "The card is free for the next traveller; history is kept." },
   ];
   return (
-    <div className="grid gap-2 rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 sm:grid-cols-2 lg:grid-cols-4">
-      {steps.map((s) => (
-        <div key={s.title} className="flex gap-2 rounded-lg bg-white/70 p-2.5">
-          <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-indigo-700">{s.icon}</span>
-          <div>
-            <p className="text-xs font-semibold text-[#0a174e]">{s.title}</p>
-            <p className="text-[11px] text-gray-600">{s.text}</p>
+    <details className="group mt-2">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900">
+        <Info size={13} /> How company cards work
+        <ChevronDown size={13} className="transition group-open:rotate-180" />
+      </summary>
+      <div className="mt-2 grid gap-2 rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 sm:grid-cols-2 lg:grid-cols-4">
+        {steps.map((s) => (
+          <div key={s.title} className="flex gap-2 rounded-lg bg-white/70 p-2.5">
+            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-indigo-700">{s.icon}</span>
+            <div>
+              <p className="text-xs font-semibold text-[#0a174e]">{s.title}</p>
+              <p className="text-[11px] text-gray-600">{s.text}</p>
+            </div>
           </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-const TONES = {
-  gray: "text-[#0a174e]",
-  emerald: "text-emerald-700",
-  indigo: "text-indigo-700",
-  amber: "text-amber-700",
-};
-
-function StatTile({ label, value, tone = "gray" }) {
-  return (
-    <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{label}</p>
-      <p className={`mt-1 text-2xl font-bold tabular-nums ${TONES[tone]}`}>{value}</p>
-    </div>
+        ))}
+      </div>
+    </details>
   );
 }
 
@@ -757,7 +731,141 @@ function EmptyState({ title, text }) {
   );
 }
 
-function MyCardsSection({ cards }) {
+/** A card the employee holds right now, drawn like a physical payment card. */
+function PaymentCardVisual({ card: c, today }) {
+  const active = c.cardStatus === "ACTIVE";
+  const due = c.expectedReturnDate;
+  const overdue = due && due < today;
+  const dueToday = due && due === today;
+  return (
+    <div
+      className={`relative flex aspect-[1.586/1] w-full max-w-[420px] flex-col justify-between overflow-hidden rounded-2xl p-5 text-white shadow-lg ring-1 ring-black/5 ${
+        active ? "bg-gradient-to-br from-[#0a174e] via-[#1e1b8f] to-indigo-500" : "bg-gradient-to-br from-gray-600 to-gray-400"
+      }`}
+    >
+      {/* decorative shapes */}
+      <span aria-hidden className="pointer-events-none absolute -right-12 -top-16 h-48 w-48 rounded-full bg-white/10" />
+      <span aria-hidden className="pointer-events-none absolute -bottom-20 -left-10 h-48 w-48 rounded-full bg-white/5" />
+
+      <div className="relative flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate text-base font-semibold">{c.nickname}</p>
+          <p className="truncate text-[11px] uppercase tracking-wider text-white/70">{c.issuingBank}</p>
+        </div>
+        <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${active ? "bg-emerald-400/20 text-emerald-100 ring-1 ring-emerald-300/40" : "bg-white/20"}`}>
+          {active ? "With you" : c.cardStatus?.charAt(0) + c.cardStatus?.slice(1).toLowerCase()}
+        </span>
+      </div>
+
+      <div className="relative">
+        <span aria-hidden className="mb-3 block h-7 w-10 rounded-md bg-gradient-to-br from-amber-200 to-amber-400 shadow-inner" />
+        <p className="font-mono text-xl tracking-[0.2em]">{c.maskedNumber}</p>
+      </div>
+
+      <div className="relative flex items-end justify-between gap-3">
+        <div className="min-w-0 space-y-0.5 text-[11px]">
+          {c.trip && (
+            <p className="truncate text-white/90" title={`${tripLabel(c.trip)} ${tripDates(c.trip)}`}>Trip: {tripLabel(c.trip)}</p>
+          )}
+          <p className="text-white/70">Since {formatCardDate(c.assignedFrom)}</p>
+          {due && (
+            <p
+              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold ${
+                overdue ? "bg-red-500/90 text-white" : dueToday ? "bg-amber-400/90 text-[#0a174e]" : "bg-white/15 text-white"
+              }`}
+            >
+              <Clock size={11} />
+              {overdue ? `Overdue · return was due ${formatCardDate(due)}` : dueToday ? "Return to Finance today" : `Return by ${formatCardDate(due)}`}
+            </p>
+          )}
+        </div>
+        <span className="shrink-0 text-lg font-extrabold italic tracking-wide text-white/90">{c.network}</span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Under a card the employee holds: "I've handed it back" tells Finance (who confirms by unassigning). Once told, shows
+ * that Finance is confirming; a reminder can be sent again after 24 hours.
+ */
+function HandBackAction({ card, onDone }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [sending, setSending] = useState(false);
+  const reportedAt = card.handBackReportedAt ? new Date(card.handBackReportedAt) : null;
+  const canRemind = !reportedAt || Date.now() - reportedAt.getTime() >= 24 * 60 * 60 * 1000;
+
+  const send = async () => {
+    try {
+      setSending(true);
+      await corporateCardApi.reportHandedBack(card.assignmentId, note.trim());
+      showStatusToast("Finance has been notified. The card stays with you on record until they confirm.", "success");
+      setOpen(false);
+      setNote("");
+      onDone?.();
+    } catch (err) {
+      showStatusToast(errorMessage(err, "Could not notify Finance."), "error", 8000);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <>
+      {reportedAt ? (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <Clock size={14} className="shrink-0" />
+            <span>You notified Finance on {formatCardDate(String(card.handBackReportedAt).slice(0, 10))}. Waiting for them to confirm.</span>
+          </span>
+          {canRemind && (
+            <button type="button" onClick={() => setOpen(true)} className="shrink-0 font-semibold text-amber-900 underline">
+              Remind
+            </button>
+          )}
+        </div>
+      ) : (
+        <Button type="button" variant="outline" size="small" onClick={() => setOpen(true)} className="w-full">
+          <CheckCircle2 size={14} /> I've handed it back
+        </Button>
+      )}
+
+      {open && (
+        <Modal
+          isOpen
+          onClose={() => !sending && setOpen(false)}
+          title={reportedAt ? "Remind Finance" : "Handed the card back?"}
+          subtitle={`${card.nickname} ${card.maskedNumber}`}
+          size="sm"
+          closeOnBackdrop={false}
+          footer={
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={sending} className="w-full sm:w-auto">Cancel</Button>
+              <Button type="button" variant="primary" onClick={send} loading={sending} loadingText="Sending..." disabled={sending} className="w-full sm:w-auto">
+                Notify Finance
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-3 py-2">
+            <p className="text-sm text-gray-700">
+              Finance will check they have the card and record the return. Until then it still shows as with you.
+            </p>
+            <FormTextArea label="Note for Finance (optional)" name="note" value={note} onChange={(e) => setNote(e.target.value)}
+              maxLength={500} placeholder="e.g. Handed to Ramesh at the Finance desk" disabled={sending} />
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+/**
+ * "My cards": the caller's own cards, requests and history. {@code compact} (Admin / Finance, who manage cards above)
+ * shrinks it to one line while they have no card, request or history of their own.
+ */
+function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
   const current = cards.filter((c) => c.current);
   const past = cards.filter((c) => !c.current);
   const [requests, setRequests] = useState([]);
@@ -769,80 +877,163 @@ function MyCardsSection({ cards }) {
       .then((data) => setRequests(Array.isArray(data) ? data : []))
       .catch(() => setRequests([]));
   }, []);
-  useEffect(() => { loadRequests(); }, [loadRequests]);
+  useEffect(() => { loadRequests(); }, [loadRequests, liveVersion]);
+
+  const today = todayIso();
+  const subheading = "mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-gray-500";
+  const requestModal = requestOpen && (
+    <UpcomingTripRequestModal onClose={() => setRequestOpen(false)} onSent={() => { setRequestOpen(false); loadRequests(); }} />
+  );
+
+  if (compact && current.length === 0 && past.length === 0 && requests.length === 0) {
+    return (
+      <section className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <p className="flex items-center gap-2 text-sm text-gray-600">
+          <CreditCard size={16} className="text-indigo-700" />
+          <span><b className="text-[#0a174e]">My cards</b> · No card with you right now</span>
+        </p>
+        <Button type="button" variant="outline" size="small" onClick={() => setRequestOpen(true)} className="w-full shrink-0 whitespace-nowrap sm:w-auto">
+          <Plus size={14} /> Request card for a trip
+        </Button>
+        {requestModal}
+      </section>
+    );
+  }
 
   return (
-    <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <h2 className="flex items-center gap-2 text-sm font-bold text-[#0a174e]"><CreditCard size={16} /> My cards</h2>
-          <p className="mt-0.5 text-xs text-gray-500">
-            Use a company card only for business expenses. When you add the expense, choose <b>Company card</b> under “How did you pay?” and
-            then the card. It is not added to your reimbursement. A card given for a trip can only be used on that trip's expense report.
-          </p>
+    <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700">
+            <CreditCard size={20} />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-base font-bold text-[#0a174e]">My cards</h2>
+            <p className="text-xs text-gray-500">
+              {current.length > 0
+                ? `${current.length} card${current.length > 1 ? "s" : ""} with you right now`
+                : "No card with you right now"}
+            </p>
+          </div>
         </div>
         <Button type="button" variant="primary" size="small" onClick={() => setRequestOpen(true)} className="w-full shrink-0 whitespace-nowrap sm:w-auto">
           <Plus size={14} /> Request card for a trip
         </Button>
       </div>
 
+      <div className="mt-4 flex gap-2.5 rounded-lg border border-indigo-100 bg-indigo-50/60 px-3 py-2.5 text-xs text-indigo-900">
+        <Info size={16} className="mt-0.5 shrink-0 text-indigo-600" />
+        <ul className="space-y-0.5">
+          <li>Use a company card for <b>business expenses only</b>.</li>
+          <li>When adding the expense, pick <b>How did you pay? → Company card →</b> the card. It is not added to your reimbursement.</li>
+          <li>A card given for a trip can only be used on that trip's expense report.</li>
+        </ul>
+      </div>
+
+      {/* Cards with you */}
+      <div className="mt-5">
+        <p className={subheading}><CreditCard size={13} /> Cards with you</p>
+        {current.length === 0 ? (
+          <div className="flex flex-col items-center rounded-xl border border-dashed border-gray-300 bg-gray-50/60 px-4 py-8 text-center">
+            <CreditCard className="mb-2 h-9 w-9 text-gray-300" />
+            <p className="text-sm font-semibold text-gray-700">No company card assigned to you</p>
+            <p className="mt-1 max-w-md text-xs text-gray-500">
+              Going on a trip? Click <b>Request card for a trip</b> before you travel, or use <b>Request company card</b> on the
+              trip's cash advance.
+            </p>
+          </div>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {current.map((c) => (
+              <div key={c.assignmentId} className="flex w-full max-w-[420px] flex-col gap-2">
+                <PaymentCardVisual card={c} today={today} />
+                <HandBackAction card={c} onDone={onChanged} />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Requests */}
       {requests.length > 0 && (
-        <div className="mt-3 space-y-1.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">My card requests</p>
-          {requests.map((r) => (
-            <div key={r.requestId} className="flex flex-col gap-1 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between">
-              <span className="min-w-0 truncate text-gray-700">
-                <span className="font-medium">{r.purpose}</span> · {formatCardDate(r.startDate)} – {formatCardDate(r.endDate)}
-              </span>
-              <span className={`${pillClass} shrink-0 ${r.assignedCard ? "bg-emerald-50 text-emerald-700 ring-emerald-600/20" : "bg-amber-50 text-amber-700 ring-amber-600/20"}`}>
-                {r.assignedCard ? `Card assigned: ${r.assignedCard}` : `Waiting for Finance · asked ${formatCardDate((r.requestedAt || "").slice(0, 10))}`}
-              </span>
-            </div>
-          ))}
+        <div className="mt-5">
+          <p className={subheading}><CalendarDays size={13} /> My card requests</p>
+          <ul className="divide-y divide-gray-100 overflow-hidden rounded-lg border border-gray-200">
+            {requests.map((r) => {
+              // Manager first, then Finance. A card assigned since the request wins over the stage.
+              const asked = formatCardDate((r.requestedAt || "").slice(0, 10));
+              const rejected = !r.assignedCard && r.stage === "MANAGER_REJECTED";
+              const tone = r.assignedCard ? "emerald" : rejected ? "rose" : "amber";
+              const label = r.assignedCard
+                ? `Assigned: ${r.assignedCard}`
+                : rejected
+                  ? "Rejected by your manager"
+                  : r.stage === "PENDING_FINANCE"
+                    ? `Approved · waiting for Finance · asked ${asked}`
+                    : `Waiting for your manager's approval · asked ${asked}`;
+              const toneClass = {
+                emerald: ["bg-emerald-50 text-emerald-600", "bg-emerald-50 text-emerald-700 ring-emerald-600/20"],
+                rose: ["bg-rose-50 text-rose-600", "bg-rose-50 text-rose-700 ring-rose-600/20"],
+                amber: ["bg-amber-50 text-amber-600", "bg-amber-50 text-amber-700 ring-amber-600/20"],
+              }[tone];
+              return (
+                <li key={r.requestId} className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${toneClass[0]}`}>
+                      {r.assignedCard ? <CheckCircle2 size={16} /> : rejected ? <XCircle size={16} /> : <Clock size={16} />}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-gray-800" title={r.purpose}>{r.purpose}</p>
+                      <p className="text-xs text-gray-500">{formatCardDate(r.startDate)} – {formatCardDate(r.endDate)}</p>
+                      {rejected && r.stageNote && (
+                        <p className="truncate text-xs text-rose-700" title={r.stageNote}>Reason: {r.stageNote}</p>
+                      )}
+                    </div>
+                  </div>
+                  <span className={`${pillClass} max-w-full shrink-0 self-start truncate sm:self-center ${toneClass[1]}`}>
+                    {label}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
         </div>
       )}
 
-      {cards.length === 0 ? (
-        <p className="mt-3 rounded-lg bg-gray-50 px-3 py-4 text-center text-xs text-gray-500">
-          No company card has been assigned to you. Going on a trip? Click <b>Request card for a trip</b> before you
-          travel, or use <b>Request company card</b> on the trip's cash advance.
-        </p>
-      ) : (
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {[...current, ...past].map((c) => (
-            <div
-              key={c.assignmentId}
-              className={`rounded-xl p-4 text-white shadow-sm ${c.current && c.cardStatus === "ACTIVE" ? "bg-gradient-to-br from-[#0a174e] to-indigo-600" : "bg-gradient-to-br from-gray-500 to-gray-400"}`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <p className="text-sm font-semibold">{c.nickname}</p>
-                <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-semibold">
-                  {c.current ? (c.cardStatus === "ACTIVE" ? "With you" : c.cardStatus) : "Returned"}
-                </span>
-              </div>
-              <p className="mt-4 font-mono text-lg tracking-widest">{c.maskedNumber}</p>
-              {c.trip && (
-                <p className="mt-1 truncate text-[11px] text-white/90" title={`${tripLabel(c.trip)} ${tripDates(c.trip)}`}>
-                  For trip: {tripLabel(c.trip)}
-                </p>
-              )}
-              {c.current && c.expectedReturnDate && (
-                <p className="text-[11px] text-white/80">Return to Finance by {formatCardDate(c.expectedReturnDate)}</p>
-              )}
-              <div className="mt-2 flex items-end justify-between text-[11px] text-white/80">
-                <span>{c.issuingBank} · {c.network}</span>
-                <span>
-                  {formatCardDate(c.assignedFrom)} – {c.assignedTo ? formatCardDate(c.assignedTo) : "now"}
-                </span>
-              </div>
-            </div>
-          ))}
+      {/* History */}
+      {past.length > 0 && (
+        <div className="mt-5">
+          <p className={subheading}><History size={13} /> Previously held</p>
+          <ul className="divide-y divide-gray-100 overflow-hidden rounded-lg border border-gray-200">
+            {past.map((c) => (
+              <li key={c.assignmentId} className="flex flex-col gap-1.5 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-8 w-12 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-gray-400 to-gray-300 text-white">
+                    <CreditCard size={14} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-gray-700">
+                      {c.nickname} <span className="font-mono font-normal text-gray-500">{c.maskedNumber}</span>
+                    </p>
+                    <p className="truncate text-xs text-gray-500">
+                      {c.issuingBank} · {c.network}
+                      {c.trip ? ` · ${tripLabel(c.trip)}` : ""}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 pl-[60px] sm:pl-0">
+                  <span className="text-xs text-gray-500">
+                    {formatCardDate(c.assignedFrom)} – {c.assignedTo ? formatCardDate(c.assignedTo) : "now"}
+                  </span>
+                  <span className={`${pillClass} bg-gray-100 text-gray-600 ring-gray-500/20`}>Returned</span>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
-      {requestOpen && (
-        <UpcomingTripRequestModal onClose={() => setRequestOpen(false)} onSent={() => { setRequestOpen(false); loadRequests(); }} />
-      )}
+      {requestModal}
     </section>
   );
 }
@@ -891,8 +1082,8 @@ function UpcomingTripRequestModal({ onClose, onSent }) {
     if (advance) {
       try {
         setSending(true);
-        await corporateCardApi.requestCard({ tripType: "CASH_ADVANCE", tripId: advance.id, note: form.note.trim() || null });
-        showStatusToast(`Finance has been asked for a company card for ${tripLabel(advance)}.`, "success");
+        const sent = await corporateCardApi.requestCard({ tripType: "CASH_ADVANCE", tripId: advance.id, note: form.note.trim() || null });
+        showStatusToast(requestSentMessage(sent?.stage, tripLabel(advance)), "success", 6000);
         onSent();
       } catch (err) {
         showStatusToast(errorMessage(err, "Could not send the request."), "error", 8000);
@@ -911,13 +1102,13 @@ function UpcomingTripRequestModal({ onClose, onSent }) {
     if (Object.keys(e).length) return;
     try {
       setSending(true);
-      await corporateCardApi.requestUpcomingTrip({
+      const sent = await corporateCardApi.requestUpcomingTrip({
         startDate: form.startDate,
         endDate: form.endDate,
         purpose: form.purpose.trim(),
         note: form.note.trim() || null,
       });
-      showStatusToast("Finance has been asked for a company card for your trip.", "success");
+      showStatusToast(requestSentMessage(sent?.stage, "your trip"), "success", 6000);
       onSent();
     } catch (err) {
       showStatusToast(errorMessage(err, "Could not send the request."), "error", 8000);
@@ -931,7 +1122,7 @@ function UpcomingTripRequestModal({ onClose, onSent }) {
       isOpen
       onClose={() => !sending && onClose()}
       title="Request a company card for a trip"
-      subtitle="Ask before you travel. Finance chooses the card and hands it to you."
+      subtitle="Ask before you travel. Your reporting manager approves it, then Finance chooses the card and hands it to you."
       size="md"
       fullScreenMobile
       closeOnBackdrop={false}
@@ -1078,11 +1269,6 @@ function CardFormModal({ card, onClose, onSaved }) {
       footer={<ModalFooter onCancel={onClose} submitting={submitting} formId="corporate-card-form" label={editing ? "Save changes" : "Add card"} />}
     >
       <form id="corporate-card-form" onSubmit={submit} className="space-y-4 py-2">
-        <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          <ShieldAlert size={16} className="mt-0.5 shrink-0" />
-          <span>Enter only the <b>last 4 digits</b>. Never type the full card number, CVV or expiry date anywhere in this system.</span>
-        </div>
-
         <FormInput label="Card nickname" name="nickname" value={form.nickname} onChange={onInput} requiredMark error={errors.nickname}
           placeholder="e.g. Travel Pool Card 2" maxLength={100} disabled={submitting} />
 
@@ -1093,9 +1279,17 @@ function CardFormModal({ card, onClose, onSaved }) {
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <FormInput label="Last 4 digits" name="lastFour" value={form.lastFour} requiredMark error={errors.lastFour}
-            onChange={(e) => set("lastFour", e.target.value.replace(/\D/g, "").slice(0, 4))}
-            placeholder="4321" inputMode="numeric" maxLength={4} autoComplete="off" disabled={submitting} />
+          <div>
+            <FormInput label="Last 4 digits" name="lastFour" value={form.lastFour} requiredMark error={errors.lastFour}
+              onChange={(e) => set("lastFour", e.target.value.replace(/\D/g, "").slice(0, 4))}
+              placeholder="4321" inputMode="numeric" maxLength={4} autoComplete="off" disabled={submitting} />
+            {!errors.lastFour && (
+              <p className="mt-1 flex items-center gap-1 text-xs text-gray-500">
+                <Lock size={12} className="shrink-0" />
+                Never enter the full card number, CVV or expiry.
+              </p>
+            )}
+          </div>
           <FormInput label="Credit limit (optional)" name="creditLimit" type="number" min="0" step="0.01" value={form.creditLimit}
             onChange={onInput} error={errors.creditLimit} placeholder="e.g. 200000" disabled={submitting} onWheel={(e) => e.currentTarget.blur()} />
         </div>
@@ -1131,16 +1325,13 @@ function CardFormModal({ card, onClose, onSaved }) {
   );
 }
 
-function AssignModal({ card, prefill, onClose, onSaved }) {
+/** Assign an available card to any employee, optionally for one of their trips. Card requests use RequestAssignModal. */
+function AssignModal({ card, onClose, onSaved }) {
   const { data: employees = [], isLoading } = useEmployeeList();
-  const planned = prefill?.planned;
   const [employee, setEmployee] = useState(null);
-  // An upcoming-trip request fills the dates in (hand-over no earlier than today) and leaves the trip empty.
-  const [assignedFrom, setAssignedFrom] = useState(() =>
-    planned?.startDate && planned.startDate > todayIso() ? planned.startDate : todayIso()
-  );
-  const [expectedReturnDate, setExpectedReturnDate] = useState(planned?.endDate || "");
-  const [notes, setNotes] = useState(planned?.purpose ? `Requested for: ${planned.purpose}`.slice(0, 500) : "");
+  const [assignedFrom, setAssignedFrom] = useState(todayIso());
+  const [expectedReturnDate, setExpectedReturnDate] = useState("");
+  const [notes, setNotes] = useState("");
   const [trips, setTrips] = useState(null); // null = not loaded (no employee yet)
   const [tripKey, setTripKey] = useState(""); // `${type}:${id}`, "" = no trip
   const [errors, setErrors] = useState({});
@@ -1177,24 +1368,6 @@ function AssignModal({ card, prefill, onClose, onSaved }) {
     if (t.startDate) setAssignedFrom(t.startDate < todayIso() ? todayIso() : t.startDate);
     if (t.endDate) setExpectedReturnDate(t.endDate);
   };
-
-  // From an employee's card request: pick that employee once the list loads, then their trip once it loads.
-  const pendingEmployee = useRef(prefill?.employeeId || null);
-  const pendingTrip = useRef(prefill?.tripType && prefill?.tripId ? `${prefill.tripType}:${prefill.tripId}` : "");
-  useEffect(() => {
-    if (!pendingEmployee.current || options.length === 0) return;
-    const match = options.find((o) => o.value === pendingEmployee.current);
-    pendingEmployee.current = null;
-    if (match) setEmployee(match);
-    else pendingTrip.current = "";
-  }, [options]);
-  useEffect(() => {
-    if (!trips || !pendingTrip.current) return;
-    const key = pendingTrip.current;
-    pendingTrip.current = "";
-    if (trips.some((t) => `${t.type}:${t.id}` === key)) chooseTrip(key);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trips]);
 
   const submit = async (ev) => {
     ev.preventDefault();
@@ -1304,6 +1477,181 @@ function AssignModal({ card, prefill, onClose, onSaved }) {
           <Info size={14} className="mt-0.5 shrink-0" />
           <span>Only one person can hold a card at a time. When the card comes back, use <b>Unassign</b> so the next traveller can get it.</span>
         </div>
+      </form>
+    </Modal>
+  );
+}
+
+/**
+ * Finance: assign a card straight from an employee's card request. Who and which trip come from the request; Finance
+ * only picks the card (and can adjust the dates). A card the requester still holds from an earlier trip, or one whose
+ * holder is due back, can be taken back and assigned in the same step. Rules: cardRequestAssign.js.
+ */
+function RequestAssignModal({ request, cards, canAddCard, onAddCard, onClose, onCardsChanged, onSaved }) {
+  const today = todayIso();
+  const choices = useMemo(() => cardChoices(cards, request, today), [cards, request, today]);
+  const [cardId, setCardId] = useState(() => defaultCardId(choices));
+  const [{ assignedFrom, expectedReturnDate }, setDates] = useState(() => defaultDates(request, today));
+  const [notes, setNotes] = useState(request.title ? `Card request: ${request.title}`.slice(0, 500) : "");
+  const [errors, setErrors] = useState({});
+  const [failure, setFailure] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const choice = choices.find((c) => c.card.cardId === cardId) || null;
+  const usable = choices.filter((c) => c.kind !== CHOICE.BUSY);
+  const name = request.employeeName || request.employeeId;
+  const takingBack = choice?.kind === CHOICE.TAKE_BACK;
+  const kindLabel = REQUEST_KIND_LABELS[request.kind] || request.kind;
+
+  const submit = async (ev) => {
+    ev.preventDefault();
+    const form = { assignedFrom, expectedReturnDate, notes };
+    const e = validate(choice, form, today);
+    setErrors(e);
+    setFailure("");
+    if (Object.keys(e).length) return;
+    try {
+      setSubmitting(true);
+      await assignForRequest({ choice, request, form, today });
+      showStatusToast(`${choice.card.nickname} assigned to ${name}.`, "success");
+      onSaved();
+    } catch (err) {
+      if (err instanceof TakenBackNotAssignedError) {
+        setFailure(err.message);
+        onCardsChanged(); // the card is with Finance now; show it as available
+      } else {
+        setFailure(errorMessage(err, "Could not assign the card."));
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={`Assign a card to ${name}`}
+      subtitle={`${kindLabel} request`}
+      size="md"
+      fullScreenMobile
+      closeOnBackdrop={false}
+      footer={usable.length > 0
+        ? <ModalFooter onCancel={onClose} submitting={submitting} formId="request-assign-form" label={takingBack ? "Take back & assign" : "Assign card"} />
+        : <div className="flex justify-end"><Button type="button" variant="outline" onClick={onClose}>Close</Button></div>}
+    >
+      <form id="request-assign-form" onSubmit={submit} className="space-y-4 py-2">
+        {/* What was asked: read-only, from the request */}
+        <div className="rounded-lg border border-indigo-100 bg-indigo-50/60 px-3 py-2.5 text-sm text-indigo-900">
+          <p className="font-semibold">{request.title || "Upcoming trip"}</p>
+          <p className="text-xs text-indigo-800">
+            {kindLabel} · {formatCardDate(request.startDate)} – {formatCardDate(request.endDate)}
+            {request.requestedAt ? ` · asked ${formatCardDate(request.requestedAt.slice(0, 10))}` : ""}
+          </p>
+          {request.note && <p className="mt-1 text-xs italic text-indigo-800">“{request.note}”</p>}
+        </div>
+
+        <fieldset className="space-y-1.5">
+          <legend className="mb-1 text-sm font-medium text-gray-700">Choose a card <span className="text-red-500">*</span></legend>
+          {usable.length === 0 && (
+            <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3 py-4 text-center text-xs text-gray-600">
+              <p className="font-semibold text-gray-700">No card is free for this trip</p>
+              <p className="mt-1">
+                {canAddCard
+                  ? "Every active card is with someone who still needs it. Add another card, or wait for one to come back."
+                  : "Every active card is with someone who still needs it. Ask Admin or Finance to add a card, or wait for one to come back."}
+              </p>
+              {canAddCard && (
+                <Button type="button" variant="primary" size="small" className="mt-3" onClick={onAddCard}>
+                  <Plus size={14} /> Add card
+                </Button>
+              )}
+            </div>
+          )}
+          {choices.map(({ card, kind }) => {
+            const holder = card.currentHolder;
+            const busy = kind === CHOICE.BUSY;
+            const selected = cardId === card.cardId;
+            return (
+              <label
+                key={card.cardId}
+                className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 ${
+                  busy ? "cursor-not-allowed border-gray-100 bg-gray-50 opacity-60"
+                    : selected ? "cursor-pointer border-indigo-400 bg-indigo-50/60 ring-1 ring-indigo-400"
+                      : "cursor-pointer border-gray-200 hover:border-indigo-200"
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-3">
+                  <input
+                    type="radio"
+                    name="request-card"
+                    value={card.cardId}
+                    checked={selected}
+                    disabled={busy || submitting}
+                    onChange={() => { setCardId(card.cardId); setErrors((p) => ({ ...p, card: "", assignedFrom: "" })); }}
+                    className="h-4 w-4 shrink-0 accent-[#0a174e]"
+                  />
+                  <CardIdentity card={card} />
+                </span>
+                <span className="shrink-0 text-right text-[11px]">
+                  {kind === CHOICE.AVAILABLE && <span className={`${pillClass} bg-emerald-50 text-emerald-700 ring-emerald-600/20`}>Available</span>}
+                  {kind === CHOICE.TAKE_BACK && (
+                    <span className="text-amber-700">
+                      With {holder.employeeId === request.employeeId ? `${name} (earlier trip)` : holder.employeeName || holder.employeeId}
+                      {holder.expectedReturnDate && holder.employeeId !== request.employeeId ? <><br />due back {formatCardDate(holder.expectedReturnDate)}</> : null}
+                    </span>
+                  )}
+                  {busy && (
+                    <span className="text-gray-500">
+                      With {holder.employeeName || holder.employeeId}
+                      <br />{holder.expectedReturnDate ? `until ${formatCardDate(holder.expectedReturnDate)}` : "no return date"}
+                    </span>
+                  )}
+                </span>
+              </label>
+            );
+          })}
+          {errors.card && <p className="text-xs text-red-600">{errors.card}</p>}
+        </fieldset>
+
+        {takingBack && (
+          <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <ArrowLeftRight size={14} className="mt-0.5 shrink-0" />
+            <span>
+              <b>{choice.card.nickname}</b> will be recorded as returned today by{" "}
+              {choice.card.currentHolder.employeeName || choice.card.currentHolder.employeeId}, then assigned to <b>{name}</b>.
+              Its earlier history is kept.
+            </span>
+          </div>
+        )}
+
+        {usable.length > 0 && (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormInput label="Hand over on" name="assignedFrom" type="date" value={assignedFrom} requiredMark error={errors.assignedFrom}
+                min={takingBack ? today : undefined}
+                onChange={(e) => { const v = e.target.value; setDates((d) => ({ ...d, assignedFrom: v })); setErrors((p) => ({ ...p, assignedFrom: "" })); }}
+                disabled={submitting} />
+              <FormInput label="Due back (optional)" name="expectedReturnDate" type="date" value={expectedReturnDate} min={assignedFrom || undefined}
+                error={errors.expectedReturnDate}
+                onChange={(e) => { const v = e.target.value; setDates((d) => ({ ...d, expectedReturnDate: v })); setErrors((p) => ({ ...p, expectedReturnDate: "" })); }}
+                disabled={submitting} />
+            </div>
+            <p className="-mt-2 text-xs text-gray-500">
+              {request.tripId
+                ? "Filled in from the trip. The card can only be charged on this trip's expense report."
+                : "Filled in from the requested dates. No trip link: the expense report raised after the trip can use the card."}
+            </p>
+            <FormTextArea label="Notes (optional)" name="notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} disabled={submitting} />
+          </>
+        )}
+
+        {failure && (
+          <div role="alert" className="flex gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+            <ShieldAlert size={14} className="mt-0.5 shrink-0" />
+            <span>{failure}</span>
+          </div>
+        )}
       </form>
     </Modal>
   );
@@ -1587,6 +1935,43 @@ function AssignmentHistory({ card, version }) {
     return () => { live = false; };
   }, [card.cardId, version]);
 
+  // Filters and paging (client side: one card's history is small and comes in one call).
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState("ALL");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(5);
+
+  const counts = useMemo(() => {
+    const all = rows || [];
+    return Object.fromEntries(HISTORY_FILTERS.map((f) => [f.key, all.filter(f.test).length]));
+  }, [rows]);
+
+  const filtered = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const test = HISTORY_FILTERS.find((f) => f.key === status)?.test || (() => true);
+    return (rows || []).filter((r) => {
+      if (!test(r)) return false;
+      // Date range: keep periods that overlap [from, to]; a card still held runs to today.
+      const end = r.assignedTo || todayIso();
+      if (from && end < from) return false;
+      if (to && r.assignedFrom > to) return false;
+      if (!needle) return true;
+      return [r.employeeName, r.employeeId, r.trip && tripLabel(r.trip), r.assignedBy, r.unassignedBy, r.notes, r.unassignReason]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(needle));
+    });
+  }, [rows, q, status, from, to]);
+
+  useEffect(() => { setPage(1); }, [q, status, from, to, pageSize, card.cardId]);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, pageCount);
+  const pageRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const filtersOn = q || status !== "ALL" || from || to;
+  const clearFilters = () => { setQ(""); setStatus("ALL"); setFrom(""); setTo(""); };
+  const inputCls = "rounded-md border border-gray-300 px-2 py-1.5 text-xs outline-none focus:border-[#0A0082] focus:ring-2 focus:ring-[#0A0082]/20";
+
   return (
     <div className="rounded-lg border border-gray-200 bg-white p-3">
       <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-[#0a174e]">
@@ -1602,6 +1987,52 @@ function AssignmentHistory({ card, version }) {
       ) : rows.length === 0 ? (
         <p className="py-4 text-center text-xs text-gray-500">This card has never been assigned.</p>
       ) : (
+        <>
+        <div className="mb-3 space-y-2 rounded-md bg-gray-50 p-2">
+          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter assignment history">
+            {HISTORY_FILTERS.map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                role="tab"
+                aria-selected={status === f.key}
+                onClick={() => setStatus(f.key)}
+                className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                  status === f.key ? "bg-[#0a174e] text-white" : "bg-white text-gray-600 ring-1 ring-inset ring-gray-200 hover:bg-gray-100"
+                }`}
+              >
+                {f.label} <span className={status === f.key ? "text-white/70" : "text-gray-400"}>{counts[f.key]}</span>
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search employee, ID, trip or notes..."
+              aria-label="Search assignment history"
+              className={`${inputCls} w-full sm:w-64`}
+            />
+            <label className="flex items-center gap-1.5 text-[11px] text-gray-500">
+              From
+              <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={inputCls} />
+            </label>
+            <label className="flex items-center gap-1.5 text-[11px] text-gray-500">
+              To
+              <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={inputCls} />
+            </label>
+            {filtersOn && (
+              <button type="button" onClick={clearFilters} className="text-[11px] font-semibold text-indigo-700 hover:underline sm:ml-auto">
+                Clear filters
+              </button>
+            )}
+          </div>
+        </div>
+
+        {filtered.length === 0 ? (
+          <p className="py-6 text-center text-xs text-gray-500">No assignments match these filters.</p>
+        ) : (
         <div className="overflow-x-auto">
           <table className="min-w-full text-xs">
             <thead className="text-left text-[10px] font-semibold uppercase tracking-wide text-gray-500">
@@ -1617,7 +2048,7 @@ function AssignmentHistory({ card, version }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {rows.map((r) => (
+              {pageRows.map((r) => (
                 <React.Fragment key={r.assignmentId}>
                 <tr className="align-top">
                   <td className="px-2 py-2">
@@ -1668,7 +2099,61 @@ function AssignmentHistory({ card, version }) {
             </tbody>
           </table>
         </div>
+        )}
+
+        {filtered.length > 0 && (
+          <div className="mt-2 flex flex-col gap-2 border-t border-gray-100 pt-2 text-[11px] text-gray-500 sm:flex-row sm:items-center sm:justify-between">
+            <span>
+              Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filtered.length)} of {filtered.length}
+              {filtered.length !== rows.length ? ` (filtered from ${rows.length})` : ""}
+            </span>
+            <div className="flex items-center gap-2">
+              <label className="flex items-center gap-1">
+                Rows
+                <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} className={`${inputCls} py-1`}>
+                  {[5, 10, 25].map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </label>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setPage(safePage - 1)}
+                  disabled={safePage <= 1}
+                  aria-label="Previous page"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-md ring-1 ring-inset ring-gray-200 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                <span className="min-w-[64px] text-center tabular-nums">Page {safePage} of {pageCount}</span>
+                <button
+                  type="button"
+                  onClick={() => setPage(safePage + 1)}
+                  disabled={safePage >= pageCount}
+                  aria-label="Next page"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-md ring-1 ring-inset ring-gray-200 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        </>
       )}
     </div>
   );
 }
+
+/** Assignment-history filter chips. "Returned late" = handed back after the due date. */
+const HISTORY_FILTERS = [
+  { key: "ALL", label: "All", test: () => true },
+  { key: "CURRENT", label: "Holds it now", test: (r) => r.current || !r.assignedTo },
+  { key: "RETURNED", label: "Returned", test: (r) => !r.current && !!r.assignedTo },
+  {
+    key: "LATE",
+    label: "Returned late / overdue",
+    test: (r) => r.overdue || (!!r.assignedTo && !!r.expectedReturnDate && r.assignedTo > r.expectedReturnDate),
+  },
+  { key: "USED", label: "Used on expenses", test: (r) => Array.isArray(r.usage) && r.usage.length > 0 },
+  { key: "UNUSED", label: "Not used", test: (r) => !Array.isArray(r.usage) || r.usage.length === 0 },
+];

@@ -684,7 +684,7 @@ export default function MyExpensesPage() {
   };
   const reportDeleteState = (r) => {
     if (!canManage) return { allowed: false, reason: "Only the report owner can delete this report." };
-    if (!REPORT_DELETABLE_STATUSES.includes(r.reportStatus)) return { allowed: false, reason: "A report can be deleted only while it is a draft or cancelled." };
+    if (!REPORT_DELETABLE_STATUSES.includes(r.reportStatus)) return { allowed: false, reason: "A report can be deleted only while it is a draft." };
     return { allowed: true, reason: "Delete Report" };
   };
 
@@ -867,6 +867,7 @@ export default function MyExpensesPage() {
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
+                aria-label="Close"
                 className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-900 transition"
               >
                 <X size={18} />

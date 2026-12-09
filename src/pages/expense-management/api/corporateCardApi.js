@@ -42,7 +42,10 @@ export const corporateCardApi = {
   requestableAdvances: () => api.get("/xms/employee/corporate-cards/requests/advances", config()).then(unwrap),
   // Employee: ask for a card for an upcoming trip that has no report or advance yet; and their recent requests.
   requestUpcomingTrip: (payload) => api.post("/xms/employee/corporate-cards/requests/planned", payload, config()).then(unwrap),
-  myUpcomingTripRequests: () => api.get("/xms/employee/corporate-cards/requests/planned", config()).then(unwrap),
+  // Employee: "I've handed this card back" - Finance is notified and confirms by unassigning.
+  reportHandedBack: (assignmentId, note) =>
+    api.post(`/xms/employee/corporate-cards/${assignmentId}/handed-back`, { note: note || null }, config()).then(unwrap),
+  myUpcomingTripRequests:() => api.get("/xms/employee/corporate-cards/requests/planned", config()).then(unwrap),
   // Finance: employees' card requests still waiting for a card.
   pendingRequests: () => api.get(`${ADMIN}/requests`, config()).then(unwrap),
   // Finance: one upcoming-trip request, opened from the notification.
@@ -50,7 +53,22 @@ export const corporateCardApi = {
 
   // Manager: cards their direct reports hold now.
   teamCards: () => api.get("/xms/manager/corporate-cards", config()).then(unwrap),
+  // Reporting manager: card requests from direct reports waiting for their approval (approved ones go to Finance).
+  managerRequests: () => api.get("/xms/manager/corporate-cards/requests", config()).then(unwrap),
+  approveRequest: (requestId, note) =>
+    api.post(`/xms/manager/corporate-cards/requests/${requestId}/approve`, { note: note || null }, config()).then(unwrap),
+  rejectRequest: (requestId, reason) =>
+    api.post(`/xms/manager/corporate-cards/requests/${requestId}/reject`, { note: reason }, config()).then(unwrap),
 };
+
+/**
+ * What the employee is told once a card request is sent. It goes to the reporting manager first; with no manager on
+ * record (or for a reminder after the manager approved) it goes straight to Finance.
+ */
+export const requestSentMessage = (stage, what = "this trip") =>
+  stage === "PENDING_FINANCE"
+    ? `Finance has been asked for a company card for ${what}.`
+    : `Your reporting manager has been asked to approve a company card for ${what}. Once approved, it goes to Finance.`;
 
 export const errorMessage = (err, fallback) =>
   err?.response?.data?.message || err?.response?.data?.detail || fallback;

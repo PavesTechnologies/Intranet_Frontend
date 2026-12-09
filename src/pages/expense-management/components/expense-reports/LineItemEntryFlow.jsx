@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Select from "react-select";
+import { compactSelectStyles } from "./compactSelectStyles";
 import { AlertCircle, AlertTriangle, CheckCircle2, FileText, Keyboard, Loader2, RotateCcw, RotateCw, Sparkles, UploadCloud, X, ZoomIn, ZoomOut } from "lucide-react";
 import Button from "@/components/Button/Button";
 import Modal from "@/components/Modal/modal";
@@ -35,6 +36,7 @@ import { toIsoDate } from "@/pages/expense-management/pages/reports/reportUtils"
 import CurrencyConversionCard from "@/pages/expense-management/components/expense-reports/CurrencyConversionCard";
 import LivePolicyWarnings, { usePolicyPreview } from "@/pages/expense-management/components/expense-reports/LivePolicyWarnings";
 import CorporateCardField from "@/pages/expense-management/components/expense-reports/CorporateCardField";
+import { RECEIPT_ACCEPT, RECEIPT_EXTENSIONS, RECEIPT_TYPES_LABEL } from "@/pages/expense-management/components/common/receiptFileTypes";
 
 const MAX_RECEIPTS = 10;
 
@@ -86,49 +88,7 @@ const DuplicateReceiptBanner = ({ notice, className = "" }) => {
   );
 };
 
-const compactSelectStyles = {
-  control: (base, state) => ({
-    ...base,
-    borderRadius: "0.375rem",
-    borderColor: state.isFocused ? "#3b82f6" : "#d1d5db",
-    boxShadow: state.isFocused ? "0 0 0 2px rgba(59, 130, 246, 0.5)" : "0 1px 2px 0 rgba(0, 0, 0, 0.05)",
-    padding: "0px 4px",
-    minHeight: "32px",
-    height: "32px",
-    backgroundColor: "#ffffff",
-    "&:hover": { borderColor: state.isFocused ? "#3b82f6" : "#d1d5db" },
-  }),
-  valueContainer: (base) => ({
-    ...base,
-    padding: "0px 6px",
-    height: "30px",
-  }),
-  input: (base) => ({
-    ...base,
-    margin: "0px",
-  }),
-  indicatorsContainer: (base) => ({
-    ...base,
-    height: "30px",
-  }),
-  dropdownIndicator: (base) => ({
-    ...base,
-    padding: "4px",
-  }),
-  clearIndicator: (base) => ({
-    ...base,
-    padding: "4px",
-  }),
-  singleValue: (base) => ({
-    ...base,
-    fontSize: "0.75rem",
-  }),
-  placeholder: (base) => ({
-    ...base,
-    fontSize: "0.75rem",
-  }),
-  menu: (base) => ({ ...base, zIndex: 9999 }),
-};
+
 
 // ---------------------------------------------------------------- batch helpers (several receipts)
 
@@ -585,13 +545,13 @@ export default function LineItemEntryFlow({
   const handleReceiptFiles = (fileList) => {
     const files = Array.from(fileList || []);
     if (!files.length) return;
-    const allowedExtensions = ["pdf", "png", "jpg", "jpeg"];
+    const allowedExtensions = RECEIPT_EXTENSIONS;
     const valid = files.filter((f) => allowedExtensions.includes(f.name.split(".").pop().toLowerCase()));
     if (valid.length < files.length) {
       showStatusToast(
         valid.length
-          ? `${files.length - valid.length} file(s) skipped: only PDF, PNG, JPG, and JPEG files are allowed.`
-          : "Only PDF, PNG, JPG, and JPEG files are allowed.",
+          ? `${files.length - valid.length} file(s) skipped: only ${RECEIPT_TYPES_LABEL} files are allowed.`
+          : `Only ${RECEIPT_TYPES_LABEL} files are allowed.`,
         "error"
       );
     }
@@ -971,7 +931,7 @@ export default function LineItemEntryFlow({
                 type="file"
                 id="ocr-receipt-upload"
                 className="hidden"
-                accept=".pdf,.png,.jpg,.jpeg"
+                accept={RECEIPT_ACCEPT}
                 multiple
                 onChange={(e) => {
                   if (e.target.files?.length) {
@@ -996,7 +956,7 @@ export default function LineItemEntryFlow({
                   </p>
                 </div>
                 <div className="text-[10px] text-gray-400 border border-gray-200/60 rounded-full px-2.5 py-0.5 bg-white font-medium">
-                  Supports PDF, PNG, JPG up to 10MB
+                  Supports {RECEIPT_TYPES_LABEL} up to 10MB
                 </div>
                 <p className="max-w-xs text-[11px] text-gray-500">
                   Pick up to {MAX_RECEIPTS} receipts at once. Each one is scanned in turn and becomes its own line item for you to check.

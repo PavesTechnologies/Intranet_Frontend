@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
-import { DISBURSEMENT_MODE, DISBURSEMENT_MODE_OPTIONS } from "./disbursementConfirmation";
+import { DISBURSEMENT_MODE, DISBURSEMENT_MODE_OPTIONS, localTodayIso } from "./disbursementConfirmation";
 import { fileInputClass } from "@/pages/expense-management/components/common/fileInputClass";
 
 const inputClass =
@@ -135,6 +135,7 @@ export default function DisbursementConfirmationFields({
             <input
               id="disb-transfer-date"
               type="date"
+              max={localTodayIso()}
               className={inputClass}
               value={values.transferDate}
               onChange={set("transferDate")}
@@ -185,6 +186,7 @@ export default function DisbursementConfirmationFields({
             <input
               id="disb-upi-date"
               type="date"
+              max={localTodayIso()}
               className={inputClass}
               value={values.transferDate}
               onChange={set("transferDate")}

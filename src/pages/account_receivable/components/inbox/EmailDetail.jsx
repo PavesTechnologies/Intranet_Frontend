@@ -14,6 +14,7 @@ import {
 import { Field, Section, StatusPill, EmailBody, AttachmentList, ErrorBanner, SkeletonRows, INBOX_PATHS } from "./InboxUI";
 import ManualReviewForm, { canReviewEmail } from "./ManualReviewForm";
 import useInboxRoles from "./useInboxRoles";
+import { FollowUpReplySection } from "../collections/FollowUpEmail";
 
 /** Loads one incoming email (GET /incoming-emails/{id}); `reloadKey` forces a re-read. */
 export function useIncomingEmail(emailId, reloadKey = 0) {
@@ -184,6 +185,8 @@ export default function EmailDetailBody({ email, onUpdated }) {
           <p className="mt-2 text-[11px] text-amber-700">This invoice is the backend's uncertain match and is not confirmed.</p>
         )}
       </Section>
+
+      <FollowUpReplySection followUp={email.followUp} />
 
       <Section title="Classification & Matching" icon={Tags}>
         <dl className="grid grid-cols-2 gap-3">

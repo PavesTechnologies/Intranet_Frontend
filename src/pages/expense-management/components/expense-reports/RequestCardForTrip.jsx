@@ -4,13 +4,21 @@ import Button from "@/components/Button/Button";
 import Modal from "@/components/Modal/modal";
 import FormTextArea from "@/components/forms/FormTextArea";
 import { showStatusToast } from "@/components/toastfy/toast";
-import { corporateCardApi, errorMessage, todayIso, tripDates, tripLabel } from "@/pages/expense-management/api/corporateCardApi";
+import {
+  corporateCardApi,
+  errorMessage,
+  requestSentMessage,
+  todayIso,
+  tripDates,
+  tripLabel,
+} from "@/pages/expense-management/api/corporateCardApi";
 
 /**
  * "Request company card" on the employee's own cash advance, before the trip. (For a trip with no advance, the
  * employee asks from Corporate Cards → "Request card for a trip"; the expense report itself comes after the trip.)
- * Finance is notified and still chooses and assigns the card. The server decides whether a request can be sent
- * (open trip, no usable card already held, not asked in the last 24 hours) and says why not; the button shows that.
+ * The request goes to the employee's reporting manager first; once approved, Finance is notified and chooses and
+ * assigns the card. The server decides whether a request can be sent (open trip, no usable card already held, not
+ * asked in the last 24 hours unless the manager rejected it) and says why not; the button shows that.
  */
 export default function RequestCardForTrip({ tripType, tripId }) {
   const [status, setStatus] = useState(null);
@@ -42,7 +50,7 @@ export default function RequestCardForTrip({ tripType, tripId }) {
       setStatus(data);
       setOpen(false);
       setNote("");
-      showStatusToast("Finance has been asked for a company card for this trip.", "success");
+      showStatusToast(requestSentMessage(data?.stage), "success", 6000);
     } catch (err) {
       showStatusToast(errorMessage(err, "Could not send the request."), "error", 8000);
       load();
@@ -51,11 +59,28 @@ export default function RequestCardForTrip({ tripType, tripId }) {
     }
   };
 
-  const reminder = !!status.lastRequestedAt;
+  const rejected = status.stage === "MANAGER_REJECTED";
+  // A reminder only while a request is still waiting; after a rejection a new request goes back to the manager.
+  const reminder = !!status.lastRequestedAt && !rejected;
+  const withFinance = status.stage === "PENDING_FINANCE";
+  const who = withFinance ? "Finance" : "your manager";
+
+  const label = status.heldCardLabel
+    ? "Company card assigned"
+    : rejected
+      ? "Request company card again"
+      : reminder
+        ? (status.canRequest ? `Remind ${who} about card` : withFinance ? "Card approved · with Finance" : "Card awaiting manager approval")
+        : "Request company card";
+  const tooltip = !status.canRequest
+    ? status.reason
+    : rejected
+      ? `Your manager rejected the last request${status.stageNote ? `: ${status.stageNote}` : "."}`
+      : undefined;
 
   return (
     <>
-      <span title={status.canRequest ? undefined : status.reason} className="inline-flex">
+      <span title={tooltip} className="inline-flex">
         <Button
           variant="outline"
           size="small"
@@ -64,7 +89,7 @@ export default function RequestCardForTrip({ tripType, tripId }) {
           className={!status.canRequest ? "!pointer-events-auto cursor-not-allowed" : ""}
         >
           <CreditCard size={14} className="mr-1.5" />
-          {status.heldCardLabel ? "Company card assigned" : reminder ? (status.canRequest ? "Remind Finance about card" : "Card requested") : "Request company card"}
+          {label}
         </Button>
       </span>
 
@@ -72,7 +97,7 @@ export default function RequestCardForTrip({ tripType, tripId }) {
         <Modal
           isOpen
           onClose={() => !sending && setOpen(false)}
-          title={reminder ? "Remind Finance about a company card" : "Request a company card"}
+          title={reminder ? `Remind ${who} about a company card` : "Request a company card"}
           subtitle={[tripLabel(status.trip), tripDates(status.trip)].filter(Boolean).join(" · ")}
           size="md"
           fullScreenMobile
@@ -87,13 +112,21 @@ export default function RequestCardForTrip({ tripType, tripId }) {
           }
         >
           <form id="request-card-form" onSubmit={send} className="space-y-3 py-2 text-sm text-gray-600">
+            {rejected && (
+              <p className="rounded-lg border border-rose-100 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                Your manager rejected the last request{status.stageNote ? `: ${status.stageNote}` : "."}
+              </p>
+            )}
             <p>
-              Finance will choose a company card and assign it to you for this trip. You will then pick it under
+              {withFinance
+                ? "Your manager has approved this request. Finance will choose a company card and assign it to you for this trip."
+                : "Your reporting manager approves the request first. Then Finance chooses a company card and assigns it to you for this trip."}
+              {" "}You will then pick it under
               <span className="font-medium text-gray-800"> How did you pay? → Company card</span> on this trip's expenses.
               Card spend is paid by the company and is not added to your reimbursement.
             </p>
             <FormTextArea
-              label="Note for Finance (optional)"
+              label="Note (optional)"
               name="note"
               value={note}
               onChange={(e) => setNote(e.target.value)}

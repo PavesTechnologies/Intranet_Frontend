@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, ArrowLeft, DollarSign, Send } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
@@ -20,6 +20,7 @@ import DecisionNotice from "@/pages/expense-management/pages/cash-advance/compon
 import { openLinkedReports } from "@/pages/expense-management/pages/cash-advance/settlementFigures";
 import AdvanceMoneySummary from "@/pages/expense-management/pages/cash-advance/components/AdvanceMoneySummary";
 import { figuresForAdvance } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
+import MyDeductionSchedule from "@/pages/expense-management/pages/cash-advance/components/MyDeductionSchedule";
 import { canApproveAdvance } from "@/pages/expense-management/approval-engine/components/CashAdvanceApprovalsList";
 import {
   formatDate,
@@ -110,9 +111,13 @@ export default function CashAdvanceDetailPage() {
     };
   }, [advance?.advanceId, advanceId]);
   const [loading, setLoading] = useState(true);
+  // Set once the advance has loaded. After that, a refresh (e.g. after an action) runs in the background:
+  // the page stays on screen, so open panels keep their state and a failed refresh doesn't turn into "not found".
+  const loadedIdRef = useRef(null);
 
   const fetchAdvance = useCallback(async () => {
-    setLoading(true);
+    const isRefresh = loadedIdRef.current === advanceId;
+    if (!isRefresh) setLoading(true);
 
     // Only a failure to load the advance itself means "not found". A failed settlement or utilization call keeps the
     // page open and shows the server's message, so the real cause is visible.
@@ -121,12 +126,17 @@ export default function CashAdvanceDetailPage() {
       response = await cashAdvanceApi.getById(advanceId);
     } catch (error) {
       console.error("Failed to load cash advance:", error);
+      if (isRefresh) {
+        showStatusToast(error.response?.data?.message || "Could not refresh the cash advance", "error", 8000);
+        return;
+      }
       // Show the server's reason (for example, a permission message) instead of implying the record is missing.
       setLoadError(error.response?.data?.message || "Cash advance not found.");
       setAdvance(null);
       setLoading(false);
       return;
     }
+    loadedIdRef.current = advanceId;
 
     setLoadError("");
     setAdvance(response?.data?.data ?? response?.data ?? null);
@@ -395,6 +405,10 @@ export default function CashAdvanceDetailPage() {
                 stillOutstanding={utilization?.settleableAmount}
               />
             </section>
+          )}
+
+          {!!user?.employeeId && user.employeeId === advance.employeeId && (
+            <MyDeductionSchedule advanceId={advance.advanceId || advance.id || advanceId} />
           )}
 
           {canRepay && (

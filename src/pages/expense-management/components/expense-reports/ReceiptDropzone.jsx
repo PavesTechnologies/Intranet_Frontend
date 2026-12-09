@@ -5,6 +5,7 @@ import ConfirmationModal from "@/components/confirmation_modal/ConfirmationModal
 import { useAuth } from "@/contexts/AuthContext";
 import { showStatusToast } from "@/components/toastfy/toast";
 import { receiptService } from "@/pages/expense-management/api/expenseReportsApi";
+import { RECEIPT_ACCEPT, RECEIPT_TYPES_LABEL } from "@/pages/expense-management/components/common/receiptFileTypes";
 
 const formatFileSize = (bytes) => {
   if (!bytes && bytes !== 0) return "—";
@@ -189,12 +190,12 @@ export default function ReceiptDropzone({ lineItemId }) {
           <p className="text-xs font-medium text-gray-600">
             Drag &amp; drop a receipt, or <span className="text-[#0A0082] font-semibold">browse</span>
           </p>
-          <p className="text-[10px] text-gray-400">PDF, PNG, JPG up to 10MB</p>
+          <p className="text-[10px] text-gray-400">{RECEIPT_TYPES_LABEL} up to 10MB</p>
           <input
             ref={inputRef}
             type="file"
             multiple
-            id="receipt-dropzone-input" name="receipts" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp"
+            id="receipt-dropzone-input" name="receipts" accept={RECEIPT_ACCEPT}
             className="hidden"
             onChange={(e) => {
               uploadFiles(e.target.files);

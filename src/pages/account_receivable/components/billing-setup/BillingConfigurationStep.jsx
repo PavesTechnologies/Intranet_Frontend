@@ -1111,8 +1111,10 @@ function TimeAndMaterialForm({
       roleName: "",
       rate: "",
       ratePeriod: TM_RATE_PERIOD,
-      effectiveFrom: "",
-      effectiveTo: "",
+      // A role added later starts on the project duration too, same default as
+      // the rows already on screen. One-Time has no schedule, so it stays blank.
+      effectiveFrom: isOneTime ? "" : projectStartDateOnly || "",
+      effectiveTo: isOneTime ? "" : projectEndDateOnly || "",
       remarks: "",
       includeBaseRateInInvoice: true,
       includeInInvoice: true,
@@ -1339,6 +1341,53 @@ function TimeAndMaterialForm({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOneTime, projectStartDateOnly, projectEndDateOnly]);
+
+  // Effective From/To default to the project's own duration: a rate normally runs
+  // for the whole project, so these are pre-filled rather than left blank.
+  //
+  // Applied once per (billing mode, project date range) and only to fields that
+  // are empty or out of range, so a deliberately shorter term the user typed is
+  // never overwritten. Runs after the clearing effect above and writes from the
+  // same `value`, so when the project duration changes the dates land on the new
+  // range instead of being blanked. One-Time has no schedule, so it is skipped.
+  const defaultedEffectiveRangeRef = useRef("");
+  useEffect(() => {
+    if (isOneTime) return;
+    if (!projectStartDateOnly && !projectEndDateOnly) return;
+
+    const rangeKey = `${billingMode}|${projectStartDateOnly}|${projectEndDateOnly}`;
+    if (defaultedEffectiveRangeRef.current === rangeKey) return;
+    defaultedEffectiveRangeRef.current = rangeKey;
+
+    const outOfRange = (date) =>
+      Boolean(
+        date &&
+          ((projectStartDateOnly && date < projectStartDateOnly) ||
+            (projectEndDateOnly && date > projectEndDateOnly)),
+      );
+    const fromOrDefault = (date) => (!date || outOfRange(date) ? projectStartDateOnly || "" : date);
+    const toOrDefault = (date) => (!date || outOfRange(date) ? projectEndDateOnly || "" : date);
+
+    if (billingMode === "ROLE_BASED") {
+      if (rows.some((row) => fromOrDefault(row.effectiveFrom) !== row.effectiveFrom || toOrDefault(row.effectiveTo) !== row.effectiveTo)) {
+        syncParent(
+          rows.map((row) => ({
+            ...row,
+            effectiveFrom: fromOrDefault(row.effectiveFrom),
+            effectiveTo: toOrDefault(row.effectiveTo),
+          })),
+        );
+      }
+      return;
+    }
+
+    const nextFrom = fromOrDefault(standardRate.effectiveFrom);
+    const nextTo = toOrDefault(standardRate.effectiveTo);
+    if (nextFrom !== standardRate.effectiveFrom || nextTo !== standardRate.effectiveTo) {
+      update({ effectiveFrom: nextFrom, effectiveTo: nextTo });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOneTime, billingMode, projectStartDateOnly, projectEndDateOnly]);
 
   useEffect(() => {
     let mounted = true;
@@ -1577,11 +1626,16 @@ function TimeAndMaterialForm({
 
     let resolvedConfigId = billingConfigurationId;
     try {
-      if (!resolvedConfigId) {
-        resolvedConfigId = await ensureBillingConfigurationId?.(
-          billingConfigurationPayload,
-        );
-      }
+      // The draft parent record is auto-created as soon as client/project/billing type
+      // are known, which can be while a different billing type is still selected. Always
+      // re-push the current wizard selection (not just when the id is missing) so the
+      // parent is Time & Material by the time the rate card is created against it —
+      // otherwise the backend rejects it with "Time & Material Rate Cards can only be
+      // created for Time & Material billing." Mirrors the Role-Based path below.
+      const syncedConfigId = await ensureBillingConfigurationId?.(
+        billingConfigurationPayload,
+      );
+      if (syncedConfigId) resolvedConfigId = syncedConfigId;
       if (!resolvedConfigId) {
         showStatusToast(
           "Unable to save rate card: billing configuration id is missing.",
@@ -3154,6 +3208,36 @@ function FixedPriceForm({
   const [scheduleError, setScheduleError] = useState("");
   const fetchedRef = useRef(false);
   const isOneTime = isOneTimeFrequency(billingFrequency);
+  const projectStartDateOnly = toDateOnly(projectStartDate);
+  const projectEndDateOnly = toDateOnly(projectEndDate);
+
+  // Effective From/To default to the project duration, same as the Time &
+  // Material form — a Fixed Price term normally spans the whole project.
+  // Only empty or out-of-range values are filled, once per project date range,
+  // so an edited term survives. One-Time has no schedule, so it is skipped.
+  const defaultedEffectiveRangeRef = useRef("");
+  useEffect(() => {
+    if (isOneTime) return;
+    if (!projectStartDateOnly && !projectEndDateOnly) return;
+
+    const rangeKey = `${projectStartDateOnly}|${projectEndDateOnly}`;
+    if (defaultedEffectiveRangeRef.current === rangeKey) return;
+    defaultedEffectiveRangeRef.current = rangeKey;
+
+    const outOfRange = (date) =>
+      Boolean(
+        date &&
+          ((projectStartDateOnly && date < projectStartDateOnly) ||
+            (projectEndDateOnly && date > projectEndDateOnly)),
+      );
+    const nextFrom = !value.effectiveFrom || outOfRange(value.effectiveFrom) ? projectStartDateOnly || "" : value.effectiveFrom;
+    const nextTo = !value.effectiveTo || outOfRange(value.effectiveTo) ? projectEndDateOnly || "" : value.effectiveTo;
+
+    if (nextFrom !== value.effectiveFrom || nextTo !== value.effectiveTo) {
+      update({ effectiveFrom: nextFrom, effectiveTo: nextTo });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOneTime, projectStartDateOnly, projectEndDateOnly]);
 
   // Fetches backend-calculated schedule preview for Fixed Price via
   // POST /api/billing-configurations/preview-schedule.
@@ -4372,9 +4456,12 @@ export function MilestonePlanForm({
   if (isFullPayment) {
     if (!entries[0]?.billingDate) saveBlockers.push("Select the billing date");
   } else if (isMilestones) {
+    // No "select at least one milestone" blocker: the panel materialises an
+    // entry for every billable milestone, and when PMS reports none of them as
+    // ready it falls back to all of them — so a plan is empty only when PMS
+    // returned no milestones at all, which the blocker above already states.
     if (!milestonesLoaded) saveBlockers.push("PMS milestones are not loaded");
     else if (milestonesState.milestones.length === 0) saveBlockers.push("No milestones found in PMS");
-    else if (entries.length === 0) saveBlockers.push("Select at least one milestone");
     if (entries.some((entry) => entry.percentage === "" || entry.percentage === null || entry.percentage === undefined)) {
       saveBlockers.push("Enter a billing percentage for every selected milestone");
     }
@@ -5258,6 +5345,45 @@ function RecurringBillingForm({
     setShowRenewalPanel(true);
   };
 
+  // Effective From/To default to the project duration, same as the Time &
+  // Material and Fixed Price forms. The fields are named recurringStartDate /
+  // recurringEndDate here but carry the same meaning and the same project
+  // bounds. Only empty or out-of-range values are filled, once per project date
+  // range, so an edited term survives. A Product/Service configuration has no
+  // project, so both bounds are blank and this is a no-op.
+  //
+  // The renewal panel's own Effective From/To are separate local state seeded
+  // from the previous term, and are deliberately left alone.
+  const defaultedEffectiveRangeRef = useRef("");
+  useEffect(() => {
+    if (isProductService) return;
+    if (!projectStartDateOnly && !projectEndDateOnly) return;
+
+    const rangeKey = `${projectStartDateOnly}|${projectEndDateOnly}`;
+    if (defaultedEffectiveRangeRef.current === rangeKey) return;
+    defaultedEffectiveRangeRef.current = rangeKey;
+
+    const outOfRange = (date) =>
+      Boolean(
+        date &&
+          ((projectStartDateOnly && date < projectStartDateOnly) ||
+            (projectEndDateOnly && date > projectEndDateOnly)),
+      );
+    const nextStart =
+      !value.recurringStartDate || outOfRange(value.recurringStartDate)
+        ? projectStartDateOnly || ""
+        : value.recurringStartDate;
+    const nextEnd =
+      !value.recurringEndDate || outOfRange(value.recurringEndDate)
+        ? projectEndDateOnly || ""
+        : value.recurringEndDate;
+
+    if (nextStart !== value.recurringStartDate || nextEnd !== value.recurringEndDate) {
+      update({ recurringStartDate: nextStart, recurringEndDate: nextEnd });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isProductService, projectStartDateOnly, projectEndDateOnly]);
+
   const dateErrors = getRecurringDateErrors({
     recurringStartDate: value.recurringStartDate,
     recurringEndDate: value.recurringEndDate,
@@ -5894,6 +6020,7 @@ export default function BillingConfigurationStep({
   projectInfo = {},
   onProjectInfoChange = () => {},
   ensureBillingConfigurationId,
+  billingTypeLocked = false,
 }) {
   const isExisting = false; // Billing mode and rates are always configurable for new billing setups
   const billingType = value.billingType || "";
@@ -6217,6 +6344,26 @@ export default function BillingConfigurationStep({
           </label>
           {loadingBillingData ? (
             <p className="text-sm text-slate-500">Loading…</p>
+          ) : billingTypeLocked ? (
+            // Read-only once the configuration has left Draft — see billingTypeLocked
+            // in NewConfigurationWizard. Falls back to the stored billingType label
+            // so the field still reads correctly if master data has not resolved.
+            <div>
+              <ReadOnlyField
+                label=""
+                value={
+                  billingTypeOptionsForContext.find(
+                    (type) => String(type.billingTypeId) === String(billingTypeId),
+                  )?.label ||
+                  BILLING_TYPE_LABELS[billingType] ||
+                  billingType
+                }
+              />
+              <p className="mt-1 text-xs text-slate-400">
+                Billing Type cannot be changed after a configuration is submitted. Create a new
+                configuration to bill this project a different way.
+              </p>
+            </div>
           ) : (
             <PillSelectGroup
               name="billingTypeId"

@@ -19,6 +19,7 @@ import {
   CapNotice,
 } from "../components/inbox/InboxUI";
 import EmailDetailBody, { useIncomingEmail } from "../components/inbox/EmailDetail";
+import { FollowUpReplyBadge } from "../components/collections/FollowUpEmail";
 import { formatDisplayDateTime } from "../utils/format";
 import {
   listIncomingEmails,
@@ -114,7 +115,7 @@ export default function IncomingEmails() {
     const q = query.trim().toLowerCase();
     if (!q) return source.rows;
     return source.rows.filter((e) =>
-      [e.fromName, e.fromAddress, e.matchedInvoiceNumber, e.subject].some((v) => String(v || "").toLowerCase().includes(q))
+      [e.fromName, e.fromAddress, e.matchedInvoiceNumber, e.subject, e.followUp?.relatedCustomerName, e.followUp?.relatedInvoiceNumber].some((v) => String(v || "").toLowerCase().includes(q))
     );
   }, [source.rows, query]);
 
@@ -156,7 +157,16 @@ export default function IncomingEmails() {
         {e.fromName && <p className="truncate text-xs text-slate-500">{e.fromAddress}</p>}
       </div>
     ),
-    subject: <p className="max-w-[260px] truncate text-slate-700" title={e.subject || ""}>{e.subject || "(no subject)"}</p>,
+    subject: (
+      <div className="min-w-0 max-w-[260px]">
+        <p className="truncate text-slate-700" title={e.subject || ""}>{e.subject || "(no subject)"}</p>
+        {e.followUp && (
+          <div className="mt-0.5">
+            <FollowUpReplyBadge followUp={e.followUp} />
+          </div>
+        )}
+      </div>
+    ),
     invoice: e.matchedInvoiceNumber ? <span className="font-mono text-slate-800">{e.matchedInvoiceNumber}</span> : <span className="text-slate-400">—</span>,
     received: <span className="whitespace-nowrap text-slate-600">{formatDisplayDateTime(e.receivedAt)}</span>,
     classification: <StatusPill value={e.classification} />,

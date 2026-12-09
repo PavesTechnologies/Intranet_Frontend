@@ -33,6 +33,7 @@ import RequestTypeBadge, { reportTypeOf } from "@/pages/expense-management/compo
 import TableFilterBar from "@/pages/expense-management/components/common/TableFilterBar";
 import { HeroQuickActions } from "@/pages/expense-management/components/dashboard/DashboardHero";
 import RowActionButton, { RowActions } from "../../approval-engine/components/RowActionButton";
+import { payoutOf } from "@/pages/expense-management/pages/cash-advance/components/ManagerDecisionSummary";
 import { APPROVAL_STATUS_OPTIONS, ApprovalStatusBadge, cashStatusKey, expenseStatusKey, suppStatusKey } from "../../approval-engine/components/approvalStatus";
 import { supplementaryApprovalsQuery } from "../../approval-engine/components/SupplementaryApprovalsList";
 
@@ -443,7 +444,7 @@ export default function FinancePage() {
         [adv.title, adv.purpose, adv.employeeId, adv.employeeName, advanceRef(adv)].some((v) => (v || "").toLowerCase().includes(query))) &&
       matchesColumns({
         type: "ADVANCE", status: cashStatusKey(adv.status), employeeId: adv.employeeId || adv.employee_id,
-        employeeName: adv.employeeName || nameOf(adv.employeeId || adv.employee_id), amount: adv.amount, date: adv.neededByDate || adv.createdAt,
+        employeeName: adv.employeeName || nameOf(adv.employeeId || adv.employee_id), amount: payoutOf(adv, null).cash, date: adv.neededByDate || adv.createdAt,
       })
   );
 
@@ -519,7 +520,8 @@ export default function FinancePage() {
       waiting: advanceTabOf(adv) === "PENDING",
       type: typeCell("ADVANCE", advanceTabOf(adv) === "PENDING"),
       employee: <EmployeeCell employeeId={adv.employeeId || adv.employee_id} directory={directory} />,
-      amount: amountCell(adv.amount, adv.currencyCode),
+      // The cash this advance pays: the amount less the manager's set-off (or a balance already carried in).
+      amount: amountCell(payoutOf(adv, null).cash, adv.currencyCode),
       status: <ApprovalStatusBadge statusKey={cashStatusKey(adv.status)} />,
       date: dateCell(adv.neededByDate),
       action: (() => {
@@ -655,10 +657,13 @@ export default function FinancePage() {
         ]}
         values={{ search: searchTerm, ...columnFilters }}
         onChange={(v) => {
+          // A new filter can shrink the list below the current page, so start again from page 1.
+          setPageByTab({});
           setSearchTerm(v.search ?? "");
           setColumnFilters({ type: v.type ?? "", status: v.status ?? "", employee: v.employee ?? "", tax: v.tax ?? "", amount: v.amount, date: v.date });
         }}
         onReset={() => {
+          setPageByTab({});
           setSearchTerm("");
           setColumnFilters(EMPTY_COLUMNS);
         }}
@@ -721,7 +726,13 @@ export default function FinancePage() {
       >
         <div className="space-y-4 text-sm">
           <p className="text-gray-700">
-            Approve this cash advance of {formatMoney(approvingAdvance?.amount, approvingAdvance?.currencyCode)}? It moves on to disbursement.
+            {(() => {
+              const pay = payoutOf(approvingAdvance, null);
+              const cur = approvingAdvance?.currencyCode;
+              return pay.carriedIn > 0
+                ? <>Approve and pay <strong>{formatMoney(pay.cash, cur)}</strong> ({formatMoney(pay.approved, cur)} less {formatMoney(pay.carriedIn, cur)} set off from an earlier advance)? It moves on to disbursement.</>
+                : <>Approve and pay <strong>{formatMoney(pay.cash, cur)}</strong>? It moves on to disbursement.</>;
+            })()}
           </p>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setApprovingAdvance(null)} disabled={advanceActionLoading}>Cancel</Button>
