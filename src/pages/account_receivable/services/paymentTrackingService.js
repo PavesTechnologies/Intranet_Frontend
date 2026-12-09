@@ -418,8 +418,15 @@ export const rejectPaymentConfirmation = async (confirmationId, reason) =>
 
 const detailOf = (response) => normalizePaymentDetail(unwrap(response) || {});
 
-export const listPayments = async ({ status, clientId, limit = LIST_LIMIT } = {}) =>
-  arr(unwrap(await api.get(PAYMENTS_URL, { params: clean({ status, clientId, limit }) }))).map(normalizePaymentSummary);
+/**
+ * GET /api/v1/payments. applicationState (UNAPPLIED, PARTIALLY_APPLIED,
+ * FULLY_APPLIED) exists only for POSTED payments: the backend refuses it with
+ * any other status.
+ */
+export const listPayments = async ({ status, clientId, applicationState, limit = LIST_LIMIT } = {}) =>
+  arr(unwrap(await api.get(PAYMENTS_URL, { params: clean({ status, clientId, applicationState, limit }) }))).map(
+    normalizePaymentSummary
+  );
 
 export const getPayment = async (paymentId) => detailOf(await api.get(`${PAYMENTS_URL}/${paymentId}`));
 
@@ -500,6 +507,42 @@ export const getEligibleInvoices = async (clientId, currencyCode) =>
 export const getUnappliedPayments = async (clientId) =>
   arr(unwrap(await api.get(`${PAYMENTS_URL}/unapplied`, { params: { clientId } }))).map(normalizePaymentSummary);
 
+/** PaymentDtos.ApplicationState, in workflow order. */
+export const APPLICATION_STATES = ["UNAPPLIED", "PARTIALLY_APPLIED", "FULLY_APPLIED"];
+
+/** Backend page-size limit of GET /payments/unapplied when paged. */
+export const UNAPPLIED_MAX_PAGE_SIZE = 200;
+
+/**
+ * GET /api/v1/payments/unapplied?page&size[&clientId] — posted payments with
+ * unapplied cash, of every customer (or one), oldest payment first, plus
+ * totals per currency over ALL matching payments (never added across
+ * currencies). Sending page/size always selects this paged shape; the
+ * customer-only call above keeps the original plain-list response.
+ */
+export const getUnappliedPaymentsPage = async ({ clientId, page = 0, size = 20 } = {}, { signal } = {}) => {
+  const p = Number.isInteger(Number(page)) && Number(page) >= 0 ? Number(page) : 0;
+  const n = Math.min(UNAPPLIED_MAX_PAGE_SIZE, Math.max(1, Number(size) || 20));
+  const data = unwrap(
+    await api.get(`${PAYMENTS_URL}/unapplied`, { params: clean({ clientId, page: p, size: n }), ...(signal ? { signal } : {}) })
+  );
+  const pg = data?.payments || {};
+  return {
+    payments: {
+      content: arr(pg.content).map(normalizePaymentSummary),
+      page: Number(pg.page) || 0,
+      size: Number(pg.size) || n,
+      totalElements: Number(pg.totalElements) || 0,
+      totalPages: Number(pg.totalPages) || 0,
+    },
+    totalsByCurrency: arr(data?.totalsByCurrency).map((t) => ({
+      currency: t?.currency ? String(t.currency).toUpperCase() : null,
+      paymentCount: t?.paymentCount == null ? null : Number(t.paymentCount),
+      unappliedAmount: toNumberOrNull(t?.unappliedAmount),
+    })),
+  };
+};
+
 export const getInvoiceBalance = async (invoiceId) =>
   normalizeInvoiceBalance(unwrap(await api.get(`${PAYMENTS_URL}/invoices/${invoiceId}/balance`)) || {});
 
@@ -526,10 +569,10 @@ export const getConfiguredCurrencyCodes = async () => {
 };
 
 /**
- * Customers a payment can be recorded for. There is no customer list open to
- * both finance roles: GET /api/billing-configurations/clients is Finance
- * Executive only and GET /api/v1/receivables/outstanding is Finance Manager
- * only. Each role reads what it is allowed to; results are merged by clientId.
+ * Customers a payment can be recorded for. GET /api/billing-configurations/clients
+ * (every client) is Finance Executive only; GET /api/v1/receivables/outstanding
+ * is open to both finance roles but lists only customers with a balance owed.
+ * Each role reads what it is allowed to; results are merged by clientId.
  * Returns { options: [{clientId, clientName}], partial }.
  */
 export const loadClientOptions = async ({ isExecutive, isManager }) => {

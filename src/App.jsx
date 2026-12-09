@@ -371,12 +371,21 @@ const CustomerFollowUps = lazy(() => import("./pages/account_receivable/pages/Cu
 const CustomerFollowUpForm = lazy(() => import("./pages/account_receivable/pages/CustomerFollowUpForm.jsx"));
 const CustomerFollowUpDetail = lazy(() => import("./pages/account_receivable/pages/CustomerFollowUpDetail.jsx"));
 // Outstanding Receivables reporting — due-date aging and customer ledger (read-only).
+// Payment Reminder Management.
+const ReminderDashboard = lazy(() => import("./pages/account_receivable/pages/reminders/ReminderDashboard.jsx"));
+const ReminderInvoices = lazy(() => import("./pages/account_receivable/pages/reminders/ReminderInvoices.jsx"));
+const InvoiceReminders = lazy(() => import("./pages/account_receivable/pages/reminders/InvoiceReminders.jsx"));
+const ReminderEscalations = lazy(() => import("./pages/account_receivable/pages/reminders/ReminderEscalations.jsx"));
+const ReminderPolicy = lazy(() => import("./pages/account_receivable/pages/reminders/ReminderPolicy.jsx"));
+const ReminderCalendar = lazy(() => import("./pages/account_receivable/pages/reminders/ReminderCalendar.jsx"));
 const AgingDashboard = lazy(() => import("./pages/account_receivable/pages/reporting/AgingDashboard.jsx"));
 const CustomerAging = lazy(() => import("./pages/account_receivable/pages/reporting/CustomerAging.jsx"));
 const InvoiceAging = lazy(() => import("./pages/account_receivable/pages/reporting/InvoiceAging.jsx"));
 const OverdueInvoices = lazy(() => import("./pages/account_receivable/pages/reporting/OverdueInvoices.jsx"));
 const CustomerLedgerPicker = lazy(() => import("./pages/account_receivable/pages/reporting/CustomerLedgerPicker.jsx"));
 const CustomerLedgerDetail = lazy(() => import("./pages/account_receivable/pages/reporting/CustomerLedgerDetail.jsx"));
+const CollectionPerformance = lazy(() => import("./pages/account_receivable/pages/reporting/CollectionPerformance.jsx"));
+const ArReconciliation = lazy(() => import("./pages/account_receivable/pages/operations/Reconciliation.jsx"));
 const Configurations = lazy(() => import("./pages/account_receivable/pages/Configurations.jsx"));
 const MasterDataOverview = lazy(() => import("./pages/account_receivable/pages/master-data/MasterDataOverview.jsx"));
 const BillingTypeMasterPage = lazy(() => import("./pages/account_receivable/pages/master-data/BillingTypeMasterPage.jsx"));
@@ -1097,10 +1106,10 @@ const AppRoutes = () => {
               path="invoice-approval"
               element={<ProtectedRoute allowedRoles={AR_CHECKER_ROLES}><InvoiceApproval /></ProtectedRoute>}
             />
-            {/* Outstanding receivables — read-only monitoring, needed by maker and checker alike. */}
+            {/* Outstanding receivables — read-only monitoring for both Finance roles, matching the backend's @AnyFinanceRole. */}
             <Route
               path="receivables"
-              element={<ProtectedRoute allowedRoles={AR_ALL_ROLES}><Receivables /></ProtectedRoute>}
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><Receivables /></ProtectedRoute>}
             />
             {/* Received client emails (IMAP) — Finance roles only, matching the backend's @AnyFinanceRole. */}
             <Route
@@ -1169,6 +1178,31 @@ const AppRoutes = () => {
               path="customer-follow-ups/:followUpId/edit"
               element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><CustomerFollowUpForm /></ProtectedRoute>}
             />
+            {/* Payment Reminder Management — Finance roles; policy changes and escalation actions are Manager-only in the backend. */}
+            <Route
+              path="payment-reminders"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><ReminderDashboard /></ProtectedRoute>}
+            />
+            <Route
+              path="payment-reminders/invoices"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><ReminderInvoices /></ProtectedRoute>}
+            />
+            <Route
+              path="payment-reminders/invoices/:invoiceId"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><InvoiceReminders /></ProtectedRoute>}
+            />
+            <Route
+              path="payment-reminders/escalations"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><ReminderEscalations /></ProtectedRoute>}
+            />
+            <Route
+              path="payment-reminders/policy"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><ReminderPolicy /></ProtectedRoute>}
+            />
+            <Route
+              path="payment-reminders/calendar"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><ReminderCalendar /></ProtectedRoute>}
+            />
             {/* Outstanding Receivables reporting — Finance roles only, matching the backend's @AnyFinanceRole. */}
             <Route
               path="outstanding-receivables"
@@ -1193,6 +1227,15 @@ const AppRoutes = () => {
             <Route
               path="customer-ledger/:customerId"
               element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><CustomerLedgerDetail /></ProtectedRoute>}
+            />
+            <Route
+              path="outstanding-receivables/collection-performance"
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><CollectionPerformance /></ProtectedRoute>}
+            />
+            {/* Operations reconciliation — Finance Manager by default (backend ar.operations.report-authorities). */}
+            <Route
+              path="operations/reconciliation"
+              element={<ProtectedRoute allowedRoles={AR_CHECKER_ROLES}><ArReconciliation /></ProtectedRoute>}
             />
             {/* Post-invoice flow — payments, ledger & aging, credit/debit notes, reminders & collections. */}
             <Route

@@ -218,6 +218,8 @@ export const normalizeAgingInvoice = (r = {}) => ({
   currency: r.currency ? String(r.currency).toUpperCase() : null,
   invoiceStatus: r.invoiceStatus || null,
   paymentStatus: r.paymentStatus || null,
+  // Phase 7: latest customer payment date among the allocations in effect; null when nothing is applied.
+  lastPaymentDate: toIsoDate(r.lastPaymentDate),
 });
 
 /** CustomerAging. */
@@ -408,6 +410,63 @@ export const getCustomerLedgerSummary = async (customerId, { signal } = {}) => {
     customerEmail: data?.customerEmail || null,
     asOfDate: toIsoDate(data?.asOfDate),
     currencies: arr(data?.currencies).map(normalizeLedgerCurrencySummary),
+  };
+};
+
+/* ------------------------------------------------------------------ */
+/* Collection performance (Phase 7)                                     */
+/* ------------------------------------------------------------------ */
+
+/** A ratio or day value: null stays null (the backend sends null when the denominator is 0). */
+const metric = (v) => money(v);
+
+/** ReceivableReportingDtos.CurrencyCollectionPerformance — one currency, never combined with another. */
+export const normalizeCurrencyPerformance = (c = {}) => ({
+  currency: c.currency ? String(c.currency).toUpperCase() : null,
+  openingReceivables: money(c.openingReceivables),
+  invoiced: money(c.invoiced),
+  cashCollected: money(c.cashCollected),
+  paymentsCollected: count(c.paymentsCollected),
+  cashApplied: money(c.cashApplied),
+  closingReceivables: money(c.closingReceivables),
+  collectionRatePercent: metric(c.collectionRatePercent),
+  dsoDays: metric(c.dsoDays),
+  invoicesSettled: count(c.invoicesSettled),
+  averageDaysToPay: metric(c.averageDaysToPay),
+  medianDaysToPay: metric(c.medianDaysToPay),
+  invoicesDue: count(c.invoicesDue),
+  invoicesPaidByDueDate: count(c.invoicesPaidByDueDate),
+  paidByDueDatePercent: metric(c.paidByDueDatePercent),
+});
+
+/** Error text for a collection-performance period, or null (the backend refuses a future to date and from > to). */
+export const validatePerformanceRange = (from, to) => {
+  const problem = validateDateRange(from, to, "From date");
+  if (problem) return problem;
+  if (to && to > todayIso()) return "The to date cannot be in the future.";
+  if (!to && from && from > todayIso()) return "The from date cannot be in the future.";
+  return null;
+};
+
+/**
+ * GET /api/v1/receivables/collections/performance — per currency over [from, to].
+ * Both dates are optional: the backend defaults to month to date and returns
+ * the period it actually reported (fromDate, toDate).
+ */
+export const getCollectionPerformance = async (filters = {}, { signal } = {}) => {
+  const data = await get(`${AGING_URL}/collections/performance`, buildParams({
+    from: filters.from,
+    to: filters.to,
+    customerId: filters.customerId,
+    currency: filters.currency,
+  }), signal);
+  return {
+    fromDate: toIsoDate(data?.fromDate),
+    toDate: toIsoDate(data?.toDate),
+    daysInPeriod: count(data?.daysInPeriod),
+    customerId: data?.customerId || null,
+    currency: data?.currency || null,
+    currencies: arr(data?.currencies).map(normalizeCurrencyPerformance),
   };
 };
 
