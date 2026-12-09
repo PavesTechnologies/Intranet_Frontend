@@ -1007,17 +1007,6 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                   <div
                     role="button"
                     tabIndex={0}
-<<<<<<< HEAD
-                    data-ar-trigger
-                    aria-haspopup="menu"
-                    aria-expanded={arHovered}
-                    aria-label="Account Receivable"
-                    onClick={() => {
-                      if (!arHovered) handleArMouseEnter();
-                    }}
-                    onKeyDown={handleArTriggerKeyDown}
-                    className={`flex items-center gap-3 px-4 py-3 rounded-md text-xs font-medium cursor-pointer transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${location.pathname.startsWith("/account-receivable")
-=======
                     onClick={() => navigate(arLandingPath)}
                     onKeyDown={(event) => {
                       // A div is not a button, so Enter/Space have to be wired by hand.
@@ -1027,7 +1016,6 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                       }
                     }}
                     className={`flex items-center gap-3 px-4 py-3 rounded-md text-xs font-medium cursor-pointer transition-all duration-200 ${location.pathname.startsWith("/account-receivable")
->>>>>>> 2bd2b3dbc6d8efe11fb16af94c8014f7303459e9
                       ? "bg-[#263383] text-white border-l-4 border-[#ff3d72]"
                       : "text-gray-300 hover:bg-[#0f1536] hover:text-white"
                       }`}
