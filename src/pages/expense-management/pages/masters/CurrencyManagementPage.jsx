@@ -889,14 +889,6 @@ export default function CurrencyManagementPage() {
             Exchange Rates
           </button>
         </div>
-
-        <button
-          onClick={activeTab === "currencies" ? fetchCurrencies : fetchExchangeRates}
-          title="Reload current tab data"
-          className="p-2 text-gray-500 hover:text-blue-600 hover:bg-gray-100 rounded-md transition mr-1"
-        >
-          <RefreshCw size={16} />
-        </button>
       </div>
 
       {/* KPI Cards Panel */}
