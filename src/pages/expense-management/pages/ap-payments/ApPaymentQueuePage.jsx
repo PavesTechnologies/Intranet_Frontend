@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Check, Clock, Copy, FileText, Inbox, Wallet } from "lucide-react";
+import { AlertTriangle, Banknote, Clock, Eye, Inbox, Wallet } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import PageHeader from "@/components/ui/PageHeader";
 import Button from "@/components/Button/Button";
@@ -21,6 +21,7 @@ import SupplementaryPaymentPanel from "./components/SupplementaryPaymentPanel";
 import { breakdownSummary } from "./paymentBreakdown";
 import InvoiceHandoffBadge from "@/pages/expense-management/components/expense-reports/InvoiceHandoffBadge";
 import Pagination from "@/components/Pagination/pagination";
+import RowActionButton, { RowActions } from "../../approval-engine/components/RowActionButton";
 import { supplementaryPaymentService, unwrapList } from "@/pages/expense-management/api/supplementaryClaimApi";
 import SupplementaryAmount from "../supplementary/SupplementaryPaymentAmount";
 import RecordSupplementaryPaymentModal from "../supplementary/RecordSupplementaryPaymentModal";
@@ -132,10 +133,11 @@ const fromSupplementary = (p, nameOf) => ({
   key: `supp-${p.paymentId}`,
   kind: "SUPPLEMENTARY",
   number: p.claimNumber,
-  title: p.reportNumber ? `Supplementary claim for ${p.reportNumber}` : "Supplementary claim",
+  // What the claim is for: the settled report's title. Reference numbers stay out of the table (search still finds them).
+  title: p.reportTitle || "Supplementary claim",
   employeeId: p.employeeId,
   employeeName: p.employeeName || nameOf(p.employeeId) || p.employeeId,
-  costCenter: "",
+  costCenter: p.costCenterName || "",
   amount: p.amount,
   currency: p.currencyCode,
   approvedAt: p.requestedAt,
@@ -181,30 +183,6 @@ function TypeBadge({ kind }) {
     <span className="inline-flex whitespace-nowrap rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-800">Supplementary</span>
   ) : (
     <span className="inline-flex whitespace-nowrap rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">Expense report</span>
-  );
-}
-
-/** A bank reference with a copy button, so AP can paste it into a reconciliation. */
-function Reference({ value }) {
-  const [copied, setCopied] = useState(false);
-  if (!value) return <span className="text-slate-300">—</span>;
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* clipboard blocked: the reference is still visible to select */
-    }
-  };
-  return (
-    <span className="inline-flex max-w-[220px] items-center gap-1.5">
-      <span className="truncate font-mono text-xs text-slate-700" title={value}>{value}</span>
-      <button type="button" onClick={copy} aria-label={`Copy reference ${value}`} title={copied ? "Copied" : "Copy"}
-        className="shrink-0 rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
-        {copied ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
-      </button>
-    </span>
   );
 }
 
@@ -293,7 +271,7 @@ export default function ApPaymentQueuePage() {
   const filters = useMemo(
     () => [
       {
-        key: "search", label: "Search", type: "search", placeholder: "Report, claim, employee or reference",
+        key: "search", label: "Search", type: "search", placeholder: "Title or employee",
         match: (r, v) => [r.number, r.title, r.employeeName, r.employeeId, r.reference, r.costCenter].some((x) => String(x || "").toLowerCase().includes(v.trim().toLowerCase())),
       },
       { key: "type", label: "Type", type: "select", options: TYPE_OPTIONS, match: (r, v) => r.kind === v },
@@ -373,10 +351,10 @@ export default function ApPaymentQueuePage() {
   // ---------------------------------------------------------------- columns
 
   const columns = isAll
-    ? [{ label: "Type" }, { label: "Report / claim" }, { label: "Employee" }, { label: "Status" }, { label: "Date" }, { label: "Amount", right: true }, { label: "", right: true }]
+    ? [{ label: "Type" }, { label: "Title" }, { label: "Employee" }, { label: "Status" }, { label: "Date" }, { label: "Amount", right: true }, { label: "Actions", right: true }]
     : isPaid
-    ? [{ label: "Type" }, { label: "Report / claim" }, { label: "Employee" }, { label: "Paid on" }, { label: "Bank reference" }, { label: "Amount paid", right: true }, { label: "", right: true }]
-    : [{ label: "Type" }, { label: "Report / claim" }, { label: "Employee" }, { label: "Approved" }, { label: isToPay ? "Amount to pay" : "Amount", right: true }, { label: "", right: true }];
+    ? [{ label: "Type" }, { label: "Title" }, { label: "Employee" }, { label: "Paid on" }, { label: "Amount paid", right: true }, { label: "Actions", right: true }]
+    : [{ label: "Type" }, { label: "Title" }, { label: "Employee" }, { label: "Approved" }, { label: isToPay ? "Amount to pay" : "Amount", right: true }, { label: "Actions", right: true }];
 
 
   return (
@@ -483,12 +461,13 @@ export default function ApPaymentQueuePage() {
           </p>
         ) : (
           <div className="w-full overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50">
+            <table className="w-full min-w-[900px] text-sm">
+              {/* Blue header, the same as every other table in Expense Management. */}
+              <thead className="bg-gradient-to-r from-blue-900 to-indigo-900 text-white">
+                <tr>
                   {columns.map((c) => (
-                    <th key={c.label || "action"} scope="col"
-                      className={`whitespace-nowrap px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 ${c.right ? "text-right" : "text-left"}`}>
+                    <th key={c.label} scope="col"
+                      className={`whitespace-nowrap px-4 py-3 text-[11px] font-semibold uppercase tracking-wider ${c.right ? "text-right" : "text-left"}`}>
                       {c.label}
                     </th>
                   ))}
@@ -504,15 +483,18 @@ export default function ApPaymentQueuePage() {
                     <tr key={r.key} className="hover:bg-slate-50/70">
                       <td className={td}><TypeBadge kind={r.kind} /></td>
                       <td className={td}>
-                        <span className="whitespace-nowrap font-mono text-xs font-semibold text-slate-800">{r.number}</span>
-                        <span className="mt-0.5 flex max-w-[280px] items-center gap-1.5 text-xs text-slate-500">
-                          <span className="truncate">{r.status === "FAILED" ? <span className="font-medium text-rose-600">Handoff failed</span> : r.title}</span>
+                        <span className="block max-w-[300px] truncate text-sm font-semibold text-slate-900" title={r.title}>{r.title || "Untitled"}</span>
+                        <span className="mt-0.5 flex max-w-[300px] items-center gap-1.5 text-xs text-slate-500">
+                          {r.status === "FAILED" ? (
+                            <span className="font-medium text-rose-600">Handoff failed</span>
+                          ) : (
+                            r.costCenter && <span className="truncate">{r.costCenter}</span>
+                          )}
                           {invoice}
                         </span>
                       </td>
                       <td className={td}>
                         <span className="whitespace-nowrap text-sm font-medium text-slate-900">{r.employeeName || "—"}</span>
-                        {r.costCenter && <span className="mt-0.5 block text-xs text-slate-500">{r.costCenter}</span>}
                       </td>
                       {isAll && (
                         <td className={td}>
@@ -539,7 +521,6 @@ export default function ApPaymentQueuePage() {
                               </span>
                             )}
                           </td>
-                          <td className={td}><Reference value={r.reference} /></td>
                         </>
                       ) : (
                         <td className={td}>
@@ -557,17 +538,24 @@ export default function ApPaymentQueuePage() {
                         )}
                       </td>
                       <td className={`${td} text-right`}>
-                        {supp ? (
-                          rowPending ? (
-                            <Button size="small" variant="primary" onClick={() => setViewingSupp(r.raw)}>Review &amp; pay</Button>
-                          ) : (
-                            <Button size="small" variant="outline" onClick={() => setViewingSupp(r.raw)}><FileText size={13} aria-hidden="true" /> View</Button>
-                          )
-                        ) : (
-                          <Button size="small" variant={rowPending ? "primary" : "outline"} onClick={() => setReviewingReport(r.raw)}>
-                            {rowPending ? "Review & pay" : <><FileText size={13} aria-hidden="true" /> View</>}
-                          </Button>
-                        )}
+                        {/* Same icons on every row: View always; Pay only while the payment is pending. */}
+                        <RowActions>
+                          <RowActionButton
+                            tone="view"
+                            icon={Eye}
+                            label={`View ${r.title || "payment"}`}
+                            title="View details"
+                            onClick={() => (supp ? setViewingSupp(r.raw) : setReviewingReport(r.raw))}
+                          />
+                          <RowActionButton
+                            tone="approve"
+                            icon={Banknote}
+                            label={`Pay ${r.title || "payment"}`}
+                            title={rowPending ? "Review and record the payment" : rowPaid ? "Already paid" : "Retry the handoff from the details"}
+                            disabled={!rowPending}
+                            onClick={() => (supp ? setViewingSupp(r.raw) : setReviewingReport(r.raw))}
+                          />
+                        </RowActions>
                       </td>
                     </tr>
                   );
