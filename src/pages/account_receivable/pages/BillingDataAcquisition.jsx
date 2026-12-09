@@ -7,12 +7,16 @@
  * Paging is server-side. Search, the KPI cards and the status chips filter the
  * rows of the page currently loaded — the endpoint exposes no search or status
  * parameter, so the UI says "on this page" rather than implying a global filter.
+ * Column sorting and the client filter are page-scoped for the same reason.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
+  ChevronsUpDown,
   CheckCircle2,
   ChevronRight,
   Clock3,
@@ -22,9 +26,7 @@ import {
   Layers,
   Play,
   Receipt,
-  RefreshCw,
   Search,
-  Sparkles,
 } from "lucide-react";
 
 import PageHeader from "../../../components/ui/PageHeader";
@@ -35,6 +37,8 @@ import { PageCard } from "../../../components/Cards/PageCard";
 import { showStatusToast } from "../../../components/toastfy/toast";
 
 import ARClearFiltersButton from "../components/common/ARClearFiltersButton";
+import ARFilterSelect, { buildFilterOptions } from "../components/common/ARFilterSelect";
+import useTableSort from "../hooks/useTableSort";
 
 import { fetchBillingDataAcquisitionPage } from "../services/billingDataAcquisitionService";
 
@@ -43,8 +47,8 @@ const BILLING_TYPE_PARAM = "TIME_AND_MATERIAL";
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50];
 
-const BRAND = "#0A0082";
-const BRAND_ACCENT = "#B83280";
+/** Muted marker for "needs attention" — deliberately not a bright brand colour. */
+const ATTENTION = "#B45309"; // amber-700
 
 /**
  * BillingAcquisitionStatus enum → display metadata. `hint` explains what the
@@ -72,15 +76,17 @@ const STATUS_META = {
   CANCELLED: { label: "Cancelled", hint: "Configuration cancelled", tone: "rose", stage: -1 },
 };
 
+// Neutral pills for every status — only the small dot carries a (muted) colour.
+const NEUTRAL_PILL = "bg-white text-slate-700 ring-slate-300";
 const TONE_CLASSES = {
-  amber: { pill: "bg-amber-50 text-amber-700 ring-amber-200", dot: "bg-amber-500" },
-  orange: { pill: "bg-orange-50 text-orange-700 ring-orange-200", dot: "bg-orange-500" },
-  blue: { pill: "bg-blue-50 text-blue-700 ring-blue-200", dot: "bg-blue-500" },
-  emerald: { pill: "bg-emerald-50 text-emerald-700 ring-emerald-200", dot: "bg-emerald-500" },
-  indigo: { pill: "bg-indigo-50 text-indigo-700 ring-indigo-200", dot: "bg-indigo-500" },
-  teal: { pill: "bg-teal-50 text-teal-700 ring-teal-200", dot: "bg-teal-500" },
-  slate: { pill: "bg-slate-100 text-slate-600 ring-slate-200", dot: "bg-slate-400" },
-  rose: { pill: "bg-rose-50 text-rose-700 ring-rose-200", dot: "bg-rose-500" },
+  amber: { pill: NEUTRAL_PILL, dot: "bg-amber-600" },
+  orange: { pill: NEUTRAL_PILL, dot: "bg-orange-600" },
+  blue: { pill: NEUTRAL_PILL, dot: "bg-sky-700" },
+  emerald: { pill: NEUTRAL_PILL, dot: "bg-emerald-700" },
+  indigo: { pill: NEUTRAL_PILL, dot: "bg-indigo-700" },
+  teal: { pill: NEUTRAL_PILL, dot: "bg-teal-700" },
+  slate: { pill: NEUTRAL_PILL, dot: "bg-slate-500" },
+  rose: { pill: NEUTRAL_PILL, dot: "bg-rose-700" },
 };
 
 const WORKFLOW_STEPS = [
@@ -103,16 +109,14 @@ function getStatusMeta(status) {
 }
 
 const isNotAcquired = (row) => !row.status || row.status === "NOT_ACQUIRED";
+/** Acquired and validated, waiting to enter tax calculation — the next action after acquisition. */
+const TAX_QUEUE_STATUSES = new Set(["READY", "READY_FOR_TAX"]);
+const isReadyForTax = (row) => TAX_QUEUE_STATUSES.has(row.status);
 
 function initials(name) {
   const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
   return (parts[0][0] + (parts[1]?.[0] || "")).toUpperCase();
-}
-
-function formatTime(date) {
-  if (!date) return "";
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 // ─── Small presentational pieces ─────────────────────────────────────────────
@@ -136,8 +140,7 @@ function StatusPill({ status, showHint = false }) {
 function ClientAvatar({ name }) {
   return (
     <span
-      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white shadow-sm"
-      style={{ background: `linear-gradient(135deg, ${BRAND} 0%, ${BRAND_ACCENT} 100%)` }}
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-[11px] font-semibold text-slate-600"
       aria-hidden="true"
     >
       {initials(name)}
@@ -168,7 +171,7 @@ function RowAction({ row, onOpen, full = false }) {
   );
 }
 
-function KpiCard({ icon: Icon, label, value, caption, accent, active, onClick, loading, children }) {
+function KpiCard({ icon: Icon, label, value, caption, active, onClick, loading, children }) {
   const interactive = typeof onClick === "function";
   const Comp = interactive ? "button" : "div";
   return (
@@ -176,29 +179,30 @@ function KpiCard({ icon: Icon, label, value, caption, accent, active, onClick, l
       type={interactive ? "button" : undefined}
       onClick={onClick}
       aria-pressed={interactive ? active : undefined}
-      className={`group relative flex w-full flex-col overflow-hidden rounded-xl border bg-white p-4 text-left shadow-sm transition ${
-        interactive ? "cursor-pointer hover:-translate-y-0.5 hover:shadow-md" : ""
-      } ${active ? "border-[#0A0082] ring-2 ring-[#0A0082]/15" : "border-slate-200"}`}
+      title={caption || undefined}
+      className={`group relative flex w-full items-center gap-3 overflow-hidden rounded-xl border bg-white px-3.5 py-3 text-left shadow-sm transition ${
+        interactive ? "cursor-pointer hover:border-slate-300 hover:shadow" : ""
+      } ${active ? "border-[#0A0082]/60 bg-[#0A0082]/[0.02] ring-1 ring-[#0A0082]/20" : "border-slate-200"}`}
     >
-      <span className="absolute inset-x-0 top-0 h-1" style={{ background: accent }} />
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p>
+      <span
+        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+          active ? "bg-[#0A0082]/10 text-[#0A0082]" : "bg-slate-100 text-slate-600"
+        }`}
+      >
+        <Icon className="h-[18px] w-[18px]" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</p>
           {loading ? (
-            <div className="mt-2 h-7 w-12 animate-pulse rounded bg-slate-100" />
+            <div className="h-5 w-8 animate-pulse rounded bg-slate-100" />
           ) : (
-            <p className="mt-1 text-2xl font-bold text-slate-900">{value}</p>
+            <p className="text-xl font-bold leading-none tabular-nums text-slate-900">{value}</p>
           )}
         </div>
-        <span
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"
-          style={{ background: `${accent}14`, color: accent }}
-        >
-          <Icon className="h-5 w-5" />
-        </span>
+        {children}
+        {caption ? <p className="mt-1 truncate text-[11px] text-slate-500">{caption}</p> : null}
       </div>
-      {children}
-      {caption ? <p className="mt-2 text-xs text-slate-500">{caption}</p> : null}
     </Comp>
   );
 }
@@ -215,8 +219,7 @@ function WorkflowStrip({ stageCounts }) {
             className="relative flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3.5"
           >
             <span
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white"
-              style={{ background: index === 0 ? BRAND_ACCENT : BRAND }}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-600"
             >
               <Icon className="h-4 w-4" />
             </span>
@@ -239,6 +242,41 @@ function WorkflowStrip({ stageCounts }) {
         );
       })}
     </ol>
+  );
+}
+
+// Column key → raw value to sort on. Status sorts by workflow stage.
+const SORT_ACCESSORS = {
+  project: (row) => row.projectName,
+  client: (row) => row.clientName,
+  billingType: (row) => row.billingType,
+  status: (row) => getStatusMeta(row.status).stage,
+};
+
+function SortableTh({ label, column, sortConfig, onSort, className = "" }) {
+  const active = sortConfig.key === column;
+  const direction = active ? sortConfig.direction : null;
+  const Icon = direction === "asc" ? ArrowUp : direction === "desc" ? ArrowDown : ChevronsUpDown;
+  return (
+    <th
+      className={`px-2 py-1.5 ${className}`}
+      aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(column)}
+        title={`Sort rows on this page by ${label.toLowerCase()}`}
+        className={`group inline-flex items-center gap-1 rounded-md px-2 py-1.5 uppercase tracking-wider transition-colors hover:bg-slate-200/60 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+          active ? "text-[#0A0082]" : ""
+        }`}
+      >
+        {label}
+        <Icon
+          className={`h-3.5 w-3.5 ${active ? "text-[#0A0082]" : "text-slate-300 group-hover:text-slate-500"}`}
+          aria-hidden="true"
+        />
+      </button>
+    </th>
   );
 }
 
@@ -271,13 +309,13 @@ export default function BillingDataAcquisition() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState("");
-  const [lastUpdated, setLastUpdated] = useState(null);
 
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(PAGE_SIZE_OPTIONS[0]);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [clientFilter, setClientFilter] = useState("ALL");
 
   const loadPage = useCallback(
     async (isManualRefresh = false) => {
@@ -293,7 +331,6 @@ export default function BillingDataAcquisition() {
       setRows(result.rows);
       setPagination(result.pagination);
       setLoadError(result.error || "");
-      if (!result.error) setLastUpdated(new Date());
 
       if (result.error) {
         showStatusToast(result.error, "error");
@@ -316,17 +353,18 @@ export default function BillingDataAcquisition() {
     const counts = new Map();
     const stageCounts = [0, 0, 0, 0];
     let pending = 0;
+    let readyForTax = 0;
     rows.forEach((row) => {
       const key = row.status || "NOT_ACQUIRED";
       counts.set(key, (counts.get(key) || 0) + 1);
       if (isNotAcquired(row)) pending += 1;
+      if (isReadyForTax(row)) readyForTax += 1;
       const stage = getStatusMeta(row.status).stage;
       if (stage >= 0) stageCounts[stage] += 1;
     });
     const acquired = rows.length - pending;
-    const progress = rows.length ? Math.round((acquired / rows.length) * 100) : 0;
     const clients = new Set(rows.map((row) => row.clientName).filter(Boolean)).size;
-    return { counts, stageCounts, pending, acquired, progress, clients };
+    return { counts, stageCounts, pending, acquired, readyForTax, clients };
   }, [rows]);
 
   const statusChips = useMemo(
@@ -339,11 +377,16 @@ export default function BillingDataAcquisition() {
     [rows.length, summary.counts]
   );
 
-  const visibleRows = useMemo(() => {
+  const clientOptions = useMemo(() => buildFilterOptions(rows, (row) => row.clientName), [rows]);
+
+  const filteredRows = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return rows.filter((row) => {
+      if (clientFilter !== "ALL" && row.clientName !== clientFilter) return false;
       if (statusFilter === "ACQUIRED") {
         if (isNotAcquired(row)) return false;
+      } else if (statusFilter === "TAX_QUEUE") {
+        if (!isReadyForTax(row)) return false;
       } else if (statusFilter !== "ALL" && (row.status || "NOT_ACQUIRED") !== statusFilter) {
         return false;
       }
@@ -352,7 +395,9 @@ export default function BillingDataAcquisition() {
         String(value || "").toLowerCase().includes(query)
       );
     });
-  }, [rows, searchQuery, statusFilter]);
+  }, [rows, searchQuery, statusFilter, clientFilter]);
+
+  const { sortedItems: visibleRows, sortConfig, requestSort } = useTableSort(filteredRows, SORT_ACCESSORS);
 
   const openRow = useCallback(
     (row) => {
@@ -374,9 +419,10 @@ export default function BillingDataAcquisition() {
   const handleClearFilters = () => {
     setSearchQuery("");
     setStatusFilter("ALL");
+    setClientFilter("ALL");
   };
 
-  const isFilterActive = statusFilter !== "ALL" || searchQuery !== "";
+  const isFilterActive = statusFilter !== "ALL" || clientFilter !== "ALL" || searchQuery !== "";
 
   const { totalElements, totalPages } = pagination;
   const rangeStart = totalElements === 0 ? 0 : (page - 1) * size + 1;
@@ -392,35 +438,15 @@ export default function BillingDataAcquisition() {
         icon={DatabaseZap}
         title="Billing Data Acquisition Console"
         subtitle="Pull approved timesheet data for Time & Material projects and move them toward tax and invoicing."
-        actions={
-          <>
-            {lastUpdated ? (
-              <span className="hidden items-center gap-1.5 text-xs text-slate-500 sm:inline-flex">
-                <Clock3 className="h-3.5 w-3.5" />
-                Updated {formatTime(lastUpdated)}
-              </span>
-            ) : null}
-            <Button
-              variant="outline"
-              onClick={() => loadPage(true)}
-              disabled={loading || refreshing}
-              className="flex items-center gap-2"
-            >
-              <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
-              {refreshing ? "Refreshing…" : "Refresh"}
-            </Button>
-          </>
-        }
       />
 
       {/* ── KPI cards ── */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Acquisition summary">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Acquisition summary">
         <KpiCard
           icon={Layers}
           label="Total configurations"
           value={totalElements}
           caption={`${summary.clients} client${summary.clients === 1 ? "" : "s"} · Time & Material`}
-          accent={BRAND}
           loading={loading}
           active={statusFilter === "ALL"}
           onClick={() => setStatusFilter("ALL")}
@@ -430,7 +456,6 @@ export default function BillingDataAcquisition() {
           label="Needs acquisition"
           value={summary.pending}
           caption={summary.pending ? `Waiting for timesheet data ${scopeNote}` : "Nothing pending — all caught up"}
-          accent={BRAND_ACCENT}
           loading={loading}
           active={statusFilter === "NOT_ACQUIRED"}
           onClick={() => toggleFilter("NOT_ACQUIRED")}
@@ -439,32 +464,20 @@ export default function BillingDataAcquisition() {
           icon={CheckCircle2}
           label="Data acquired"
           value={summary.acquired}
-          caption={`Ready, in tax or further along ${scopeNote}`}
-          accent="#059669"
+          caption={`${summary.acquired} of ${rows.length} acquired ${scopeNote}`}
           loading={loading}
           active={statusFilter === "ACQUIRED"}
           onClick={() => toggleFilter("ACQUIRED")}
         />
         <KpiCard
-          icon={Sparkles}
-          label="Acquisition progress"
-          value={`${summary.progress}%`}
-          accent="#4F46E5"
+          icon={Receipt}
+          label="Ready for tax"
+          value={summary.readyForTax}
+          caption={summary.readyForTax ? "Acquired and validated — next: tax calculation" : "Nothing waiting for tax"}
           loading={loading}
-        >
-          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-            <div
-              className="h-full rounded-full transition-all duration-500"
-              style={{
-                width: `${summary.progress}%`,
-                background: `linear-gradient(90deg, ${BRAND} 0%, ${BRAND_ACCENT} 100%)`,
-              }}
-            />
-          </div>
-          <p className="mt-2 text-xs text-slate-500">
-            {summary.acquired} of {rows.length} acquired {scopeNote}
-          </p>
-        </KpiCard>
+          active={statusFilter === "TAX_QUEUE"}
+          onClick={() => toggleFilter("TAX_QUEUE")}
+        />
       </section>
 
       {/* ── Workflow explainer ── */}
@@ -479,13 +492,13 @@ export default function BillingDataAcquisition() {
       {/* ── Attention banner ── */}
       {!loading && !loadError && summary.pending > 0 && statusFilter !== "NOT_ACQUIRED" ? (
         <div
-          className="flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between"
-          style={{ borderColor: `${BRAND_ACCENT}40`, background: `${BRAND_ACCENT}0D` }}
+          className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between"
+          style={{ borderLeft: `3px solid ${ATTENTION}` }}
         >
           <div className="flex items-start gap-3">
             <span
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
-              style={{ background: `${BRAND_ACCENT}1F`, color: BRAND_ACCENT }}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-50"
+              style={{ color: ATTENTION }}
             >
               <AlertTriangle className="h-4 w-4" />
             </span>
@@ -502,8 +515,7 @@ export default function BillingDataAcquisition() {
           <button
             type="button"
             onClick={() => setStatusFilter("NOT_ACQUIRED")}
-            className="inline-flex items-center justify-center gap-1.5 self-start rounded-lg px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:opacity-90 sm:self-auto"
-            style={{ background: BRAND_ACCENT }}
+            className="inline-flex items-center justify-center gap-1.5 self-start rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-[#0A0082]/50 hover:text-[#0A0082] sm:self-auto"
           >
             Show them <ArrowRight className="h-3.5 w-3.5" />
           </button>
@@ -522,8 +534,9 @@ export default function BillingDataAcquisition() {
                   : "Time & Material configurations returned by the acquisition service."}
               </p>
             </div>
-            <div className="flex w-full items-center gap-2 lg:w-[460px]">
-              <div className="min-w-0 flex-1">
+            <div className="flex w-full flex-wrap items-center justify-end gap-2 lg:w-auto lg:flex-nowrap">
+              <ARFilterSelect label="Client" value={clientFilter} onChange={setClientFilter} options={clientOptions} />
+              <div className="min-w-[220px] flex-1 lg:w-[320px] lg:flex-none">
                 <SearchInput
                   value={searchQuery}
                   onSearch={setSearchQuery}
@@ -531,7 +544,7 @@ export default function BillingDataAcquisition() {
                 />
               </div>
               {isFilterActive && (
-                <ARClearFiltersButton onClick={handleClearFilters} title="Clear search and status filter" />
+                <ARClearFiltersButton onClick={handleClearFilters} title="Clear search, client and status filters" />
               )}
             </div>
           </div>
@@ -586,7 +599,7 @@ export default function BillingDataAcquisition() {
           </div>
         ) : showNoMatch || showEmpty ? (
           <div className="flex flex-col items-center justify-center space-y-3 px-4 py-14 text-center">
-            <div className="rounded-full p-3" style={{ background: `${BRAND}0F`, color: BRAND }}>
+            <div className="rounded-full p-3" style={{ background: "#F1F5F9", color: "#475569" }}>
               {showNoMatch ? <Search className="h-6 w-6" /> : <Layers className="h-6 w-6" />}
             </div>
             <div className="space-y-1">
@@ -616,10 +629,10 @@ export default function BillingDataAcquisition() {
               <table className="w-full min-w-[760px] text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="px-4 py-3 sm:px-5">Project</th>
-                    <th className="px-4 py-3">Client</th>
-                    <th className="px-4 py-3">Billing type</th>
-                    <th className="px-4 py-3">Status</th>
+                    <SortableTh label="Project" column="project" sortConfig={sortConfig} onSort={requestSort} className="sm:pl-3" />
+                    <SortableTh label="Client" column="client" sortConfig={sortConfig} onSort={requestSort} />
+                    <SortableTh label="Billing type" column="billingType" sortConfig={sortConfig} onSort={requestSort} />
+                    <SortableTh label="Status" column="status" sortConfig={sortConfig} onSort={requestSort} />
                     <th className="px-4 py-3 text-right sm:px-5">Next step</th>
                   </tr>
                 </thead>
@@ -633,13 +646,13 @@ export default function BillingDataAcquisition() {
                         <tr
                           key={row.id}
                           onClick={() => openRow(row)}
-                          className="group cursor-pointer border-b border-slate-100 transition last:border-0 hover:bg-[#0A0082]/[0.03]"
+                          className="group cursor-pointer border-b border-slate-100 transition last:border-0 hover:bg-slate-50"
                         >
                           <td className="px-4 py-3.5 sm:px-5">
                             <div className="flex items-center gap-3">
                               <span
                                 className={`h-9 w-1 shrink-0 rounded-full ${pending ? "" : "bg-transparent"}`}
-                                style={pending ? { background: BRAND_ACCENT } : undefined}
+                                style={pending ? { background: ATTENTION, opacity: 0.7 } : undefined}
                                 aria-hidden="true"
                               />
                               <div className="min-w-0">
@@ -693,7 +706,7 @@ export default function BillingDataAcquisition() {
                       key={row.id}
                       onClick={() => openRow(row)}
                       className="cursor-pointer space-y-3 p-4 active:bg-slate-50"
-                      style={isNotAcquired(row) ? { boxShadow: `inset 3px 0 0 ${BRAND_ACCENT}` } : undefined}
+                      style={isNotAcquired(row) ? { boxShadow: `inset 3px 0 0 ${ATTENTION}b3` } : undefined}
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">

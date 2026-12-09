@@ -16,6 +16,7 @@ import Button from "../../../components/Button/Button";
 import Loader from "../../../components/ui/Loader";
 import SearchInput from "../../../components/filter/Searchbar";
 import ARClearFiltersButton from "../components/common/ARClearFiltersButton";
+import ARFilterSelect, { buildFilterOptions } from "../components/common/ARFilterSelect";
 import Pagination from "../../../components/Pagination/pagination";
 import StatusBadge from "../../../components/status/statusbadge";
 import ConfirmationModal from "../../../components/confirmation_modal/ConfirmationModal";
@@ -33,6 +34,7 @@ import {
 } from "../services/invoiceService";
 import { RECORD_LOCK_ACTION, RECORD_LOCK_RESOURCE } from "../services/recordLockService";
 import useRecordLock from "../hooks/useRecordLock";
+import useTableSort, { toSortNumber, toSortTime } from "../hooks/useTableSort";
 
 /* ------------------------------------------------------------------ */
 /* Global constants                                                    */
@@ -105,6 +107,20 @@ const TABLE_HEADER_ALIGNMENTS = {
 
 
 const getInvoiceStatus = (inv) => (inv.status || inv.invoiceStatus || "").toUpperCase();
+
+// Column key → raw value to sort on (the table cells themselves are JSX).
+const SORT_ACCESSORS = {
+  invoiceNumber: (inv) => inv.invoiceNumber,
+  client: (inv) => inv.clientName,
+  project: (inv) => inv.projectName,
+  billingPeriod: (inv) => toSortTime(inv.billingPeriodStart) ?? inv.billingPeriod,
+  invoiceDate: (inv) => toSortTime(inv.invoiceDate),
+  dueDate: (inv) => toSortTime(inv.dueDate),
+  grandTotal: (inv) => toSortNumber(inv.grandTotal),
+  status: (inv) => getInvoiceStatus(inv),
+  submittedAt: (inv) => toSortTime(inv.submittedAt),
+  lastAction: (inv) => toSortTime(inv.lastActionAt),
+};
 const getInvoiceRecordId = (inv) => inv?.invoiceId || inv?.billingSnapshotId || inv?.snapshotId;
 
 export default function InvoiceApproval() {
@@ -118,6 +134,7 @@ export default function InvoiceApproval() {
   // Filters + pagination
   const [searchQuery, setSearchQuery] = useState("");
   const [statusTab, setStatusTab] = useState(STATUS_TABS.ALL);
+  const [clientFilter, setClientFilter] = useState("ALL");
   const [currentPage, setCurrentPage] = useState(1);
 
   // Confirmation modal states
@@ -272,14 +289,13 @@ export default function InvoiceApproval() {
     setCurrentPage(1);
   };
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [statusTab, searchQuery]);
+  const clientOptions = useMemo(() => buildFilterOptions(invoices, (inv) => inv.clientName), [invoices]);
 
   const filteredInvoices = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return invoices.filter((inv) => {
       if (statusTab !== STATUS_TABS.ALL && getInvoiceStatus(inv) !== statusTab) return false;
+      if (clientFilter !== "ALL" && inv.clientName !== clientFilter) return false;
 
       if (q) {
         const haystack = [
@@ -292,12 +308,29 @@ export default function InvoiceApproval() {
       }
       return true;
     });
-  }, [invoices, statusTab, searchQuery]);
+  }, [invoices, statusTab, clientFilter, searchQuery]);
 
-  const totalPages = Math.ceil(filteredInvoices.length / PAGE_SIZE) || 1;
+  const { sortedItems: sortedInvoices, sortConfig, requestSort, sortableColumns } = useTableSort(
+    filteredInvoices,
+    SORT_ACCESSORS
+  );
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [statusTab, clientFilter, searchQuery, sortConfig]);
+
+  const hasFilters = statusTab !== STATUS_TABS.ALL || clientFilter !== "ALL" || Boolean(searchQuery);
+  const clearFilters = () => {
+    setStatusTab(STATUS_TABS.ALL);
+    setClientFilter("ALL");
+    setSearchQuery("");
+    setCurrentPage(1);
+  };
+
+  const totalPages = Math.ceil(sortedInvoices.length / PAGE_SIZE) || 1;
   const paginatedInvoices = useMemo(
-    () => filteredInvoices.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
-    [filteredInvoices, currentPage]
+    () => sortedInvoices.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [sortedInvoices, currentPage]
   );
 
   const handleReviewInvoice = (inv) => {
@@ -561,8 +594,9 @@ export default function InvoiceApproval() {
               <h2 className="text-base font-semibold text-slate-900">Invoice approvals</h2>
               <p className="mt-0.5 text-xs text-slate-500">Review invoices by approval status and track their latest action.</p>
             </div>
-            <div className="flex w-full items-center justify-end gap-2 lg:w-[420px]">
-              <div className="min-w-0 flex-1">
+            <div className="flex w-full flex-wrap items-center justify-end gap-2 lg:w-auto lg:flex-nowrap">
+              <ARFilterSelect label="Client" value={clientFilter} onChange={setClientFilter} options={clientOptions} />
+              <div className="min-w-[220px] flex-1 lg:w-[340px] lg:flex-none">
                 <SearchInput
                   value={searchQuery}
                   onChange={handleSearchInputChange}
@@ -570,16 +604,7 @@ export default function InvoiceApproval() {
                   placeholder="Search by invoice number, project, client, or snapshot..."
                 />
               </div>
-              {(statusTab !== STATUS_TABS.ALL || searchQuery) && (
-                <ARClearFiltersButton
-                  onClick={() => {
-                    setStatusTab(STATUS_TABS.ALL);
-                    setSearchQuery("");
-                    setCurrentPage(1);
-                  }}
-                  title="Clear all search and status filters"
-                />
-              )}
+              {hasFilters && <ARClearFiltersButton onClick={clearFilters} title="Clear all search, client and status filters" />}
             </div>
           </div>
           <p className="text-xs font-medium text-slate-600">
@@ -594,10 +619,13 @@ export default function InvoiceApproval() {
               rows={tableRows}
               alignments={TABLE_ALIGNMENTS}
               headerAlignments={TABLE_HEADER_ALIGNMENTS}
+              sortableColumns={sortableColumns}
+              sortConfig={sortConfig}
+              onSort={requestSort}
               loading={loading}
               emptyMessage="No matching invoices found for the selected criteria."
             />
-            {!loading && filteredInvoices.length > 0 && (
+            {!loading && sortedInvoices.length > 0 && (
               <Pagination
                 currentPage={currentPage}
                 totalPages={totalPages}

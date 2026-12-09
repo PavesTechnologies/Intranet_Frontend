@@ -11,6 +11,8 @@ import SearchInput from "../../../components/filter/Searchbar";
 import ARKPICard from "../components/common/ARKPICard";
 import ARKPIStatusTabs from "../components/common/ARKPIStatusTabs";
 import ARClearFiltersButton from "../components/common/ARClearFiltersButton";
+import ARFilterSelect, { buildFilterOptions } from "../components/common/ARFilterSelect";
+import useTableSort from "../hooks/useTableSort";
 import Pagination from "../../../components/Pagination/pagination";
 import StatusBadge from "../../../components/status/statusbadge";
 import { showStatusToast } from "../../../components/toastfy/toast";
@@ -116,6 +118,20 @@ function isBillingSetupExpired(config) {
   endDate.setHours(0, 0, 0, 0);
   return endDate < today;
 }
+
+const parseSortTime = (value) => parseTimestamp(value)?.getTime() ?? null;
+
+// Column key → raw value to sort on (the table cells themselves are JSX).
+const SORT_ACCESSORS = {
+  project: (c) => c.projectName,
+  client: (c) => c.clientName,
+  billingType: (c) => getBillingTypeDisplayName(c.billingTypeName),
+  billingFrequency: (c) => c.billingFrequencyName,
+  paymentTerms: (c) => c.paymentTermName,
+  taxRegion: (c) => c.taxRegionName,
+  effectivePeriod: (c) => parseSortTime(c.effectiveFrom),
+  approvalStatus: (c) => (isBillingSetupExpired(c) ? "EXPIRED" : c.approvalStatus),
+};
 
 function formatDateTime(value) {
   const date = parseTimestamp(value);
@@ -685,6 +701,8 @@ export default function BillingApprovals() {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusTab, setStatusTab] = useState(STATUS_TABS.ALL);
+  const [clientFilter, setClientFilter] = useState("ALL");
+  const [billingTypeFilter, setBillingTypeFilter] = useState("ALL");
   const [currentPage, setCurrentPage] = useState(1);
 
   const [reviewingId, setReviewingId] = useState(null);
@@ -852,9 +870,11 @@ export default function BillingApprovals() {
     setCurrentPage(1);
   };
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [statusTab, searchQuery]);
+  const clientOptions = useMemo(() => buildFilterOptions(configs, (c) => c.clientName), [configs]);
+  const billingTypeOptions = useMemo(
+    () => buildFilterOptions(configs, (c) => c.billingTypeName, (c) => getBillingTypeDisplayName(c.billingTypeName)),
+    [configs]
+  );
 
   const filteredConfigs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -872,14 +892,36 @@ export default function BillingApprovals() {
         (c.clientName || "").toLowerCase().includes(q) ||
         (c.submittedBy || "").toLowerCase().includes(q);
 
+      if (clientFilter !== "ALL" && c.clientName !== clientFilter) return false;
+      if (billingTypeFilter !== "ALL" && c.billingTypeName !== billingTypeFilter) return false;
+
       return matchesTab && matchesSearch;
     });
-  }, [configs, statusTab, searchQuery]);
+  }, [configs, statusTab, clientFilter, billingTypeFilter, searchQuery]);
 
-  const totalPages = Math.ceil(filteredConfigs.length / PAGE_SIZE) || 1;
+  const { sortedItems: sortedConfigs, sortConfig, requestSort, sortableColumns } = useTableSort(
+    filteredConfigs,
+    SORT_ACCESSORS
+  );
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [statusTab, clientFilter, billingTypeFilter, searchQuery, sortConfig]);
+
+  const hasFilters =
+    statusTab !== STATUS_TABS.ALL || clientFilter !== "ALL" || billingTypeFilter !== "ALL" || Boolean(searchQuery);
+  const clearFilters = () => {
+    setStatusTab(STATUS_TABS.ALL);
+    setClientFilter("ALL");
+    setBillingTypeFilter("ALL");
+    setSearchQuery("");
+    setCurrentPage(1);
+  };
+
+  const totalPages = Math.ceil(sortedConfigs.length / PAGE_SIZE) || 1;
   const paginatedConfigs = useMemo(
-    () => filteredConfigs.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
-    [filteredConfigs, currentPage]
+    () => sortedConfigs.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [sortedConfigs, currentPage]
   );
 
   const handleSearchInputChange = (e) => {
@@ -1117,31 +1159,33 @@ export default function BillingApprovals() {
               <h2 className="text-base font-semibold text-slate-900">Billing requests</h2>
               <p className="mt-0.5 text-xs text-slate-500">Review and track submitted billing configuration approvals.</p>
             </div>
-            <div className="flex w-full items-center justify-end gap-2 lg:w-[420px]">
-              <div className="min-w-0 flex-1">
+            <div className="flex w-full flex-wrap items-center justify-end gap-2 lg:w-auto lg:flex-nowrap">
+              <ARFilterSelect label="Client" value={clientFilter} onChange={setClientFilter} options={clientOptions} />
+              <ARFilterSelect
+                label="Billing type"
+                value={billingTypeFilter}
+                onChange={setBillingTypeFilter}
+                options={billingTypeOptions}
+              />
+              <div className="min-w-[220px] flex-1 lg:w-[300px] lg:flex-none">
                 <SearchInput
                   value={searchQuery}
                   onChange={handleSearchInputChange}
                   onSearch={(val) => setSearchQuery(val)}
-                  placeholder="Search by project, code, or client..."
+                  placeholder="Search by project, code, client or submitter..."
                 />
               </div>
-              {(statusTab !== STATUS_TABS.ALL || searchQuery) && (
-                <ARClearFiltersButton
-                  onClick={() => {
-                    setStatusTab(STATUS_TABS.ALL);
-                    setSearchQuery("");
-                    setCurrentPage(1);
-                  }}
-                  title="Clear search and status filters"
-                />
-              )}
+              {hasFilters && <ARClearFiltersButton onClick={clearFilters} title="Clear search, client, billing type and status filters" />}
             </div>
           </div>
           <ARKPIStatusTabs
             label="Billing request approval status"
             loading={loading}
-            items={kpiCards.map((kpi) => ({
+            items={[
+              ...kpiCards,
+              // Expired is client-side only (approved, but its effective end date has passed).
+              { key: STATUS_TABS.EXPIRED, label: "Expired", value: tabCounts.EXPIRED },
+            ].map((kpi) => ({
               key: kpi.key,
               label: kpi.label,
               value: kpi.value,
@@ -1154,10 +1198,13 @@ export default function BillingApprovals() {
               headers={TABLE_HEADERS}
               columns={TABLE_COLUMNS}
               rows={tableRows}
+              sortableColumns={sortableColumns}
+              sortConfig={sortConfig}
+              onSort={requestSort}
               loading={loading}
               emptyMessage="No billing configuration requests found for this filter."
             />
-            {!loading && filteredConfigs.length > 0 && (
+            {!loading && sortedConfigs.length > 0 && (
               <Pagination
                 currentPage={currentPage}
                 totalPages={totalPages}
