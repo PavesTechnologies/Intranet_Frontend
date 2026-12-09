@@ -133,7 +133,10 @@ export default function SupplementaryPaymentPanel({ payment, onClose, onRecordPa
           {/* Summary */}
           <div className="rounded-xl border border-gray-200 bg-white">
             <div className="grid grid-cols-2 divide-gray-100 lg:grid-cols-4 lg:divide-x [&>div]:px-5 [&>div]:py-4">
-              <div className="col-span-2 border-b border-gray-100 lg:col-span-1 lg:border-b-0">
+              <SummaryStat icon={User} label="Employee">{employee}</SummaryStat>
+              <SummaryStat icon={Calendar} label="Approved on">{formatDate(payment.requestedAt)}</SummaryStat>
+              <SummaryStat icon={Layers} label="Line items">{claim ? items.length : "—"}</SummaryStat>
+              <div className="col-span-2 border-t border-gray-100 text-right lg:col-span-1 lg:border-t-0" data-ap-summary-amount>
                 <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">{isPaid ? "Paid to employee" : "Amount to pay employee"}</p>
                 <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900">{formatMoney(payment.amount, cur)}</p>
                 {offset > 0 && (
@@ -142,9 +145,6 @@ export default function SupplementaryPaymentPanel({ payment, onClose, onRecordPa
                   </p>
                 )}
               </div>
-              <SummaryStat icon={User} label="Employee">{employee}</SummaryStat>
-              <SummaryStat icon={Calendar} label="Approved on">{formatDate(payment.requestedAt)}</SummaryStat>
-              <SummaryStat icon={Layers} label="Line items">{claim ? items.length : "—"}</SummaryStat>
             </div>
           </div>
 

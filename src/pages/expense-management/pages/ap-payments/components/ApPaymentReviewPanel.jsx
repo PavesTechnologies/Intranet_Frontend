@@ -209,7 +209,17 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
           {/* Four equal columns, read left to right: the amount first, then who, when, and what. Same label/value rhythm in each. */}
           <div className="rounded-xl border border-gray-200 bg-white" data-ap-summary>
             <div className="grid grid-cols-2 divide-gray-100 lg:grid-cols-4 lg:divide-x [&>div]:px-5 [&>div]:py-4">
-              <div className="col-span-2 border-b border-gray-100 lg:col-span-1 lg:border-b-0">
+              <SummaryColumn icon={User} label="Employee">
+                <EmployeeLabel employeeId={employeeId} />
+              </SummaryColumn>
+              <SummaryColumn icon={Calendar} label="Approved on">
+                {formatDate(approvedAt)}
+              </SummaryColumn>
+              <SummaryColumn icon={Layers} label="Line items">
+                {lineItems.length || report?.lineItemCount || "—"}
+                {policyFlagged > 0 && <span className="ml-1.5 text-xs font-medium text-amber-700">· {policyFlagged} policy-flagged</span>}
+              </SummaryColumn>
+              <div className="col-span-2 border-t border-gray-100 text-right lg:col-span-1 lg:border-t-0" data-ap-summary-amount>
                 <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">
                   {isPaid ? "Paid to employee" : "Amount to pay employee"}
                 </p>
@@ -227,16 +237,6 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
                   </p>
                 )}
               </div>
-              <SummaryColumn icon={User} label="Employee">
-                <EmployeeLabel employeeId={employeeId} />
-              </SummaryColumn>
-              <SummaryColumn icon={Calendar} label="Approved on">
-                {formatDate(approvedAt)}
-              </SummaryColumn>
-              <SummaryColumn icon={Layers} label="Line items">
-                {lineItems.length || report?.lineItemCount || "—"}
-                {policyFlagged > 0 && <span className="ml-1.5 text-xs font-medium text-amber-700">· {policyFlagged} policy-flagged</span>}
-              </SummaryColumn>
             </div>
           </div>
 
