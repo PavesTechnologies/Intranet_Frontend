@@ -41,7 +41,7 @@ const ALL = "ALL";
 const KPI_CARDS = [
   { key: ALL, label: "Total", icon: Layers, color: "bg-[#0A0082] text-white" },
   { key: PIPELINE_STAGES.UPCOMING, label: "Upcoming", icon: CalendarClock, color: "bg-slate-500 text-white" },
-  { key: PIPELINE_STAGES.READY_FOR_TAX, label: "Ready for Tax", icon: Calculator, color: "bg-amber-500 text-white" },
+  { key: PIPELINE_STAGES.TAXABLE, label: "Taxable", icon: Calculator, color: "bg-amber-500 text-white" },
   { key: PIPELINE_STAGES.TAX_CALCULATED, label: "Tax Calculated", icon: CheckCircle2, color: "bg-indigo-600 text-white" },
   { key: PIPELINE_STAGES.INVOICED, label: "Invoiced", icon: FileText, color: "bg-emerald-600 text-white" },
 ];
