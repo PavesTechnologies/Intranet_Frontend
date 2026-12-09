@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Receipt, RefreshCw } from "lucide-react";
+import { Receipt } from "lucide-react";
 
 import PageHeader from "../../../../components/ui/PageHeader";
 import { showStatusToast } from "../../../../components/toastfy/toast";
@@ -268,11 +268,6 @@ export default function TaxCalculationConsole() {
 
   const pipelineLoading = (loading && !refreshing) || occLoading;
 
-  const handleRefresh = () => {
-    loadData(true);
-    loadOccurrences();
-  };
-
   /* ---------------------------- Row actions ---------------------------- */
 
   const openSnapshotTax = (snapshot) =>
@@ -313,17 +308,6 @@ export default function TaxCalculationConsole() {
         icon={Receipt}
         title="Tax Calculation"
         subtitle="Calculate and review tax for T&M billing snapshots, milestone and recurring billing occurrences."
-        actions={
-          <button
-            type="button"
-            onClick={handleRefresh}
-            disabled={pipelineLoading || refreshing}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-sm transition-colors hover:border-[#0A0082]/30 hover:text-[#0A0082] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/40 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
-            {refreshing ? "Refreshing…" : "Refresh"}
-          </button>
-        }
       />
 
       {/* 2. Pipeline overview — counts/values come from the same records the table renders */}

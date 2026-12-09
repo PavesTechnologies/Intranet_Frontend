@@ -1,9 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, Calculator, CalendarDays, Eye, Filter, Inbox, MapPin } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  Calculator,
+  CalendarDays,
+  ChevronsUpDown,
+  Eye,
+  Filter,
+  Inbox,
+  MapPin,
+} from "lucide-react";
 
 import { PageCard } from "../../../../components/Cards/PageCard";
 import SearchInput from "../../../../components/filter/Searchbar";
 import ARClearFiltersButton from "../common/ARClearFiltersButton";
+import useTableSort from "../../hooks/useTableSort";
 import ARKPIStatusTabs from "../common/ARKPIStatusTabs";
 import Pagination from "../../../../components/Pagination/pagination";
 import { StageBadge, BillingTypeBadge } from "./PipelineBadges";
@@ -33,16 +45,25 @@ const COLUMNS = [
 ];
 
 const ALIGN_CLASS = { left: "text-left", right: "text-right", center: "text-center" };
+const JUSTIFY_CLASS = { left: "justify-start", right: "justify-end", center: "justify-center" };
+
+// Column key → raw value to sort on. With no column chosen, records keep the
+// console's default order (pipeline stage, then billing date).
+const SORT_ACCESSORS = {
+  project: (r) => (r.project && r.project !== "—" ? r.project : null),
+  billingType: (r) => r.billingType,
+  billingPeriod: (r) => r.billingDateKey || null,
+  amount: (r) => r.amount,
+  status: (r) => PIPELINE_STAGE_ORDER.indexOf(r.stage),
+};
 
 const cellPadding = (idx) =>
   `px-3 ${idx === 0 ? "pl-4 sm:pl-5" : ""} ${idx === COLUMNS.length - 1 ? "pr-4 sm:pr-5" : ""}`;
 
-// Left accent per stage so a row's place in the pipeline reads at a glance.
+// Left accent marks rows waiting for tax calculation.
+// Only rows that need action get an accent; the rest stay neutral.
 const STAGE_ACCENT = {
-  [PIPELINE_STAGES.UPCOMING]: "border-l-slate-300",
-  [PIPELINE_STAGES.TAXABLE]: "border-l-amber-400",
-  [PIPELINE_STAGES.TAX_CALCULATED]: "border-l-indigo-500",
-  [PIPELINE_STAGES.INVOICED]: "border-l-emerald-500",
+  [PIPELINE_STAGES.TAXABLE]: "border-l-[#0A0082]",
 };
 
 const initials = (name = "") =>
@@ -183,16 +204,20 @@ export default function BillingTaxPipeline({
   const [billingTypeFilter, setBillingTypeFilter] = useState(ALL);
   const [regionFilter, setRegionFilter] = useState(ALL);
   const [monthFilter, setMonthFilter] = useState(ALL);
+  const [clientFilter, setClientFilter] = useState(ALL);
   const [currentPage, setCurrentPage] = useState(1);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [stage, searchQuery, billingTypeFilter, regionFilter, monthFilter]);
+  }, [stage, searchQuery, billingTypeFilter, regionFilter, monthFilter, clientFilter]);
 
   // Filter options come from the records themselves.
   const filterOptions = useMemo(() => {
     const uniq = (values) => Array.from(new Set(values.filter(Boolean)));
     return {
+      clients: uniq(records.map((r) => (r.client === "—" ? null : r.client)))
+        .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))
+        .map((v) => ({ value: v, label: v })),
       billingTypes: uniq(records.map((r) => r.billingType)).sort().map((v) => ({ value: v, label: v })),
       regions: uniq(records.map((r) => r.taxRegion)).sort().map((v) => ({ value: v, label: v })),
       months: uniq(records.map((r) => (r.billingDateKey || "").slice(0, 7)))
@@ -209,18 +234,25 @@ export default function BillingTaxPipeline({
     return records.filter((r) => {
       if (billingTypeFilter !== ALL && r.billingType !== billingTypeFilter) return false;
       if (regionFilter !== ALL && r.taxRegion !== regionFilter) return false;
+      if (clientFilter !== ALL && r.client !== clientFilter) return false;
       if (monthFilter !== ALL && !(r.billingDateKey || "").startsWith(monthFilter)) return false;
       if (q && !r.searchText.includes(q)) return false;
       return true;
     });
-  }, [records, searchQuery, billingTypeFilter, regionFilter, monthFilter]);
+  }, [records, searchQuery, billingTypeFilter, regionFilter, monthFilter, clientFilter]);
 
   const stageCounts = useMemo(() => countPipelineStages(filteredRecords), [filteredRecords]);
 
-  const visibleRecords = useMemo(
+  const stageRecords = useMemo(
     () => filterByPipelineStage(filteredRecords, stage),
     [filteredRecords, stage]
   );
+
+  const { sortedItems: visibleRecords, sortConfig, requestSort } = useTableSort(stageRecords, SORT_ACCESSORS);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [sortConfig]);
 
   const totalPages = Math.ceil(visibleRecords.length / PAGE_SIZE) || 1;
   const pageStart = (currentPage - 1) * PAGE_SIZE;
@@ -231,6 +263,7 @@ export default function BillingTaxPipeline({
     billingTypeFilter !== ALL ||
     regionFilter !== ALL ||
     monthFilter !== ALL ||
+    clientFilter !== ALL ||
     stage !== ALL;
 
   const clearFilters = () => {
@@ -238,6 +271,7 @@ export default function BillingTaxPipeline({
     setBillingTypeFilter(ALL);
     setRegionFilter(ALL);
     setMonthFilter(ALL);
+    setClientFilter(ALL);
     onClearFilters?.();
   };
 
@@ -278,6 +312,7 @@ export default function BillingTaxPipeline({
         <span className="hidden items-center gap-1.5 pb-2 text-xs font-semibold text-slate-500 sm:flex">
           <Filter className="h-3.5 w-3.5" /> Filters
         </span>
+        <FilterSelect label="Client" value={clientFilter} onChange={setClientFilter} options={filterOptions.clients} />
         <FilterSelect
           label="Billing type"
           value={billingTypeFilter}
@@ -341,15 +376,47 @@ export default function BillingTaxPipeline({
               </colgroup>
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80">
-                  {COLUMNS.map((col, idx) => (
-                    <th
-                      key={col.key}
-                      scope="col"
-                      className={`whitespace-nowrap py-2.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 ${cellPadding(idx)} ${ALIGN_CLASS[col.align]}`}
-                    >
-                      {col.label}
-                    </th>
-                  ))}
+                  {COLUMNS.map((col, idx) => {
+                    if (!SORT_ACCESSORS[col.key]) {
+                      return (
+                        <th
+                          key={col.key}
+                          scope="col"
+                          className={`whitespace-nowrap py-2.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 ${cellPadding(idx)} ${ALIGN_CLASS[col.align]}`}
+                        >
+                          {col.label}
+                        </th>
+                      );
+                    }
+                    const active = sortConfig.key === col.key;
+                    const direction = active ? sortConfig.direction : null;
+                    const Icon = direction === "asc" ? ArrowUp : direction === "desc" ? ArrowDown : ChevronsUpDown;
+                    return (
+                      <th
+                        key={col.key}
+                        scope="col"
+                        aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"}
+                        className={`whitespace-nowrap py-1.5 text-[11px] font-semibold uppercase tracking-wide ${cellPadding(idx)} ${ALIGN_CLASS[col.align]}`}
+                      >
+                        <span className={`flex ${JUSTIFY_CLASS[col.align]}`}>
+                          <button
+                            type="button"
+                            onClick={() => requestSort(col.key)}
+                            title={`Sort by ${col.label.toLowerCase()}`}
+                            className={`group -mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-1 uppercase tracking-wide transition-colors hover:bg-slate-200/60 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                              active ? "text-[#0A0082]" : "text-slate-500"
+                            }`}
+                          >
+                            {col.label}
+                            <Icon
+                              className={`h-3.5 w-3.5 ${active ? "text-[#0A0082]" : "text-slate-300 group-hover:text-slate-500"}`}
+                              aria-hidden="true"
+                            />
+                          </button>
+                        </span>
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

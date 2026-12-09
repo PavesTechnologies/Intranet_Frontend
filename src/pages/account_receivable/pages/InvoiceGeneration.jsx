@@ -5,7 +5,6 @@ import {
   Eye,
   AlertCircle,
   MailCheck,
-  RefreshCw,
   Receipt,
   CalendarDays,
 } from "lucide-react";
@@ -15,6 +14,8 @@ import SearchInput from "../../../components/filter/Searchbar";
 import { PageCard } from "../../../components/Cards/PageCard";
 import ARKPIStatusTabs from "../components/common/ARKPIStatusTabs";
 import ARClearFiltersButton from "../components/common/ARClearFiltersButton";
+import ARFilterSelect, { buildFilterOptions } from "../components/common/ARFilterSelect";
+import useTableSort, { toSortNumber, toSortTime } from "../hooks/useTableSort";
 import { cn } from "@/lib/utils";
 import Loader from "../../../components/ui/Loader";
 import StatusBadge from "../../../components/status/statusbadge";
@@ -117,6 +118,25 @@ const PIPELINE_STAGES = [
   { key: "INVOICED", label: "Invoiced", countKey: "invoicedCount" },
 ];
 
+// Pipeline order, so "Status" sorts by stage rather than alphabetically.
+const STAGE_ORDER = Object.fromEntries(
+  ["READY_FOR_TAX", "TAX_COMPLETED", ...PIPELINE_STAGES.map((s) => s.key)].map((k, i) => [k, i])
+);
+const stageRank = (item) => {
+  const raw = String(item.workspaceStatus || item.invoiceStatus || "").toUpperCase();
+  return STAGE_ORDER[raw === "SENT" ? "INVOICED" : raw] ?? raw;
+};
+
+// Column key → raw value to sort on (the table cells themselves are JSX).
+const SORT_ACCESSORS = {
+  invoiceNumber: (item) => item.invoiceNumber || item.snapshotNumber || item.billingScheduleNumber,
+  client: (item) => item.projectName || item.clientName,
+  billingPeriod: (item) => toSortTime(item.billingPeriodStart) ?? item.billingPeriod,
+  dates: (item) => toSortTime(item.dueDate) ?? toSortTime(item.invoiceDate),
+  grandTotal: (item) => toSortNumber(item.grandTotal ?? item.amount),
+  status: stageRank,
+};
+
 const PIPELINE_EMPTY_MESSAGES = {
   ALL: "No invoice records available in workspace.",
   READY_FOR_INVOICE: "No candidates currently ready for invoice generation.",
@@ -152,6 +172,7 @@ export default function InvoiceGeneration() {
   // Filters
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [clientFilter, setClientFilter] = useState("ALL");
 
   const handleKpiClick = (type) => {
     if (type === "TOTAL") {
@@ -317,6 +338,8 @@ export default function InvoiceGeneration() {
         if (!matches) return false;
       }
 
+      if (clientFilter !== "ALL" && item.clientName !== clientFilter) return false;
+
       // Search query supports invoice number, project name, client name, snapshot number, and schedule reference
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
@@ -349,7 +372,14 @@ export default function InvoiceGeneration() {
 
       return true;
     });
-  }, [workspaceItems, statusFilter, searchQuery]);
+  }, [workspaceItems, statusFilter, clientFilter, searchQuery]);
+
+  const clientOptions = useMemo(() => buildFilterOptions(workspaceItems, (item) => item.clientName), [workspaceItems]);
+
+  const { sortedItems: sortedInvoices, sortConfig, requestSort, sortableColumns } = useTableSort(
+    filteredInvoices,
+    SORT_ACCESSORS
+  );
 
   // Stage counts / values for the overview and the status tabs.
   // Values are summed in the workspace's main currency only, so mixed currencies are never added together.
@@ -388,9 +418,9 @@ export default function InvoiceGeneration() {
   // Reset page when filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, statusFilter]);
+  }, [searchQuery, statusFilter, clientFilter, sortConfig]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredInvoices.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(sortedInvoices.length / PAGE_SIZE));
 
   useEffect(() => {
     if (currentPage > totalPages) {
@@ -400,8 +430,8 @@ export default function InvoiceGeneration() {
 
   const paginatedInvoices = useMemo(() => {
     const startIndex = (currentPage - 1) * PAGE_SIZE;
-    return filteredInvoices.slice(startIndex, startIndex + PAGE_SIZE);
-  }, [filteredInvoices, currentPage]);
+    return sortedInvoices.slice(startIndex, startIndex + PAGE_SIZE);
+  }, [sortedInvoices, currentPage]);
 
   const handleConfirmSubmit = async () => {
     if (!submitTarget) return;
@@ -426,6 +456,7 @@ export default function InvoiceGeneration() {
 
   const handleClearFilters = () => {
     setStatusFilter("ALL");
+    setClientFilter("ALL");
     setSearchQuery("");
     setCurrentPage(1);
   };
@@ -561,14 +592,13 @@ export default function InvoiceGeneration() {
     const sendActionLabel = describeDelivery(delivery).rowActionLabel;
 
     return {
-      rowClass: st === "REJECTED" ? "bg-rose-50/30" : "",
-      onRowClick: () => (isReady ? handleGenerateInvoice(item) : handleViewInvoice(item)),
+            onRowClick: () => (isReady ? handleGenerateInvoice(item) : handleViewInvoice(item)),
 
       invoiceNumber: (
         <div className="flex items-center gap-2.5 text-left">
           <span
             className={`hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg sm:flex ${
-              item.invoiceNumber ? "bg-[#0A0082]/10 text-[#0A0082]" : "bg-[#B83280]/10 text-[#B83280]"
+              item.invoiceNumber ? "bg-[#0A0082]/10 text-[#0A0082]" : "bg-slate-100 text-slate-400"
             }`}
           >
             <Receipt className="h-4 w-4" aria-hidden="true" />
@@ -577,7 +607,7 @@ export default function InvoiceGeneration() {
             {item.invoiceNumber ? (
               <span className="font-mono text-[13px] font-bold text-[#0A0082]">{item.invoiceNumber}</span>
             ) : (
-              <span className="text-xs font-semibold text-[#B83280]">Not generated yet</span>
+              <span className="text-xs font-medium italic text-slate-500">Not generated yet</span>
             )}
             {candidateRef && (
               <div className="max-w-[180px] truncate font-mono text-[11px] text-slate-400" title={candidateRef}>
@@ -709,17 +739,6 @@ export default function InvoiceGeneration() {
         title="Invoice Generation"
         subtitle="Generate invoices from approved billing, route them for approval and deliver them to clients."
         icon={Receipt}
-        actions={
-          <button
-            type="button"
-            onClick={() => loadData(true)}
-            disabled={refreshing}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-sm transition-colors hover:border-[#0A0082] hover:text-[#0A0082] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082] disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} aria-hidden="true" />
-            {refreshing ? "Refreshing…" : "Refresh"}
-          </button>
-        }
       />
 
       {/* Inline Error Notice if data fetch failed */}
@@ -760,8 +779,9 @@ export default function InvoiceGeneration() {
                 : `Showing ${(currentPage - 1) * PAGE_SIZE + 1}–${Math.min(currentPage * PAGE_SIZE, filteredInvoices.length)} of ${filteredInvoices.length} record(s)${statusFilter !== "ALL" ? ` · ${PIPELINE_STAGES.find((p) => p.key === statusFilter)?.label || statusFilter}` : ""}. Click a row to open it.`}
             </p>
           </div>
-          <div className="flex w-full items-center justify-end gap-2 lg:w-[400px]">
-            <div className="min-w-0 flex-1">
+          <div className="flex w-full flex-wrap items-center justify-end gap-2 lg:w-auto lg:flex-nowrap">
+            <ARFilterSelect label="Client" value={clientFilter} onChange={setClientFilter} options={clientOptions} />
+            <div className="min-w-[220px] flex-1 lg:w-[320px] lg:flex-none">
               <SearchInput
                 value={searchQuery}
                 onChange={(e) => {
@@ -771,7 +791,7 @@ export default function InvoiceGeneration() {
                 placeholder="Search invoice, client, project, reference…"
               />
             </div>
-            {(searchQuery || statusFilter !== "ALL") && (
+            {(searchQuery || statusFilter !== "ALL" || clientFilter !== "ALL") && (
               <ARClearFiltersButton
                 onClick={handleClearFilters}
                 label="Clear filters"
@@ -805,9 +825,12 @@ export default function InvoiceGeneration() {
             columns={tableColumns}
             rows={tableRows}
             alignments={tableAlignments}
+            sortableColumns={sortableColumns}
+            sortConfig={sortConfig}
+            onSort={requestSort}
             emptyMessage={
-              searchQuery.trim()
-                ? "No invoices match your search."
+              searchQuery.trim() || clientFilter !== "ALL"
+                ? "No invoices match your search or client filter."
                 : PIPELINE_EMPTY_MESSAGES[statusFilter] || "No invoice records available"
             }
           />
