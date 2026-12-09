@@ -523,13 +523,14 @@ export default function ApprovalsPage({ embedded = false }) {
       <section className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
         <div className="approvals-tab-container">
           <div className="overflow-x-auto">
-          <table className="approvals-table w-full min-w-[1000px] table-fixed text-left text-sm">
+          <table className="approvals-table w-full min-w-[1100px] table-fixed text-left text-sm">
             {/* Fixed column widths: each header sits exactly above its cells, whatever the row content is.
                 Actions has a fixed width wide enough for four icon buttons, so they never wrap onto a second line. */}
             <colgroup>
-              <col className="w-[8%]" />
-              <col className="w-[14%]" />
-              <col className="w-[23%]" />
+              {/* Type holds the row checkbox and the widest badge ("Advance settlement") without overlapping Employee. */}
+              <col className="w-[15%]" />
+              <col className="w-[12%]" />
+              <col className="w-[18%]" />
               <col className="w-[8%]" />
               <col className="w-[11%]" />
               <col className="w-[10%]" />
@@ -547,7 +548,7 @@ export default function ApprovalsPage({ embedded = false }) {
                 <th className="px-2.5 py-2.5 text-left">Status</th>
                 <th className="px-2.5 py-2.5 text-right">Requested</th>
                 <th className="px-2.5 py-2.5 text-right">Approved</th>
-                <th className="px-2.5 py-2.5 text-right">Paid</th>
+                <th className="px-2.5 py-2.5 text-right" title="The whole amount. The info icon shows what was paid and what the cash advance covered.">Total</th>
                 <th className="px-2.5 py-2.5 text-right">Actions</th>
               </tr>
             </thead>

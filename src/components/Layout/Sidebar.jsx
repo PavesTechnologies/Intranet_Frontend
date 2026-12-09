@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
   Users,
@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "../../contexts/AuthContext";
-import { EO_SUBMENU, XMS_SUBMENU, AP_SUBMENU } from "../../config/sidebarConfig";
+import { EO_SUBMENU, XMS_SUBMENU, AP_SUBMENU, ROLES } from "../../config/sidebarConfig";
 import {
   userManagementSubmenu,
   getArSubmenu,
@@ -59,6 +59,7 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
   const isIntranet = activeApplication === APPLICATIONS.INTRANET;
   const isFinance = activeApplication === APPLICATIONS.FINANCE;
   const location = useLocation();
+  const navigate = useNavigate();
   const { user, hasRole, hasAnyPermission } = useAuth();
 
   // Filter main navigation based on allowedRoles
@@ -101,6 +102,15 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
   // Account Receivable visibility + Maker-Checker submenu split: see config/navigationMenus.js.
   const canSeeAr = canSeeAccountReceivable(hasRole);
   const arSubmenu = getArSubmenu(hasRole);
+  // Where clicking the Account Receivable item itself goes, collapsed or not.
+  // A Finance Executive lands on Project Billing Setup, their starting point;
+  // everyone else lands on the first entry of their own AR submenu, so the
+  // destination always exists and is always one they are allowed to open.
+  // Without this the item only opened its flyout on hover and a click did
+  // nothing, despite the cursor saying otherwise.
+  const arLandingPath = hasRole([ROLES.FINANCE_EXECUTIVE])
+    ? "/account-receivable/project-billing-setup/overview"
+    : arSubmenu[0]?.to || "/account-receivable";
   // Whole-module gate: unlike EO/XMS (which have no top-level gate because at least one of
   // their items has no allowedRoles), AP must stay fully invisible outside AP_ALL_ROLES —
   // same requirement as Account Receivable's isSuperAdmin gate below.
@@ -997,6 +1007,7 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                   <div
                     role="button"
                     tabIndex={0}
+<<<<<<< HEAD
                     data-ar-trigger
                     aria-haspopup="menu"
                     aria-expanded={arHovered}
@@ -1006,6 +1017,17 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                     }}
                     onKeyDown={handleArTriggerKeyDown}
                     className={`flex items-center gap-3 px-4 py-3 rounded-md text-xs font-medium cursor-pointer transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${location.pathname.startsWith("/account-receivable")
+=======
+                    onClick={() => navigate(arLandingPath)}
+                    onKeyDown={(event) => {
+                      // A div is not a button, so Enter/Space have to be wired by hand.
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        navigate(arLandingPath);
+                      }
+                    }}
+                    className={`flex items-center gap-3 px-4 py-3 rounded-md text-xs font-medium cursor-pointer transition-all duration-200 ${location.pathname.startsWith("/account-receivable")
+>>>>>>> 2bd2b3dbc6d8efe11fb16af94c8014f7303459e9
                       ? "bg-[#263383] text-white border-l-4 border-[#ff3d72]"
                       : "text-gray-300 hover:bg-[#0f1536] hover:text-white"
                       }`}

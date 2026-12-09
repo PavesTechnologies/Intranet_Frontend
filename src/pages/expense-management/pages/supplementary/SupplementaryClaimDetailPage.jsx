@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { CheckCircle2, ChevronDown, ChevronUp, History, Keyboard, Paperclip, Pencil, Plus, Receipt, Search, Sparkles, Trash2, XCircle, MessageSquareWarning } from "lucide-react";
+import { Eye, CheckCircle2, ChevronDown, ChevronUp, History, Keyboard, Paperclip, Pencil, Plus, Receipt, Search, Sparkles, Trash2, XCircle, MessageSquareWarning } from "lucide-react";
 import { showStatusToast } from "@/components/toastfy/toast";
 import Button from "@/components/Button/Button";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
@@ -23,6 +23,8 @@ import {
 } from "@/pages/expense-management/api/supplementaryClaimApi";
 import { MIN_COMMENT_LENGTH, claimActions } from "@/pages/expense-management/pages/supplementary/supplementaryClaimActions";
 import ReceiptFirstExpense from "@/pages/expense-management/pages/supplementary/ReceiptFirstExpense";
+import { gstFromNotes } from "@/pages/expense-management/pages/supplementary/reportSupplementary";
+import SupplementaryLineItemFields, { EMPTY_LINE_ITEM, itemPayload, lineItemErrors } from "@/pages/expense-management/pages/supplementary/SupplementaryLineItemFields";
 import ClaimExpenseDrawer from "@/pages/expense-management/pages/supplementary/ClaimExpenseDrawer";
 import ClaimHeroCard, { ClaimMoneySummary } from "@/pages/expense-management/pages/supplementary/ClaimHeroCard";
 import { employeeActionStates } from "@/pages/expense-management/pages/supplementary/supplementaryClaimList";
@@ -41,7 +43,7 @@ const PILL_STATUS = {
   CANCELLED: "CANCELLED",
 };
 
-const EMPTY_ITEM = { expenseDate: "", categoryId: "", merchantName: "", description: "", amount: "", employeePaymentMethod: "", notes: "" };
+const EMPTY_ITEM = EMPTY_LINE_ITEM;
 
 const formatMoney = (amount, currency) => {
   const value = Number(amount || 0);
@@ -81,9 +83,11 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
     setAddMode(null);
     setScanPhase("idle");
     setAddOpen(false);
+    setItemErrors({});
   };
   const [item, setItem] = useState(EMPTY_ITEM);
   const [itemError, setItemError] = useState("");
+  const [itemErrors, setItemErrors] = useState({});
   const [comment, setComment] = useState("");
   const [commentError, setCommentError] = useState("");
   // The edited expense is tracked by id and read from the claim, so the drawer always shows the latest receipts.
@@ -119,11 +123,12 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
   }, [loadClaim]);
 
   useEffect(() => {
-    if (!actions.canEditItems) return;
+    // Categories name the expenses in the table, so they load whether or not the claim can still be edited.
     lookupService
       .getActiveCategories()
       .then((list) => setCategories(Array.isArray(list) ? list : []))
       .catch(() => setCategories([]));
+    if (!actions.canEditItems) return;
     supplementaryReceiptService
       .releasable()
       .then((res) => setReleasable(unwrap(res) || []))
@@ -150,19 +155,10 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
   const addItem = async (e) => {
     e.preventDefault();
     setItemError("");
-    if (!item.expenseDate) return setItemError("Enter the date of the expense.");
-    if (!item.categoryId) return setItemError("Choose a category.");
-    const amount = Number(item.amount);
-    if (!(amount > 0)) return setItemError("Enter an amount greater than zero.");
-    const payload = {
-      expenseDate: item.expenseDate,
-      categoryId: item.categoryId,
-      merchantName: item.merchantName || null,
-      description: item.description || null,
-      amount,
-      employeePaymentMethod: item.employeePaymentMethod || null,
-      notes: item.notes || null,
-    };
+    const errors = lineItemErrors(item, { periodStart: claim.reportTripStart, periodEnd: claim.reportTripEnd });
+    setItemErrors(errors);
+    if (Object.keys(errors).length) return;
+    const payload = itemPayload(item);
     const ok = await runAction(() => supplementaryClaimService.addItem(claimId, payload), "Expense added.");
     if (ok) {
       setItem(EMPTY_ITEM);
@@ -239,6 +235,9 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
           categories={categories}
           periodStart={claim.reportTripStart}
           periodEnd={claim.reportTripEnd}
+          currencyCode={claim.currencyCode}
+          costCenterName={claim.costCenterName}
+          reportId={claim.reportId}
           onChanged={(res) => setClaim(unwrap(res))}
           onClose={() => setEditingId(null)}
         />
@@ -340,16 +339,18 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
                 <table className="w-full table-auto border-collapse text-sm">
                   <thead>
                     <tr className="bg-gradient-to-r from-blue-900 to-indigo-900 text-sm text-white">
+                      {/* Same columns as an expense report's line item table. */}
                       <th className="px-3 py-3 text-left font-semibold">Expense</th>
                       <th className="px-2 py-3 text-center font-semibold">Date</th>
                       <th className="px-2 py-3 text-center font-semibold">Receipt</th>
-                      <th className="px-2 py-3 text-center font-semibold">Amount ({claim.currencyCode || "INR"})</th>
+                      <th className="px-2 py-3 text-left font-semibold">Net &amp; GST</th>
+                      <th className="px-2 py-3 text-left font-semibold">Total ({claim.currencyCode || "INR"})</th>
                       <th className="px-2 py-3 text-center font-semibold">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
                     {visibleItems.length === 0 && (
-                      <tr><td colSpan={5} className="px-4 py-6 text-center text-sm text-gray-500">No expenses match "{itemSearch}".</td></tr>
+                      <tr><td colSpan={6} className="px-4 py-6 text-center text-sm text-gray-500">No expenses match "{itemSearch}".</td></tr>
                     )}
                     {visibleItems.map((it) => (
                       <ExpenseRow
@@ -486,6 +487,8 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
               periodEnd={claim.reportTripEnd}
               categories={categories}
               currencyCode={claim.currencyCode}
+              costCenterName={claim.costCenterName}
+              reportId={claim.reportId}
               onPhaseChange={setScanPhase}
               onClaimChanged={(res) => {
                 setClaim(unwrap(res));
@@ -500,67 +503,23 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
             <div className="flex items-center justify-end">
               <BackButton onClick={() => setAddMode(null)} />
             </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <label className="text-sm">
-                <span className="mb-1 block text-gray-600">Date of expense</span>
-                <input
-                  type="date"
-                  className="w-full rounded-md border border-gray-300 px-3 py-2"
-                  value={item.expenseDate}
-                  min={claim.reportTripStart || undefined}
-                  max={claim.reportTripEnd || undefined}
-                  onChange={(e) => setItem({ ...item, expenseDate: e.target.value })}
-                />
-              </label>
-              <FormSelect
-                label="Category"
-                name="categoryId"
-                value={item.categoryId}
-                onChange={(e) => setItem({ ...item, categoryId: e.target.value })}
-                options={categories.map((c) => ({ value: c.categoryId, label: c.categoryName }))}
-                placeholder="Select category"
-              />
-              <label className="text-sm">
-                <span className="mb-1 block text-gray-600">Amount</span>
-                <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  className="w-full rounded-md border border-gray-300 px-3 py-2"
-                  value={item.amount}
-                  onChange={(e) => setItem({ ...item, amount: e.target.value })}
-                />
-              </label>
-              <label className="text-sm">
-                <span className="mb-1 block text-gray-600">Merchant</span>
-                <input
-                  className="w-full rounded-md border border-gray-300 px-3 py-2"
-                  value={item.merchantName}
-                  maxLength={255}
-                  onChange={(e) => setItem({ ...item, merchantName: e.target.value })}
-                />
-              </label>
-              <FormSelect
-                label="How was it paid?"
-                name="employeePaymentMethod"
-                value={item.employeePaymentMethod}
-                onChange={(e) => setItem({ ...item, employeePaymentMethod: e.target.value })}
-                options={PAYMENT_METHOD_OPTIONS}
-                placeholder="Select"
-              />
-              <label className="text-sm">
-                <span className="mb-1 block text-gray-600">Description</span>
-                <input
-                  className="w-full rounded-md border border-gray-300 px-3 py-2"
-                  value={item.description}
-                  maxLength={500}
-                  onChange={(e) => setItem({ ...item, description: e.target.value })}
-                />
-              </label>
-            </div>
-            <p className="text-xs text-gray-500">
-              The expense date must fall within the trip period. Every expense needs a receipt before the claim is submitted.
-            </p>
+            <SupplementaryLineItemFields
+              form={item}
+              onChange={(key, value) => {
+                setItem((prev) => ({ ...prev, [key]: value }));
+                if (itemErrors[key]) setItemErrors((prev) => ({ ...prev, [key]: "" }));
+              }}
+              errors={itemErrors}
+              categories={categories}
+              periodStart={claim.reportTripStart}
+              periodEnd={claim.reportTripEnd}
+              currencyCode={claim.currencyCode}
+              costCenterName={claim.costCenterName}
+              reportId={claim.reportId}
+              disabled={busy}
+              idPrefix="supp-manual"
+            />
+            <p className="text-xs text-gray-500">Every expense needs a receipt before the claim is submitted.</p>
             {itemError && <p className="text-sm text-red-600" role="alert">{itemError}</p>}
             <div className="flex justify-end gap-2">
               <Button variant="outline" size="small" type="button" onClick={closeAdd} disabled={busy}>Cancel</Button>
@@ -576,9 +535,13 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
 }
 
 /** One expense row, with its receipts shown inline and the Fill-from-receipt action for rows that have one. */
+const money2 = (v) => (Number(v) || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 function ExpenseRow({ claimId, item, categoryName, editable, busy, releasable, setBusy, onClaimChanged, onEdit, onDelete }) {
   const [file, setFile] = useState(null);
   const [pick, setPick] = useState("");
+  // GST on the bill: the saved tax, else what an older expense recorded in its notes. Not shown when none was recorded.
+  const gst = item.taxAmount != null ? Number(item.taxAmount) : gstFromNotes(item.notes);
   const receipts = Array.isArray(item.receipts) ? item.receipts : [];
 
   const run = async (fn, successMessage) => {
@@ -631,30 +594,53 @@ function ExpenseRow({ claimId, item, categoryName, editable, busy, releasable, s
   return (
     <>
       <tr className="align-middle transition hover:bg-slate-50/60" data-claim-item={item.claimItemId}>
-        <td className="px-3 py-3">
-          <div className="text-base font-semibold uppercase tracking-tight text-gray-900">{item.merchantName || "Merchant not given"}</div>
-          <div className="mt-1 flex flex-wrap gap-1.5">
-            <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[11px] font-medium text-blue-700">{categoryName}</span>
-            {item.employeePaymentMethod && (
-              <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
-                {PAYMENT_METHOD_OPTIONS.find((o) => o.value === item.employeePaymentMethod)?.label || item.employeePaymentMethod}
-              </span>
+        <td className="px-3 py-3 text-left">
+          <p className="font-semibold text-[#0a174e]">{item.merchantName || "—"}</p>
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">{categoryName || "Uncategorised"}</span>
+            {item.clientBillable && (
+              <span className="rounded-md bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700">Client billable</span>
+            )}
+            {item.employeePaymentMethod === "COMPANY_CARD" && (
+              <span className="rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">Company card</span>
             )}
           </div>
-          {item.description && <div className="mt-1 text-xs text-gray-500">{item.description}</div>}
+          {item.description && <p className="mt-1 max-w-[220px] truncate text-xs text-gray-400">{item.description}</p>}
         </td>
-        <td className="whitespace-nowrap px-2 py-3 text-center text-gray-700">{formatDate(item.expenseDate)}</td>
+        <td className="whitespace-nowrap px-2 py-3 text-center text-gray-700">
+          {item.expenseDate ? new Date(`${item.expenseDate}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—"}
+        </td>
         <td className="px-2 py-3 text-center">
           {receipts.length === 0 ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200">Receipt missing</span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200">Missing</span>
           ) : (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
-              <Paperclip size={11} aria-hidden="true" /> {receipts.length} attached
-            </span>
+            <button
+              type="button"
+              onClick={() => openReceipt(receipts[0])}
+              aria-label={`View receipt ${receipts[0].originalFileName}`}
+              title={receipts.length > 1 ? `View receipt (${receipts.length} attached)` : "View receipt"}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-indigo-600 transition hover:bg-indigo-50 hover:text-indigo-800"
+            >
+              <Eye size={16} aria-hidden="true" />
+            </button>
           )}
         </td>
-        <td className="whitespace-nowrap px-2 py-3 text-center">
-          <span className="text-base font-bold tabular-nums text-[#0a174e]">{formatMoney(item.amount, item.currencyCode)}</span>
+        <td className="whitespace-nowrap px-2 py-3 text-left">
+          <p className="font-semibold tabular-nums text-gray-900">
+            {money2(gst != null ? Number(item.amount || 0) - gst : item.amount)}{" "}
+            <span className="text-xs font-normal text-gray-400">{item.currencyCode}</span>
+          </p>
+          {gst != null && (
+            <p className="mt-0.5 text-[11px] tabular-nums text-amber-600">
+              GST {money2(gst)}
+              {item.taxCode && <span className="ml-1 text-gray-400">· {item.taxCode}</span>}
+            </p>
+          )}
+        </td>
+        <td className="whitespace-nowrap px-2 py-3 text-left">
+          <span className="text-base font-bold tabular-nums text-[#0A0082]">
+            {Number(item.amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </span>
         </td>
         <td className="px-2 py-3 text-center">
                       <div className="flex items-center justify-center gap-1">
@@ -681,9 +667,9 @@ function ExpenseRow({ claimId, item, categoryName, editable, busy, releasable, s
             </div>
         </td>
       </tr>
-      {(receipts.length > 0 || editable) && (
+      {editable && (
         <tr>
-          <td colSpan={5} className="bg-gray-50/60 px-4 py-2">
+          <td colSpan={6} className="bg-gray-50/60 px-4 py-2">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               {receipts.map((r) => (
                 <span key={r.receiptId} className="flex items-center gap-1 rounded-md bg-white px-2 py-1 text-gray-700 shadow-sm">

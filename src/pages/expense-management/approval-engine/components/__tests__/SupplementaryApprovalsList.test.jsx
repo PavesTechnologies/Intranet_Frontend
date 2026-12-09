@@ -77,6 +77,8 @@ describe("SupplementaryApprovalsList decided claims", () => {
     expect(await screen.findByLabelText("View SUP-1")).toBeInTheDocument();
     expect(managerClaimService.decided).toHaveBeenCalledWith("APPROVE");
     expect(managerClaimService.queue).not.toHaveBeenCalled();
-    expect(screen.queryByLabelText("Approve SUP-1")).not.toBeInTheDocument();
+    // The decision icons stay in place, disabled, so every row has the same actions.
+    expect(screen.getByLabelText("Approve SUP-1")).toBeDisabled();
+    expect(screen.getByLabelText("Reject SUP-1")).toBeDisabled();
   });
 });

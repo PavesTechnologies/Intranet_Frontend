@@ -21,8 +21,6 @@ import LoadingSpinner from "@/components/LoadingSpinner";
 import { useFinanceQueue, useFinanceHistory, useFinancePaymentSummary } from "./hooks/useFinanceVerification";
 import { useEmployeeDirectory } from "../../approval-engine/hooks/useEmployeeDirectory";
 import FinanceReviewPanel from "./components/FinanceReviewPanel";
-import Modal from "@/components/Modal/modal";
-import { showStatusToast } from "@/components/toastfy/toast";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
 import PolicyEmptyState from "../../components/policy/common/PolicyEmptyState";
 import { DEFAULT_PAGE_SIZE } from "@/pages/expense-management/components/common/pagination";
@@ -33,8 +31,11 @@ import RequestTypeBadge, { reportTypeOf } from "@/pages/expense-management/compo
 import TableFilterBar from "@/pages/expense-management/components/common/TableFilterBar";
 import { HeroQuickActions } from "@/pages/expense-management/components/dashboard/DashboardHero";
 import RowActionButton, { RowActions } from "../../approval-engine/components/RowActionButton";
+import { payoutOf } from "@/pages/expense-management/pages/cash-advance/components/ManagerDecisionSummary";
 import { APPROVAL_STATUS_OPTIONS, ApprovalStatusBadge, cashStatusKey, expenseStatusKey, suppStatusKey } from "../../approval-engine/components/approvalStatus";
 import { supplementaryApprovalsQuery } from "../../approval-engine/components/SupplementaryApprovalsList";
+import { WithHint, useReportColumns } from "../../approval-engine/components/ReportMoneyCells";
+import SplitHint from "@/pages/expense-management/components/common/SplitHint";
 
 const EMPTY_TEXT = {
   ALL: ["Nothing to show yet.", "Reports and cash advances at every stage appear here, newest first."],
@@ -126,26 +127,94 @@ function EmployeeCell({ employeeId, directory }) {
   );
 }
 
+/**
+ * What Finance needs on each row to decide without opening it: which request (title and reference, with any checks
+ * that need attention), whose budget (cost center), the whole amount with its split behind the info icon, the cash
+ * Finance actually releases (To pay), the stage, and how long it has waited.
+ */
 const FINANCE_COLUMNS = [
-  { key: "type", label: "Type", className: "text-left" },
-  { key: "employee", label: "Employee", className: "text-left" },
-  { key: "amount", label: "Amount", className: "text-right" },
-  { key: "status", label: "Status", className: "text-left" },
-  { key: "date", label: "Date", className: "text-left" },
-  { key: "action", label: "Action", className: "text-right" },
+  // Shares of the table's width (table-fixed), so every column, Request included, keeps its room on any screen.
+  { key: "type", label: "Type", className: "text-left", width: "12%" },
+  { key: "employee", label: "Employee", className: "text-left", width: "13%" },
+  { key: "request", label: "Request", className: "text-left", width: "20%" },
+  { key: "costCenter", label: "Cost center", className: "text-left", width: "10%" },
+  { key: "total", label: "Total", className: "text-right", width: "12%" },
+  { key: "status", label: "Status", className: "text-left", width: "10%" },
+  { key: "date", label: "Submitted", className: "text-left", width: "9%" },
+  { key: "action", label: "Action", className: "text-right", width: "14%" },
 ];
+
+const CHIP_TONE = {
+  amber: "border-amber-200 bg-amber-50 text-amber-800",
+  rose: "border-rose-200 bg-rose-50 text-rose-700",
+  sky: "border-sky-200 bg-sky-50 text-sky-800",
+};
+
+/** Title, reference number, and small chips for the checks that need Finance's attention. */
+function RequestCell({ title, reference, chips = [] }) {
+  return (
+    <div className="min-w-0">
+      <p className="truncate text-[13px] font-semibold text-slate-900" title={title || undefined}>{title || "—"}</p>
+      {reference && <p className="truncate font-mono text-[11px] text-slate-400">{reference}</p>}
+      {chips.length > 0 && (
+        <div className="mt-1 flex flex-wrap gap-1">
+          {chips.map((c) => (
+            <span key={c.label} title={c.title} className={`whitespace-nowrap rounded-full border px-1.5 py-px text-[10px] font-medium ${CHIP_TONE[c.tone]}`}>
+              {c.label}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const money = (v, cur) => <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-slate-900">{formatMoney(v, cur)}</span>;
+
+/** Total for an expense or settlement report; the info icon shows what the advance covered and what AP pays. */
+function ReportFigure({ item }) {
+  // Same columns as the Approvals table: a settlement's Total follows its advance's flow.
+  const { total, parts, showHint } = useReportColumns({ ...item, paidAmount: item.amountPaid });
+  const hint = showHint ? <SplitHint parts={parts} label="Where the money goes" total={total} /> : null;
+  return <WithHint hint={hint}>{money(total, item.currencyCode)}</WithHint>;
+}
+
+const daysSince = (value) => {
+  if (!value) return null;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  return Math.max(0, Math.floor((Date.now() - d.getTime()) / 86400000));
+};
+
+/** Submission date, and for a row waiting on Finance how long it has waited (red from 3 days). */
+function SubmittedCell({ value, waiting }) {
+  const days = waiting ? daysSince(value) : null;
+  return (
+    <div className="whitespace-nowrap">
+      <p className="text-[13px] text-slate-600">{formatDate(value)}</p>
+      {days != null && days > 0 && (
+        <p className={`text-[11px] ${days >= 3 ? "font-medium text-rose-600" : "text-slate-400"}`}>Waiting {days} day{days === 1 ? "" : "s"}</p>
+      )}
+    </div>
+  );
+}
 
 /** The Finance work list. Rows waiting on this user get an amber edge so they stand out. */
 function FinanceTable({ rows }) {
   return (
-    <table className="w-full min-w-[56rem] border-separate border-spacing-0 text-sm">
+    <table className="w-full min-w-[72rem] table-fixed border-separate border-spacing-0 text-sm">
+      <colgroup>
+        {FINANCE_COLUMNS.map((col) => (
+          <col key={col.key} style={col.width ? { width: col.width } : undefined} />
+        ))}
+      </colgroup>
       <thead>
         <tr>
           {FINANCE_COLUMNS.map((col) => (
             <th
               key={col.key}
               scope="col"
-              className={`bg-blue-900 bg-gradient-to-r from-blue-900 to-indigo-900 px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-white first:rounded-tl-lg last:rounded-tr-lg ${col.className}`}
+              className={`bg-blue-900 bg-gradient-to-r from-blue-900 to-indigo-900 px-3 py-3 text-[11px] font-semibold uppercase tracking-wider text-white first:rounded-tl-lg last:rounded-tr-lg ${col.className}`}
             >
               {col.label}
             </th>
@@ -158,7 +227,7 @@ function FinanceTable({ rows }) {
             {FINANCE_COLUMNS.map((col, i) => (
               <td
                 key={col.key}
-                className={`border-b border-slate-100 px-4 py-3 align-middle ${col.className} ${
+                className={`border-b border-slate-100 px-3 py-3 align-middle ${col.className} ${
                   i === 0 ? `border-l-2 ${row.waiting ? "border-l-amber-400 bg-amber-50/30" : "border-l-transparent"}` : ""
                 }`}
               >
@@ -259,47 +328,6 @@ export default function FinancePage() {
   const suppPending = suppPendingQuery.data?.rows || [];
   const suppApproved = suppApprovedQuery.data?.rows || [];
   const suppRejected = suppRejectedQuery.data?.rows || [];
-
-  const [approvingAdvance, setApprovingAdvance] = useState(null);
-  const [rejectingAdvance, setRejectingAdvance] = useState(null);
-  const [rejectionReason, setRejectionReason] = useState("");
-  const [advanceActionLoading, setAdvanceActionLoading] = useState(false);
-
-  const confirmApprove = async () => {
-    const advanceId = approvingAdvance.advanceId || approvingAdvance.id;
-    setAdvanceActionLoading(true);
-    try {
-      await cashAdvanceApi.approve(advanceId);
-      showStatusToast(`Cash advance ${advanceRef(approvingAdvance)} approved.`, "success");
-      setApprovingAdvance(null);
-      advancesQuery.refetch();
-    } catch (err) {
-      showStatusToast(err.response?.data?.message || "Failed to approve cash advance", "error");
-    } finally {
-      setAdvanceActionLoading(false);
-    }
-  };
-
-  const confirmReject = async (e) => {
-    e.preventDefault();
-    if (!rejectionReason.trim()) {
-      showStatusToast("Rejection reason is mandatory when rejecting a request.", "error");
-      return;
-    }
-    const advanceId = rejectingAdvance.advanceId || rejectingAdvance.id;
-    setAdvanceActionLoading(true);
-    try {
-      await cashAdvanceApi.reject(advanceId, rejectionReason.trim());
-      showStatusToast(`Cash advance ${advanceRef(rejectingAdvance)} rejected.`, "success");
-      setRejectingAdvance(null);
-      setRejectionReason("");
-      advancesQuery.refetch();
-    } catch (err) {
-      showStatusToast(err.response?.data?.message || "Failed to reject cash advance", "error");
-    } finally {
-      setAdvanceActionLoading(false);
-    }
-  };
 
   const queriesByTab = { PENDING: pendingQuery, QUERIED: queriedQuery, VERIFIED: verifiedQuery };
   const isAll = activeTab === "ALL";
@@ -443,7 +471,7 @@ export default function FinancePage() {
         [adv.title, adv.purpose, adv.employeeId, adv.employeeName, advanceRef(adv)].some((v) => (v || "").toLowerCase().includes(query))) &&
       matchesColumns({
         type: "ADVANCE", status: cashStatusKey(adv.status), employeeId: adv.employeeId || adv.employee_id,
-        employeeName: adv.employeeName || nameOf(adv.employeeId || adv.employee_id), amount: adv.amount, date: adv.neededByDate || adv.createdAt,
+        employeeName: adv.employeeName || nameOf(adv.employeeId || adv.employee_id), amount: payoutOf(adv, null).cash, date: adv.neededByDate || adv.createdAt,
       })
   );
 
@@ -474,10 +502,6 @@ export default function FinancePage() {
       <RequestTypeBadge type={kind} />
     </span>
   );
-  const amountCell = (amount, currency) => (
-    <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-slate-900">{formatMoney(amount, currency)}</span>
-  );
-  const dateCell = (value) => <span className="whitespace-nowrap text-[13px] text-slate-600">{formatDate(value)}</span>;
 
   const allRows = [
     ...filteredItems.map((item) => ({
@@ -485,21 +509,27 @@ export default function FinancePage() {
       waiting: tabOf(item) === "PENDING",
       type: typeCell(reportTypeOf(item), tabOf(item) === "PENDING"),
       employee: <EmployeeCell employeeId={item.employeeId} directory={directory} />,
-      amount: amountCell(item.totalAmount, item.currencyCode),
+      request: (
+        <RequestCell
+          title={item.title || merchantSummary(item.pendingLineItems)}
+          reference={item.reportNumber}
+          chips={[
+            tabOf(item) === "PENDING" && needsTaxReview(item.pendingLineItems) && { label: "Tax review", tone: "amber", title: "A line's tax needs Finance's check" },
+            tabOf(item) === "PENDING" && hasIneligibleLines(item.pendingLineItems) && { label: "Needs attention", tone: "rose", title: "A line cannot be verified as it is" },
+            item.lateSubmissionReason && { label: "Late", tone: "amber", title: `Submitted after the deadline: ${item.lateSubmissionReason}` },
+          ].filter(Boolean)}
+        />
+      ),
+      costCenter: <span className="block truncate text-[13px] text-slate-600" title={item.costCenterName || "—"}>{item.costCenterName || "—"}</span>,
+      total: <ReportFigure item={item} />,
       status: (
         <ApprovalStatusBadge
           statusKey={financeStatusKey({ ...item, __tab: tabOf(item) })}
-          detail={
-            tabOf(item) === "PENDING" && hasIneligibleLines(item.pendingLineItems)
-              ? "Needs attention"
-              : item.paymentRoutingStatus === "HANDOFF_FAILED"
-              ? "Handoff to AP failed"
-              : null
-          }
+          detail={item.paymentRoutingStatus === "HANDOFF_FAILED" ? "Handoff to AP failed" : null}
           detailTone="text-amber-700"
         />
       ),
-      date: dateCell(item.submittedAt || item.actionedAt),
+      date: <SubmittedCell value={item.submittedAt || item.actionedAt} waiting={tabOf(item) === "PENDING"} />,
       action: (() => {
         // Finance verifies line by line, so each decision opens the review. Done reports can only be viewed.
         const pending = tabOf(item) === "PENDING";
@@ -519,17 +549,43 @@ export default function FinancePage() {
       waiting: advanceTabOf(adv) === "PENDING",
       type: typeCell("ADVANCE", advanceTabOf(adv) === "PENDING"),
       employee: <EmployeeCell employeeId={adv.employeeId || adv.employee_id} directory={directory} />,
-      amount: amountCell(adv.amount, adv.currencyCode),
+      request: (
+        <RequestCell
+          title={adv.title || adv.purpose || "Cash advance"}
+          reference={advanceRef(adv)}
+          chips={[
+            String(adv.managerTreatment || "").toUpperCase() === "SET_OFF" && { label: "Set-off", tone: "sky", title: "The manager set off an earlier balance against this advance" },
+            adv.neededByDate && { label: `Needed by ${formatDate(adv.neededByDate)}`, tone: "amber", title: "When the employee needs the cash" },
+          ].filter(Boolean)}
+        />
+      ),
+      costCenter: <span className="block truncate text-[13px] text-slate-600" title={adv.costCenterName || adv.costCenter?.costCenterName || "—"}>{adv.costCenterName || adv.costCenter?.costCenterName || "—"}</span>,
+      // Total: the approved advance; the info icon splits it into what is set off and the cash Finance pays.
+      total: (() => {
+        const p = payoutOf(adv, null);
+        const paidOut = adv.disbursedAmount != null ? Number(adv.disbursedAmount) : null;
+        const parts = [
+          p.carriedIn > 0 && { key: "carried", label: "Set off from earlier advance", amount: p.carriedIn, dot: "advance" },
+          paidOut != null && paidOut > 0 && { key: "paid", label: "Paid out", amount: paidOut, dot: "paid" },
+          (paidOut == null ? p.cash : Math.max(p.cash - paidOut, 0)) > 0 && {
+            key: "due", label: "Cash to pay", amount: paidOut == null ? p.cash : Math.max(p.cash - paidOut, 0), dot: "due",
+          },
+        ].filter(Boolean);
+        const hint = p.carriedIn > 0 || paidOut != null ? <SplitHint parts={parts} label="Where the money goes" total={p.approved} /> : null;
+        return <WithHint hint={hint}>{money(p.approved, adv.currencyCode)}</WithHint>;
+      })(),
+      // The cash this advance pays: the amount less the manager's set-off (or a balance already carried in).
       status: <ApprovalStatusBadge statusKey={cashStatusKey(adv.status)} />,
-      date: dateCell(adv.neededByDate),
+      date: <SubmittedCell value={adv.submittedAt || adv.createdAt} waiting={advanceTabOf(adv) === "PENDING"} />,
       action: (() => {
         const pending = advanceTabOf(adv) === "PENDING";
         return (
           <RowActions>
             <RowActionButton tone="view" icon={Eye} label={`View cash advance ${advanceRef(adv)}`} title="View the advance" onClick={() => navigate(`/expense-management/approvals/cash-advance/${adv.advanceId || adv.id}`)} />
-            <RowActionButton tone="approve" icon={CheckCircle2} label={`Approve cash advance ${advanceRef(adv)}`} title={pending ? "Approve" : "Already decided"} disabled={!pending} onClick={() => setApprovingAdvance(adv)} />
+            {/* Decisions are taken on the advance's own page, after checking it; the table only opens it. */}
+            <RowActionButton tone="approve" icon={CheckCircle2} label={`Approve cash advance ${advanceRef(adv)}`} title={pending ? "Open the advance to approve" : "Already decided"} disabled={!pending} onClick={() => navigate(`/expense-management/approvals/cash-advance/${adv.advanceId || adv.id}`)} />
             <RowActionButton tone="clarify" icon={MessageSquareWarning} label="Send back" title="Cash advances are approved or rejected; give the reason when rejecting" disabled />
-            <RowActionButton tone="reject" icon={XCircle} label={`Reject cash advance ${advanceRef(adv)}`} title={pending ? "Reject" : "Already decided"} disabled={!pending} onClick={() => setRejectingAdvance(adv)} />
+            <RowActionButton tone="reject" icon={XCircle} label={`Reject cash advance ${advanceRef(adv)}`} title={pending ? "Open the advance to reject" : "Already decided"} disabled={!pending} onClick={() => navigate(`/expense-management/approvals/cash-advance/${adv.advanceId || adv.id}`)} />
           </RowActions>
         );
       })(),
@@ -544,9 +600,26 @@ export default function FinancePage() {
         waiting: pending,
         type: typeCell("SUPPLEMENTARY", pending),
         employee: <EmployeeCell employeeId={c.employeeId} directory={directory} />,
-        amount: amountCell(c.totalAmount, c.currencyCode),
-        status: <ApprovalStatusBadge statusKey={suppStatusKey(c.status)} detail={c.reportNumber ? `For ${c.reportNumber}` : null} />,
-        date: dateCell(c.submittedAt || c.createdAt),
+        request: (
+          <RequestCell
+            title={c.reportNumber ? `Missed expenses for ${c.reportNumber}` : "Supplementary claim"}
+            reference={c.claimNumber}
+          />
+        ),
+        costCenter: <span className="block truncate text-[13px] text-slate-600" title={c.costCenterName || "—"}>{c.costCenterName || "—"}</span>,
+        total: (() => {
+          const offset = Number(c.advanceOffsetAmount) || 0;
+          const toPay = Math.max(0, Math.round(((Number(c.totalAmount) || 0) - offset) * 100) / 100);
+          const paid = String(c.paymentStatus || "").toUpperCase() === "PAID";
+          const parts = [
+            offset > 0 && { key: "advance", label: "Covered by cash advance", amount: offset, dot: "advance" },
+            toPay > 0 && { key: paid ? "paid" : "due", label: paid ? "Paid by AP" : "Still to pay (AP)", amount: toPay, dot: paid ? "paid" : "due" },
+          ].filter(Boolean);
+          const hint = offset > 0 || paid ? <SplitHint parts={parts} label="Where the money goes" total={Number(c.totalAmount) || 0} /> : null;
+          return <WithHint hint={hint}>{money(c.totalAmount, c.currencyCode)}</WithHint>;
+        })(),
+        status: <ApprovalStatusBadge statusKey={suppStatusKey(c.status)} />,
+        date: <SubmittedCell value={c.submittedAt || c.createdAt} waiting={pending} />,
         action: (
           <RowActions>
             <RowActionButton tone="view" icon={Eye} label={`View ${c.claimNumber}`} title="View the claim" onClick={() => openSupp(c)} />
@@ -711,48 +784,6 @@ export default function FinancePage() {
         </div>
       )}
       </section>
-
-      <Modal
-        isOpen={!!approvingAdvance}
-        onClose={() => setApprovingAdvance(null)}
-        title="Approve cash advance"
-        subtitle={approvingAdvance ? `${advanceRef(approvingAdvance)} - ${approvingAdvance.employeeName || approvingAdvance.employeeId || ""}` : ""}
-        size="md"
-      >
-        <div className="space-y-4 text-sm">
-          <p className="text-gray-700">
-            Approve this cash advance of {formatMoney(approvingAdvance?.amount, approvingAdvance?.currencyCode)}? It moves on to disbursement.
-          </p>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setApprovingAdvance(null)} disabled={advanceActionLoading}>Cancel</Button>
-            <Button variant="success" onClick={confirmApprove} disabled={advanceActionLoading} loading={advanceActionLoading}>Approve</Button>
-          </div>
-        </div>
-      </Modal>
-
-      <Modal
-        isOpen={!!rejectingAdvance}
-        onClose={() => { setRejectingAdvance(null); setRejectionReason(""); }}
-        title="Reject cash advance"
-        subtitle={rejectingAdvance ? advanceRef(rejectingAdvance) : ""}
-        size="md"
-      >
-        <form onSubmit={confirmReject} className="space-y-4 text-sm">
-          <label htmlFor="advance-reject-reason" className="block font-medium text-gray-900">Reason (required)</label>
-          <textarea
-            id="advance-reject-reason"
-            rows={3}
-            maxLength={500}
-            value={rejectionReason}
-            onChange={(e) => setRejectionReason(e.target.value)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-          />
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => { setRejectingAdvance(null); setRejectionReason(""); }} disabled={advanceActionLoading}>Cancel</Button>
-            <Button type="submit" variant="danger" disabled={advanceActionLoading} loading={advanceActionLoading}>Reject</Button>
-          </div>
-        </form>
-      </Modal>
 
       {reviewingReport && (
         <FinanceReviewPanel

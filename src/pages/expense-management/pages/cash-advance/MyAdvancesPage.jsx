@@ -30,7 +30,7 @@ import Pagination from "@/components/Pagination/pagination";
 import ConfirmationModal from "@/components/confirmation_modal/ConfirmationModal";
 import { showStatusToast } from "@/components/toastfy/toast";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
-import { useAdvanceFigures } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
+import { useAdvanceFigures, isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 import AdvanceMoneyTracker from "@/pages/expense-management/pages/cash-advance/components/AdvanceMoneyTracker";
 import { carryForwardRequest } from "@/pages/expense-management/pages/cash-advance/carryForwardRequest";
 import { expenseReportService } from "@/pages/expense-management/api/expenseReportsApi";
@@ -55,13 +55,42 @@ const LINKABLE_EXPENSE_STATUSES = [
   "SETTLEMENT_PENDING",
   "PARTIALLY_ADJUSTED",
   "PARTIALLY_SETTLED",
+  // Overdue: late bills may still settle it (the report shows a late note). Same list as the backend.
+  "OVERDUE",
 ];
 
 const PAGE_SIZE = 10;
 
+// Only a disbursed advance takes expenses: the status alone (e.g. a wrongly marked OVERDUE) is not enough.
 const canSubmitLinkedExpenses = (adv) =>
+  isPaidOut(adv) &&
   LINKABLE_EXPENSE_STATUSES.includes((adv.status || "").toUpperCase()) &&
   Number(adv.outstandingBalance ?? 0) > 0;
+
+/**
+ * One row action icon. Every row shows the same icons in the same place; one that does not apply is greyed out and its
+ * tooltip says why (on a wrapper, because a disabled button gets no hover events). Same as My Expenses.
+ */
+function RowIconAction({ icon: Icon, label, onClick, disabled = false, tone }) {
+  return (
+    <span title={label} className="inline-flex">
+      <button
+        type="button"
+        aria-label={label}
+        disabled={disabled}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (!disabled) onClick();
+        }}
+        className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition ${disabled ? "cursor-not-allowed text-gray-300" : tone}`}
+      >
+        <Icon size={14} />
+      </button>
+    </span>
+  );
+}
+
+const shortAdvanceId = (id) => (id && id !== "N/A" ? `ADV-${String(id).slice(0, 8).toUpperCase()}` : "—");
 
 const getNeededByDateValue = (adv) => {
   if (!adv) return null;
@@ -542,6 +571,14 @@ export default function MyAdvancesPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <SelectControl
+            ariaLabel="Sort advances"
+            icon={ArrowUpDown}
+            value={sortBy}
+            onChange={setSortBy}
+            options={SORT_OPTIONS}
+            className="sm:w-52"
+          />
           <button
             onClick={fetchMyAdvances}
             title="Refresh list"
@@ -575,17 +612,6 @@ export default function MyAdvancesPage() {
 
       {/* Table card with the filter toolbar on top */}
       <div className="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">
-        {/* Filtering is done by the TableFilterBar above; the table header only carries the sort order. */}
-        <div className="flex items-center justify-end gap-2 border-b border-gray-100 p-3">
-          <SelectControl
-            ariaLabel="Sort advances"
-            icon={ArrowUpDown}
-            value={sortBy}
-            onChange={setSortBy}
-            options={SORT_OPTIONS}
-            className="sm:w-52"
-          />
-        </div>
         {loading ? (
           <div className="p-12 flex flex-col items-center justify-center text-gray-500">
             <LoadingSpinner size="lg" className="mb-2" />
@@ -612,15 +638,18 @@ export default function MyAdvancesPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-gray-700">
-              <thead className="bg-[#F4F6FC] [&_th]:whitespace-nowrap text-[11px] font-semibold text-[#263383]/70 uppercase tracking-wider border-b border-gray-200">
+            <table className="w-full min-w-[68rem] text-left text-xs text-gray-700">
+              <thead className="bg-gradient-to-r from-blue-900 to-indigo-900 text-[11px] font-semibold uppercase tracking-wider text-white [&_th]:whitespace-nowrap">
                 <tr>
                   <th className="w-10 py-3 pl-4 pr-0" aria-label="Expand" />
-                  <th className="py-3 px-4">Advance</th>
-                  <th className="py-3 px-4 text-right" title="Approved amount, or the requested amount until it is approved">Amount</th>
-                  <th className="py-3 px-4 text-right" title="Amount still to be accounted for">Outstanding</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                  <th className="py-3 px-3">Advance</th>
+                  <th className="py-3 px-3">Cost center</th>
+                  <th className="py-3 px-3">Trip dates</th>
+                  <th className="py-3 px-3">Settle by</th>
+                  <th className="py-3 px-3 text-right" title="Approved amount, or the requested amount until it is approved">Amount</th>
+                  <th className="py-3 px-3 text-right" title="Disbursed amount still to be accounted for">Outstanding</th>
+                  <th className="py-3 px-3">Status</th>
+                  <th className="py-3 px-3 text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -636,11 +665,21 @@ export default function MyAdvancesPage() {
                   const amountLabel = f.approvedKnown ? "Approved" : "Requested";
                   // A Carry Forward request covers new cash + the carried-forward balance. Show the total, and how it is made.
                   const cf = carryForwardRequest(adv);
-                  const shownAmount = cf && !f.approvedKnown ? cf.total : f.approvedKnown ? f.approved : f.requested;
+                  // A draft is left out of the live totals (requested = 0), but its own row still shows what it asks for.
+                  const draftAmount = Number(adv.requestedAmount ?? adv.amount) || 0;
+                  const shownAmount = cf && !f.approvedKnown ? cf.total : f.approvedKnown ? f.approved : isDraft ? draftAmount : f.requested;
 
                   const isExpanded = expandedId === advId;
                   const overdue = isOverdue(adv);
                   const toggle = () => setExpandedId(isExpanded ? null : advId);
+                  const canCancel = isDraft || isSubmitted;
+                  const canAddExpenses = canSubmitLinkedExpenses(adv);
+                  const addReason = canAddExpenses
+                    ? activeLinkedReport(adv, f.reports) ? "Add expenses to the linked expense report" : "Add expenses for this advance"
+                    : !f.paidOut
+                      ? "Available once the advance is disbursed"
+                      : "Nothing left to account for on this advance";
+                  const settleBy = getSettlementDueDate(adv);
 
                   return (
                     <React.Fragment key={advId}>
@@ -659,101 +698,86 @@ export default function MyAdvancesPage() {
                           <ChevronRight size={16} className={`transition-transform ${isExpanded ? "rotate-90 text-[#0a0082]" : ""}`} />
                         </button>
                       </td>
-                      <td className="py-3 px-4 max-w-xs">
-                        <p className="font-semibold text-gray-900 truncate text-[13px]" title={adv.title || undefined}>{adv.title || "Cash Advance"}</p>
-                        <p className="mt-0.5 flex items-center gap-1 text-[11px] text-gray-400 whitespace-nowrap">
-                          <Calendar size={11} /> {formatTripDates(adv)}
-                        </p>
+                      <td className="max-w-[16rem] py-3 px-3">
+                        <p className="truncate text-[13px] font-semibold text-gray-900" title={adv.title || undefined}>{adv.title || "Cash Advance"}</p>
+                        <p className="mt-0.5 font-mono text-[10.5px] text-gray-400" title={String(advId)}>{shortAdvanceId(advId)}</p>
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap tabular-nums">
-                        <p className="font-semibold text-gray-900 text-[13px]">{formatMoney(shownAmount, cur)}</p>
+                      <td className="max-w-[10rem] py-3 px-3">
+                        <span className="block truncate text-xs text-gray-700" title={getCostCenterValue(adv) || undefined}>{getCostCenterValue(adv) || "—"}</span>
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap text-xs text-gray-700">{formatTripDates(adv)}</td>
+                      <td className="py-3 px-3 whitespace-nowrap text-xs">
+                        <span className={overdue ? "font-semibold text-rose-600" : "text-gray-700"}>{settleBy ? formatDate(settleBy) : "—"}</span>
+                        {overdue && <p className="mt-0.5 text-[10px] font-medium text-rose-600">{getAgingDays(adv)} day(s) overdue</p>}
+                      </td>
+                      <td className="py-3 px-3 text-right whitespace-nowrap tabular-nums">
+                        <p className="text-[13px] font-semibold text-gray-900">{formatMoney(shownAmount, cur)}</p>
                         <p className="mt-0.5 text-[11px] text-gray-400">{amountLabel}</p>
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap tabular-nums">
+                      <td className="py-3 px-3 text-right whitespace-nowrap tabular-nums">
                         {loading ? (
                           <span className="text-gray-300">…</span>
                         ) : !f.paidOut ? (
-                          <span className="text-gray-300">—</span>
+                          <span className="text-[11px] text-gray-400" title="Nothing is outstanding until the advance is disbursed">Not disbursed</span>
                         ) : (
-                          <p className={`font-semibold text-[13px] ${overdue ? "text-rose-600" : f.outstanding > 0 ? "text-amber-600" : "text-gray-400"}`}>
+                          <p className={`text-[13px] font-semibold ${overdue ? "text-rose-600" : f.outstanding > 0 ? "text-amber-600" : "text-gray-400"}`}>
                             {formatMoney(f.outstanding, cur)}
                           </p>
                         )}
                       </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-3 whitespace-nowrap">
                         {overdue ? getStatusBadge("OVERDUE") : getStatusBadge(adv.status)}
-                        {overdue && (
-                          <p className="text-[10px] text-rose-600 mt-1 font-medium">{getAgingDays(adv)} day(s) overdue</p>
-                        )}
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1.5">
-                          {/* View Detail Action */}
-                          {canSubmitLinkedExpenses(adv) && (
-                            <button
-                              onClick={() => navigate(linkedExpensesPath(adv, f.reports))}
-                              title={activeLinkedReport(adv, f.reports) ? "Add expenses to the linked expense report" : "Submit linked expenses"}
-                              className="p-1.5 rounded transition text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50"
-                            >
-                              <Receipt size={15} />
-                            </button>
-                          )}
-                          <button
+                      <td className="py-3 px-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-center gap-0.5">
+                          <RowIconAction
+                            icon={Eye}
+                            label="View details"
+                            tone="text-gray-600 hover:bg-gray-100 hover:text-gray-900"
                             onClick={() => navigate(`/expense-management/cash-advance/${adv.advanceId || adv.id}`)}
-                            title="View details"
-                            className="p-1.5 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded transition"
-                          >
-                            <Eye size={15} />
-                          </button>
-
-                          {/* Submit linked expenses (same action as the detail page's Stage 4 button) */}
-
-                          {/* Draft Actions */}
-                          {isDraft && (
-                            <>
-                              <button
-                                onClick={() => handleSubmit(adv)}
-                                title="Submit for approval"
-                                className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded transition"
-                              >
-                                <Send size={15} />
-                              </button>
-
-                              <button
-                                onClick={() => setEditingAdvance(adv)}
-                                title="Edit draft"
-                                className="p-1.5 text-amber-600 hover:bg-amber-50 rounded transition"
-                              >
-                                <Edit2 size={15} />
-                              </button>
-
-                              <button
-                                onClick={() => handleDelete(adv)}
-                                title="Delete draft"
-                                className="p-1.5 text-rose-600 hover:bg-rose-50 rounded transition"
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </>
-                          )}
-
-                          {/* Cancel Action */}
-                          {(isDraft || isSubmitted) && (
-                            <button
-                              onClick={() => handleCancel(adv)}
-                              title="Cancel request"
-                              className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded transition"
-                            >
-                              <XCircle size={15} />
-                            </button>
-                          )}
+                          />
+                          <RowIconAction
+                            icon={Receipt}
+                            label={addReason}
+                            disabled={!canAddExpenses}
+                            tone="text-indigo-600 hover:bg-indigo-50 hover:text-indigo-800"
+                            onClick={() => navigate(linkedExpensesPath(adv, f.reports))}
+                          />
+                          <RowIconAction
+                            icon={Send}
+                            label={isDraft ? "Submit for approval" : "Only a draft can be submitted"}
+                            disabled={!isDraft}
+                            tone="text-emerald-600 hover:bg-emerald-50 hover:text-emerald-800"
+                            onClick={() => handleSubmit(adv)}
+                          />
+                          <RowIconAction
+                            icon={Edit2}
+                            label={isDraft ? "Edit draft" : "Only a draft can be edited"}
+                            disabled={!isDraft}
+                            tone="text-blue-600 hover:bg-blue-50 hover:text-blue-800"
+                            onClick={() => setEditingAdvance(adv)}
+                          />
+                          <RowIconAction
+                            icon={Trash2}
+                            label={isDraft ? "Delete draft" : "Only a draft can be deleted"}
+                            disabled={!isDraft}
+                            tone="text-red-600 hover:bg-red-50 hover:text-red-800"
+                            onClick={() => handleDelete(adv)}
+                          />
+                          <RowIconAction
+                            icon={XCircle}
+                            label={canCancel ? "Cancel request" : "Only a draft or a request awaiting approval can be cancelled"}
+                            disabled={!canCancel}
+                            tone="text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                            onClick={() => handleCancel(adv)}
+                          />
                         </div>
                       </td>
                     </tr>
                     {isExpanded && (
                       <tr className="bg-[#F8F9FE]">
                         <td />
-                        <td colSpan={5} className="px-4 pb-4 pt-0">
+                        <td colSpan={8} className="px-4 pb-4 pt-0">
                           <div className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-lg border border-gray-200 bg-white p-4 sm:grid-cols-3 lg:grid-cols-4">
                             {/* Where the money went, as steps, above the details */}
                             <div className="col-span-full border-b border-gray-100 pb-3" data-advance-detail-tracker>
@@ -766,6 +790,18 @@ export default function MyAdvancesPage() {
                                 </p>
                               ) : (
                                 <AdvanceMoneyTracker withRequest figures={f} serverOutstanding={adv.outstandingBalance != null ? Number(adv.outstandingBalance) : undefined} currency={cur} loading={loading} />
+                              )}
+                              {/* The way to settle with bills, where the employee reads that money is still with them. */}
+                              {canSubmitLinkedExpenses(adv) && (
+                                <button
+                                  type="button"
+                                  data-add-line-items
+                                  onClick={(e) => { e.stopPropagation(); navigate(linkedExpensesPath(adv, f.reports)); }}
+                                  className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#0A0082] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#08006a]"
+                                >
+                                  <Receipt size={14} />
+                                  {activeLinkedReport(adv, f.reports) ? "Add line items to the expense report" : "Add expenses for this advance"}
+                                </button>
                               )}
                             </div>
                             {[

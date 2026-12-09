@@ -24,7 +24,7 @@ describe("RecordSupplementaryPaymentModal", () => {
   it("shows who is paid and the fixed amount, and explains the advance offset", () => {
     render(<RecordSupplementaryPaymentModal payment={payment} onClose={() => {}} />);
     expect(screen.getByText("Sindhu Yanala")).toBeInTheDocument();
-    expect(screen.getByText(/covered by the employee's cash advance balance/)).toBeInTheDocument();
+    expect(screen.getByText(/covered by cash advance\. Pay only the remaining/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Confirm payment of/ })).toBeDisabled();
   });
 

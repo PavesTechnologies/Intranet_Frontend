@@ -28,7 +28,6 @@ import {
   Receipt,
   Eye,
   ChevronRight,
-  Users,
   Wallet,
   Layers3,
   ArrowRight,
@@ -39,6 +38,7 @@ import Button from "../../../components/Button/Button";
 import Loader from "../../../components/ui/Loader";
 import Modal from "../../../components/Modal/modal";
 import { showStatusToast } from "../../../components/toastfy/toast";
+import SnapshotTimesheetTable from "../components/acquisition/SnapshotTimesheetTable";
 
 import {
   fetchBillingConfigurationById,
@@ -271,40 +271,6 @@ function PeriodRail({ periods, selectedKey, onSelect, currency, filter, onFilter
 }
 
 /* ───────────────────────── record tables ───────────────────────── */
-
-function TimesheetTable({ records, currency }) {
-  if (!records || records.length === 0) {
-    return <p className="px-3 py-6 text-center text-xs text-slate-500">No timesheet records in this snapshot.</p>;
-  }
-  return (
-    <div className="overflow-x-auto">
-      <table className="min-w-full text-left text-xs">
-        <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-          <tr>
-            <th className="px-3 py-2">Employee</th>
-            <th className="px-3 py-2">Role</th>
-            <th className="px-3 py-2">Work Date</th>
-            <th className="px-3 py-2 text-right">Hours</th>
-            <th className="px-3 py-2 text-right">Rate</th>
-            <th className="px-3 py-2 text-right">Amount</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100 bg-white">
-          {records.map((r, idx) => (
-            <tr key={r.id || idx} className="hover:bg-slate-50/70">
-              <td className="whitespace-nowrap px-3 py-2 font-medium text-slate-800">{r.employee || "—"}</td>
-              <td className="whitespace-nowrap px-3 py-2 text-slate-600">{r.role || "—"}</td>
-              <td className="whitespace-nowrap px-3 py-2 tabular-nums text-slate-600">{formatDisplayDate(r.workDate)}</td>
-              <td className="px-3 py-2 text-right tabular-nums">{num(r.hours)}</td>
-              <td className="px-3 py-2 text-right tabular-nums">{r.rate ? formatCurrency(r.rate, currency || "USD") : "—"}</td>
-              <td className="px-3 py-2 text-right font-semibold tabular-nums">{r.amount ? formatCurrency(r.amount, currency || "USD") : "—"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
 
 function ExpenseTable({ records, currency }) {
   if (!records || records.length === 0) return null;
@@ -1019,15 +985,7 @@ export default function PeriodBillingWorkspace() {
                       <Metric label="Total" value={formatCurrency(detail.totalAmount || 0, currency)} />
                     </dl>
 
-                    <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-                      <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
-                        <Users className="h-4 w-4 text-indigo-600" />
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                          Timesheets ({detail.laborRecords?.length || 0})
-                        </h3>
-                      </div>
-                      <TimesheetTable records={detail.laborRecords} currency={currency} />
-                    </div>
+                    <SnapshotTimesheetTable records={detail.laborRecords} currency={currency} />
 
                     {detail.expenseRecords?.length > 0 && (
                       <div className="rounded-xl border border-slate-200 bg-white shadow-sm">

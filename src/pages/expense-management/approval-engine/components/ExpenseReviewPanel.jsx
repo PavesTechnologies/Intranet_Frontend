@@ -22,6 +22,7 @@ import ApprovalLevelTimeline from "./ApprovalLevelTimeline";
 import ReceiptViewer from "./ReceiptViewer";
 import CommentPromptModal from "./CommentPromptModal";
 import TaxStatusBadge from "@/pages/expense-management/components/expense-reports/TaxStatusBadge";
+import AdvanceLateNote from "@/pages/expense-management/components/expense-reports/AdvanceLateNote";
 import {
   useApprovalStatus,
   useLineItemReviews,
@@ -303,6 +304,7 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
                   <span className="font-semibold">Submitted after the deadline.</span> Employee&apos;s reason: {fullReport.lateSubmissionReason}
                 </p>
               )}
+              {fullReport?.cashAdvanceId && <AdvanceLateNote report={fullReport} className="mt-3" />}
             </Section>
 
             {selectedLine ? (
@@ -350,7 +352,7 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
                     </div>
                   ) : (
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                      <Field label="Line Amount" value={formatMoney(selectedLine.amount, selectedLine.currencyCode)} />
+                      <Field label="Gross Amount" value={formatMoney(selectedLine.amount, selectedLine.currencyCode)} />
                       {selectedLine.taxAmount != null && (
                         <div>
                           <Field
@@ -365,7 +367,7 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
                         </div>
                       )}
                       {selectedLine.netAmount != null && (
-                        <Field label="Before Tax" value={formatMoney(selectedLine.netAmount, selectedLine.currencyCode)} />
+                        <Field label="Net Amount" value={formatMoney(selectedLine.netAmount, selectedLine.currencyCode)} />
                       )}
                       <Field label="Report Total" value={formatMoney(totalAmount, currencyCode)} />
                     </div>

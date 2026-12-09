@@ -18,7 +18,7 @@ describe("auto-fill from a scanned receipt", () => {
     expect(form).toMatchObject({
       categoryId: "cat-meals", expenseDate: "2026-11-04", merchantName: "Bean & Leaf Cafe", amount: "500.00",
       employeePaymentMethod: "UPI", description: "Bean & Leaf Cafe · invoice INV-778",
-      taxAmount: "23.81", supplierGstin: "29ABCDE1234F1Z5", invoiceNumber: "INV-778",
+      tax: { override: true, enteredTax: "23.81" }, ocrTaxAmount: 23.81, supplierGstin: "29ABCDE1234F1Z5", invoiceNumber: "INV-778",
     });
   });
 

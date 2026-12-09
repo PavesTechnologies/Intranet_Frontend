@@ -81,12 +81,13 @@ export const toSettlementAdvance = (adv, figures = null) => {
   };
 };
 
-function Figure({ label, value, hint, tone = "text-gray-900" }) {
+/** One figure card. All three cards share the same size, padding and type, so they line up. */
+function Figure({ label, value, hint, tone = "text-gray-900", box = "border-gray-200 bg-white", hintTone = "text-gray-500" }) {
   return (
-    <div className="min-w-0">
+    <div className={`flex min-w-0 flex-col rounded-lg border px-4 py-3 ${box}`}>
       <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{label}</p>
-      <p className={`mt-1 text-base font-semibold tabular-nums ${tone}`}>{value}</p>
-      {hint && <p className="mt-0.5 text-[11px] text-gray-500">{hint}</p>}
+      <p className={`mt-1 truncate text-lg font-bold tabular-nums ${tone}`}>{value}</p>
+      {hint && <p className={`mt-0.5 text-[11px] leading-snug ${hintTone}`}>{hint}</p>}
     </div>
   );
 }
@@ -131,15 +132,15 @@ export default function SettlementModal({ isOpen, advance, loading = false, onCl
     .join(" • ");
 
   return (
-    <Modal isOpen={isOpen} onClose={close} title="Cash Advance Settlement" subtitle={subtitle} size="xl">
+    <Modal isOpen={isOpen} onClose={close} title="Cash Advance Settlement" subtitle={subtitle} size="3xl" bodyClassName="px-6 py-5">
       <div className="space-y-5 text-sm">
         {advance.title && <p className="-mt-1 font-medium text-gray-800">{advance.title}</p>}
 
         {loading ? (
           <div className="h-28 animate-pulse rounded-lg bg-gray-100" aria-label="Loading settlement figures" />
         ) : (
-          <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Figure
                 label="Advance owed"
                 value={formatMoney(advance.amount, cur)}
@@ -157,23 +158,24 @@ export default function SettlementModal({ isOpen, advance, loading = false, onCl
                     : "No expense report linked yet"
                 }
               />
-              <div className={`rounded-md border px-3 py-2 ${balanceIsDue ? "border-amber-300 bg-amber-50" : "border-emerald-300 bg-emerald-50"}`}>
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Outstanding</p>
-                <p className={`mt-1 text-base font-bold tabular-nums ${balanceIsDue ? "text-amber-800" : "text-emerald-700"}`}>
-                  {formatMoney(advance.balance, cur)}
-                </p>
-                <p className={`text-[11px] ${balanceIsDue ? "text-amber-700" : "text-emerald-700"}`}>
-                  {balanceIsDue
+              <Figure
+                label="Outstanding"
+                value={formatMoney(advance.balance, cur)}
+                tone={balanceIsDue ? "text-amber-800" : "text-emerald-700"}
+                box={balanceIsDue ? "border-amber-300 bg-amber-50" : "border-emerald-300 bg-emerald-50"}
+                hintTone={balanceIsDue ? "text-amber-700" : "text-emerald-700"}
+                hint={
+                  balanceIsDue
                     ? "Employee repayment due"
                     : advance.owedToEmployee > 0
                       ? `Payable to employee: ${formatMoney(advance.owedToEmployee, cur)}`
-                      : "Nothing outstanding"}
-                </p>
-              </div>
+                      : "Nothing outstanding"
+                }
+              />
             </div>
 
             {/* How the outstanding figure is reached, so Finance can check it against the list. */}
-            <div className="mt-3 border-t border-gray-200 pt-3 text-xs text-gray-600 tabular-nums">
+            <div className="mt-3 px-1 text-xs text-gray-600 tabular-nums">
               {formatMoney(advance.amount, cur)} owed − {formatMoney(advance.verifiedExpense, cur)} expenses
               {settledOtherwise && (
                 <>

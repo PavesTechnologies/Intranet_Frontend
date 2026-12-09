@@ -33,6 +33,9 @@ export default function FilterListbox({
       value={selected}
       onChange={(option) => onChange(option.value)}
       disabled={disabled}
+      // Not modal: Headless UI v2 otherwise locks page scrolling (and makes the page inert) while the list is open,
+      // and the lock can be left behind when the list unmounts open (a filter panel closing, a page change).
+      modal={false}
     >
       <div className="relative w-full" ref={wrapperRef}>
         <Listbox.Button

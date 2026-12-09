@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, FileText, Loader2, Receipt, Sparkles, UploadCloud, XCircle } from "lucide-react";
+import { createPortal } from "react-dom";
+import { AlertTriangle, Loader2, Receipt, RotateCcw, RotateCw, Sparkles, UploadCloud, X, XCircle, ZoomIn, ZoomOut } from "lucide-react";
 import { showStatusToast } from "@/components/toastfy/toast";
 import Button from "@/components/Button/Button";
-import FormSelect from "@/components/forms/FormSelect";
+import SupplementaryLineItemFields, { EMPTY_LINE_ITEM, itemPayload, lineItemErrors } from "./SupplementaryLineItemFields";
+import { taxValueFromOcr } from "@/pages/expense-management/components/expense-reports/TaxBreakdownPanel";
 import {
-  PAYMENT_METHOD_OPTIONS,
   errorMessage,
   supplementaryClaimService,
   supplementaryReceiptService,
@@ -15,10 +16,7 @@ const POLL_INTERVAL_MS = 2000;
 const POLL_ATTEMPTS = 15;
 const PROOF_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 
-const EMPTY_FORM = {
-  expenseDate: "", categoryId: "", merchantName: "", amount: "", description: "", employeePaymentMethod: "",
-  taxAmount: "", supplierGstin: "", invoiceNumber: "", notes: "",
-};
+const EMPTY_FORM = EMPTY_LINE_ITEM;
 
 /** The payment method printed on a receipt ("UPI", "Cash", "Credit Card"...) as one of the claim's options. */
 export function paymentMethodFromReceipt(raw) {
@@ -50,7 +48,9 @@ export function formFromSuggestion(suggestion, { categories = [], periodStart, p
     amount: Number(s.amount) > 0 ? Number(s.amount).toFixed(2) : "",
     employeePaymentMethod: paymentMethodFromReceipt(s.paymentMethod),
     description: s.invoiceNumber ? `${merchant || "Receipt"} · invoice ${s.invoiceNumber}` : merchant ? `${merchant} receipt` : "",
-    taxAmount: Number(s.taxAmount) > 0 ? Number(s.taxAmount).toFixed(2) : "",
+    // The tax read off the bill pre-fills the tax panel, as on a report line's receipt scan.
+    tax: taxValueFromOcr(Number(s.taxAmount) > 0 ? Number(s.taxAmount).toFixed(2) : null),
+    ocrTaxAmount: Number(s.taxAmount) > 0 ? Number(s.taxAmount) : null,
     supplierGstin: s.supplierGstin || "",
     invoiceNumber: s.invoiceNumber || "",
   };
@@ -72,27 +72,21 @@ export function notesWithTax(form) {
   return [tax, form.notes.trim()].filter(Boolean).join("\n") || null;
 }
 
-const fieldClass =
-  "h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-800 focus:border-[#0A0082] focus:outline-none focus:ring-2 focus:ring-[#0A0082]/15";
-const Label = ({ children, required }) => (
-  <span className="mb-1 block text-sm font-medium text-gray-700">
-    {children}
-    {required && <span className="text-red-500"> *</span>}
-  </span>
-);
-
 /**
  * Automatic way to add a missing expense, laid out like a report's receipt scan: the receipt on the left, and on the
  * right every field filled from what the scan read (category, date, merchant, payment, description, amount, GST). The
  * employee checks them and saves. The receipt is attached to the expense.
  */
-export default function ReceiptFirstExpense({ claimId, periodStart, periodEnd, categories = [], currencyCode = "INR", onClaimChanged, onPhaseChange }) {
+export default function ReceiptFirstExpense({ claimId, periodStart, periodEnd, categories = [], currencyCode = "INR", costCenterName, reportId, onClaimChanged, onPhaseChange }) {
   const [receiptId, setReceiptId] = useState(null);
   const [file, setFile] = useState(null);
   const [phase, setPhase] = useState("idle"); // idle | reading | ready
   const [attempt, setAttempt] = useState(0);
   const [form, setForm] = useState(EMPTY_FORM);
   const [formError, setFormError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [zoom, setZoom] = useState(1);
+  const [rotation, setRotation] = useState(0);
   const [busy, setBusy] = useState(false);
   const [readNote, setReadNote] = useState({ tone: "info", text: "" });
   const [receiptDate, setReceiptDate] = useState(null);
@@ -114,6 +108,9 @@ export default function ReceiptFirstExpense({ claimId, periodStart, periodEnd, c
     setAttempt(0);
     setForm(EMPTY_FORM);
     setFormError("");
+    setFieldErrors({});
+    setZoom(1);
+    setRotation(0);
     setReadNote({ tone: "info", text: "" });
     setReceiptDate(null);
   };
@@ -181,29 +178,20 @@ export default function ReceiptFirstExpense({ claimId, periodStart, periodEnd, c
     }
   };
 
-  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const change = (key, value) => {
+    setForm((f) => ({ ...f, [key]: value }));
+    if (fieldErrors[key]) setFieldErrors((prev) => ({ ...prev, [key]: "" }));
+  };
 
   const save = async (e) => {
     e.preventDefault();
     setFormError("");
-    if (!form.categoryId) return setFormError("Choose a category.");
-    if (!form.expenseDate) return setFormError("Enter the date of the expense.");
-    if (!form.merchantName.trim()) return setFormError("Enter the merchant.");
-    if (!form.employeePaymentMethod) return setFormError("Choose how it was paid.");
-    const amount = Number(form.amount);
-    if (!(amount > 0)) return setFormError("Enter an amount greater than zero.");
-    if (form.taxAmount && Number(form.taxAmount) > amount) return setFormError("GST can't be more than the amount.");
+    const errors = lineItemErrors(form, { periodStart, periodEnd });
+    setFieldErrors(errors);
+    if (Object.keys(errors).length) return;
     setBusy(true);
     try {
-      const res = await supplementaryClaimService.addItemFromReceipt(claimId, receiptId, {
-        expenseDate: form.expenseDate,
-        categoryId: form.categoryId,
-        merchantName: form.merchantName.trim() || null,
-        description: form.description.trim() || null,
-        amount,
-        employeePaymentMethod: form.employeePaymentMethod || null,
-        notes: notesWithTax(form),
-      });
+      const res = await supplementaryClaimService.addItemFromReceipt(claimId, receiptId, itemPayload(form));
       onClaimChanged(res);
       showStatusToast("Expense added from the receipt.", "success");
       reset();
@@ -217,7 +205,6 @@ export default function ReceiptFirstExpense({ claimId, periodStart, periodEnd, c
   // A receipt dated outside the report's dates can't be claimed: it is rejected, not filled in under another date.
   const rejected = phase === "ready" && isOutsidePeriod(receiptDate, periodStart, periodEnd);
 
-  const categoryOptions = categories.map((c) => ({ value: c.categoryId, label: c.categoryCode ? `${c.categoryCode} - ${c.categoryName}` : c.categoryName }));
   const outOfPeriod = receiptDate && !form.expenseDate;
   const fmt = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "");
 
@@ -275,139 +262,130 @@ export default function ReceiptFirstExpense({ claimId, periodStart, periodEnd, c
     );
   }
 
-  return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-5" data-receipt-review>
-      {/* Left: the receipt itself, so every field can be checked against it */}
-      <div className="lg:col-span-2">
-        {/* Sized to the full-screen dialog (less its header), so the whole receipt, total included, is always in view. */}
-        <div className="flex h-[70vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 lg:sticky lg:top-0 lg:h-[calc(100vh-10rem)]">
-          <p className="flex items-center gap-1.5 border-b border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600">
-            <Receipt size={13} aria-hidden="true" /> <span className="min-w-0 flex-1 truncate">{file?.name || "Receipt"}</span>
-            {previewUrl && (
-              <a href={previewUrl} target="_blank" rel="noreferrer" className="shrink-0 font-medium text-[#0A0082] hover:underline">
-                Open full size
-              </a>
-            )}
-          </p>
-          {/* The whole receipt is shown at full width; a tall one scrolls inside this panel. */}
-          <div className="flex min-h-0 flex-1 justify-center overflow-auto p-3" data-receipt-preview>
-            {previewUrl && file?.type === "application/pdf" ? (
-              <iframe title="Receipt preview" src={previewUrl} className="h-full w-full rounded-lg bg-white" />
-            ) : previewUrl ? (
-              <img src={previewUrl} alt="Receipt preview" className="h-auto w-full max-w-full self-start rounded-lg shadow-sm" />
-            ) : (
-              <span className="flex flex-col items-center gap-1 self-center text-xs text-slate-400"><FileText size={22} aria-hidden="true" /> No preview</span>
-            )}
+  const isPdfFile = file?.type === "application/pdf";
+  const controlBtn = "p-1 hover:bg-slate-800 rounded-full transition text-slate-300 hover:text-white";
+
+  // Same full-screen review as a report's "Review AI Scanned Receipt": the receipt on the left, every field on the right.
+  return createPortal(
+    <div className="fixed inset-0 z-[9999] flex h-screen w-screen flex-col overflow-hidden bg-[#f8fafc] animate-in fade-in duration-200" data-receipt-review>
+      <div className="flex shrink-0 items-center justify-between border-b border-gray-200 bg-white px-5 py-3 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="rounded-xl bg-indigo-50 p-2.5 text-indigo-700 shadow-sm">
+            <Sparkles size={20} className="animate-pulse" aria-hidden="true" />
+          </div>
+          <div>
+            <h2 className="text-base font-bold text-gray-900">Review AI Scanned Receipt</h2>
+            <p className="text-xs font-medium text-gray-500">Verify or edit the extracted details below before saving.</p>
           </div>
         </div>
+        <button type="button" onClick={reset} disabled={busy} aria-label="Close"
+          className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-900">
+          <X size={20} aria-hidden="true" />
+        </button>
       </div>
 
-      {/* Right: every field, filled from the scan */}
-      <div className="lg:col-span-3">
-        {phase === "reading" ? (
-          <div className="flex h-full min-h-[22rem] flex-col items-center justify-center gap-3 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-6 text-center lg:h-[calc(100vh-11rem)]" role="status">
-            <Sparkles className="animate-pulse text-indigo-600" size={26} aria-hidden="true" />
-            <p className="text-sm font-semibold text-[#0a174e]">Reading the receipt…</p>
-            <p className="text-xs text-slate-500">Merchant, date, amount, GST, category and payment method are filled in for you.</p>
-          </div>
-        ) : rejected ? (
-          <div
-            className="flex h-full min-h-[22rem] flex-col items-center justify-center gap-3 rounded-2xl border border-rose-200 bg-rose-50/60 p-6 text-center lg:h-[calc(100vh-11rem)]"
-            role="alert"
-            data-receipt-rejected
-          >
-            <div className="rounded-full bg-white p-3 text-rose-600 shadow-sm ring-1 ring-rose-100">
-              <XCircle size={28} aria-hidden="true" />
-            </div>
-            <p className="text-base font-semibold text-rose-800">This receipt can't be added to this claim</p>
-            <p className="max-w-md text-sm text-rose-700">
-              The receipt is dated <strong>{fmt(receiptDate)}</strong>, outside the report's dates ({fmt(periodStart)} to {fmt(periodEnd)}).
-              Only receipts from within the report's dates can be claimed.
-            </p>
-            <Button variant="primary" size="small" type="button" onClick={reset}>
-              <UploadCloud size={14} aria-hidden="true" /> Upload a different receipt
-            </Button>
-          </div>
-        ) : (
-          <form onSubmit={save} className="space-y-4" noValidate data-receipt-form>
-            <p
-              className={`flex items-start gap-2 rounded-lg px-3 py-2 text-xs ${readNote.tone === "warn" ? "bg-amber-50 text-amber-900" : "bg-indigo-50 text-indigo-900"}`}
-              role="status"
-            >
-              {readNote.tone === "warn" ? <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> : <Sparkles size={14} className="mt-0.5 shrink-0" aria-hidden="true" />}
-              <span>{readNote.text}</span>
-            </p>
+      {phase === "ready" && !rejected && readNote.text && (
+        <div
+          className={`mx-6 mt-3 flex shrink-0 items-start gap-2 rounded-lg border px-3 py-2 text-xs ${
+            readNote.tone === "warn" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-indigo-100 bg-indigo-50 text-indigo-900"
+          }`}
+          role="status"
+        >
+          {readNote.tone === "warn" ? <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> : <Sparkles size={14} className="mt-0.5 shrink-0" aria-hidden="true" />}
+          <span>{readNote.text}</span>
+        </div>
+      )}
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <FormSelect label="Category" required name="categoryId" value={form.categoryId} onChange={set("categoryId")}
-                options={categoryOptions} placeholder="Select expense category..." className="[&>label]:mb-1" />
-              <label className="block">
-                <Label required>Expense Date</Label>
-                <input type="date" className={fieldClass} value={form.expenseDate} min={periodStart || undefined} max={periodEnd || undefined}
-                  onChange={set("expenseDate")} aria-label="Expense Date" />
-                <span className={`mt-1 block text-[11px] ${outOfPeriod ? "text-amber-700" : "text-gray-500"}`}>
-                  {outOfPeriod
-                    ? `The receipt is dated ${fmt(receiptDate)}, outside the report's dates. Enter a date between ${fmt(periodStart)} and ${fmt(periodEnd)}.`
-                    : `Permitted dates: ${fmt(periodStart)} to ${fmt(periodEnd)} (the report's trip dates).`}
-                </span>
-              </label>
-              <label className="block">
-                <Label required>Merchant</Label>
-                <input className={fieldClass} value={form.merchantName} maxLength={255} onChange={set("merchantName")} aria-label="Merchant" />
-              </label>
-              <FormSelect label="How did you pay?" required name="employeePaymentMethod" value={form.employeePaymentMethod}
-                onChange={set("employeePaymentMethod")} options={PAYMENT_METHOD_OPTIONS} placeholder="Select how you paid" className="[&>label]:mb-1" />
-              <label className="block sm:col-span-2">
-                <Label>Description</Label>
-                <textarea rows={2} className={`${fieldClass} h-auto py-2`} value={form.description} maxLength={500} onChange={set("description")} aria-label="Description" />
-              </label>
-              <label className="block">
-                <Label required>Amount</Label>
-                <input type="number" min="0.01" step="0.01" className={fieldClass} value={form.amount} onChange={set("amount")} aria-label="Amount" />
-              </label>
-              <label className="block">
-                <Label>Currency</Label>
-                <input className={`${fieldClass} bg-slate-50 text-slate-600`} value={currencyCode} readOnly aria-label="Currency" />
-                <span className="mt-1 block text-[11px] text-gray-500">The claim's currency, the same as the original report.</span>
-              </label>
-            </div>
-
-            {/* GST read from the receipt, as on a report line */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3" data-receipt-tax>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Tax on the receipt</p>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <label className="block">
-                  <Label>GST amount</Label>
-                  <input type="number" min="0" step="0.01" className={fieldClass} value={form.taxAmount} onChange={set("taxAmount")} aria-label="GST amount" />
-                </label>
-                <label className="block">
-                  <Label>Supplier GSTIN</Label>
-                  <input className={`${fieldClass} font-mono uppercase`} maxLength={15} value={form.supplierGstin} onChange={set("supplierGstin")} aria-label="Supplier GSTIN" />
-                </label>
-                <label className="block">
-                  <Label>Invoice number</Label>
-                  <input className={fieldClass} maxLength={60} value={form.invoiceNumber} onChange={set("invoiceNumber")} aria-label="Invoice number" />
-                </label>
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        {/* Left (50%): the receipt, so every field can be checked against it */}
+        <div className="group relative flex h-64 min-w-0 shrink-0 items-center justify-center overflow-hidden border-b border-gray-100 bg-[#0b0f19] md:h-auto md:w-1/2 md:border-b-0 md:border-r" data-receipt-preview>
+          {previewUrl && isPdfFile ? (
+            <iframe src={previewUrl} className="h-full w-full border-0" title="Receipt PDF Preview" />
+          ) : previewUrl ? (
+            <>
+              <img
+                src={previewUrl}
+                alt="Receipt Image Preview"
+                style={{ transform: `scale(${zoom}) rotate(${rotation}deg)`, transition: "transform 0.2s ease-in-out" }}
+                className="h-full w-full object-contain"
+              />
+              <div className="absolute bottom-4 right-4 z-10 flex select-none items-center gap-1.5 rounded-full border border-slate-700/50 bg-slate-900/85 px-2.5 py-1.5 text-white shadow-lg backdrop-blur-md">
+                <button type="button" onClick={() => setZoom((z) => Math.max(z - 0.2, 0.5))} className={controlBtn} title="Zoom Out (-)"><ZoomOut size={15} /></button>
+                <button type="button" onClick={() => setZoom((z) => Math.min(z + 0.2, 3))} className={controlBtn} title="Zoom In (+)"><ZoomIn size={15} /></button>
+                <div className="mx-0.5 h-3 w-[1px] bg-slate-700/50" />
+                <button type="button" onClick={() => setRotation((r) => r - 90)} className={controlBtn} title="Rotate Left (↺)"><RotateCcw size={15} /></button>
+                <button type="button" onClick={() => setRotation((r) => r + 90)} className={controlBtn} title="Rotate Right (↻)"><RotateCw size={15} /></button>
+                <div className="mx-0.5 h-3 w-[1px] bg-slate-700/50" />
+                <button type="button" onClick={() => { setZoom(1); setRotation(0); }}
+                  className="rounded-md px-2 py-0.5 text-[10px] font-bold text-slate-300 transition hover:bg-slate-800 hover:text-white" title="Reset">
+                  Reset
+                </button>
               </div>
-              <p className="mt-2 text-[11px] text-slate-500">Saved with the expense for Finance's tax check.</p>
-            </div>
+            </>
+          ) : (
+            <div className="text-sm text-gray-400">No receipt preview available</div>
+          )}
+          {file?.name && (
+            <span className="absolute bottom-4 left-4 max-w-[45%] truncate rounded-md bg-black/60 px-2 py-1 text-xs text-white">{file.name}</span>
+          )}
+        </div>
 
-            <label className="block">
-              <Label>Notes</Label>
-              <input className={fieldClass} maxLength={300} value={form.notes} onChange={set("notes")} aria-label="Notes" />
-            </label>
-
-            <p className="flex items-center gap-1.5 text-xs text-slate-500">
-              <Receipt size={13} aria-hidden="true" /> {file?.name} will be attached to this expense.
-            </p>
-            {formError && <p className="text-sm text-red-600" role="alert">{formError}</p>}
-            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-              <Button variant="outline" size="small" type="button" onClick={reset} disabled={busy}>Cancel</Button>
-              <Button variant="primary" size="small" type="submit" disabled={busy}>Save Line Item</Button>
+        {/* Right (50%): the fields, filled from the scan */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-white md:w-1/2">
+          {phase === "reading" ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center" role="status">
+              <Loader2 className="animate-spin text-indigo-600" size={26} aria-hidden="true" />
+              <p className="text-sm font-semibold text-[#0a174e]">Reading the receipt…</p>
+              <p className="text-xs text-slate-500">Merchant, date, amount, GST, category and payment method are filled in for you.</p>
             </div>
-          </form>
-        )}
+          ) : rejected ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-rose-50/60 p-6 text-center" role="alert" data-receipt-rejected>
+              <div className="rounded-full bg-white p-3 text-rose-600 shadow-sm ring-1 ring-rose-100">
+                <XCircle size={28} aria-hidden="true" />
+              </div>
+              <p className="text-base font-semibold text-rose-800">This receipt can't be added to this claim</p>
+              <p className="max-w-md text-sm text-rose-700">
+                The receipt is dated <strong>{fmt(receiptDate)}</strong>, outside the report's dates ({fmt(periodStart)} to {fmt(periodEnd)}).
+                Only receipts from within the report's dates can be claimed.
+              </p>
+              <Button variant="primary" size="small" type="button" onClick={reset}>
+                <UploadCloud size={14} aria-hidden="true" /> Upload a different receipt
+              </Button>
+            </div>
+          ) : (
+            <form onSubmit={save} noValidate className="flex min-h-0 flex-1 flex-col" data-receipt-form>
+              <div className="flex-1 space-y-3 overflow-y-auto px-6 py-4">
+                <SupplementaryLineItemFields
+                  form={form}
+                  onChange={change}
+                  errors={fieldErrors}
+                  categories={categories}
+                  periodStart={periodStart}
+                  periodEnd={periodEnd}
+                  currencyCode={currencyCode}
+                  costCenterName={costCenterName}
+                  dateHint={outOfPeriod
+                    ? `The receipt is dated ${fmt(receiptDate)}, outside the report's dates. Enter a date between ${fmt(periodStart)} and ${fmt(periodEnd)}.`
+                    : undefined}
+                  reportId={reportId}
+                  receiptAttached
+                  disabled={busy}
+                  idPrefix="supp-scan"
+                />
+                <p className="flex items-center gap-1.5 text-xs text-slate-500">
+                  <Receipt size={13} aria-hidden="true" /> {file?.name} will be attached to this expense.
+                </p>
+                {formError && <p className="text-sm text-red-600" role="alert">{formError}</p>}
+              </div>
+              <div className="flex shrink-0 items-center justify-end gap-3 border-t border-gray-100 bg-gray-50 px-6 py-3">
+                <Button type="button" variant="outline" onClick={reset} disabled={busy} className="w-full sm:w-auto">Cancel</Button>
+                <Button type="submit" variant="primary" disabled={busy} loading={busy} className="w-full sm:w-auto">Save Line Item</Button>
+              </div>
+            </form>
+          )}
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

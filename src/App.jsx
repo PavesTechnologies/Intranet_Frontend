@@ -233,12 +233,18 @@ const OfferGeneratedPreview = lazy(() => import("./pages/employee-onboarding/off
 // ✅ Expense Management (XMS)
 const XmsDashboardPage = lazy(() => import("./pages/expense-management/pages/dashboard/DashboardPage.jsx"));
 const XmsCreateExpensePage = lazy(() => import("./pages/expense-management/pages/expenses/CreateExpensePage.jsx"));
+/** Old supplementary-payments address: open AP Payments on pending supplementary claims, keeping ?pay=<paymentId>. */
+function SupplementaryPaymentsRedirect() {
+  const params = new URLSearchParams(window.location.search);
+  const next = new URLSearchParams({ tab: "TO_PAY", type: "SUPPLEMENTARY" });
+  if (params.get("pay")) next.set("pay", params.get("pay"));
+  return <Navigate to={`/expense-management/ap-payments/queue?${next}`} replace />;
+}
 const XmsSupplementaryClaimsPage = lazy(() => import("./pages/expense-management/pages/supplementary/SupplementaryClaimsPage.jsx"));
 const XmsSupplementaryClaimDetailPage = lazy(() => import("./pages/expense-management/pages/supplementary/SupplementaryClaimDetailPage.jsx"));
 const XmsSupplementaryQueuePage = lazy(() => import("./pages/expense-management/pages/supplementary/SupplementaryQueuePage.jsx"));
 const XmsFinanceCreateSupplementaryPage = lazy(() => import("./pages/expense-management/pages/supplementary/FinanceCreateSupplementaryPage.jsx"));
 const XmsFinanceReceiptReleasePage = lazy(() => import("./pages/expense-management/pages/supplementary/FinanceReceiptReleasePage.jsx"));
-const XmsApSupplementaryPaymentsPage = lazy(() => import("./pages/expense-management/pages/supplementary/ApSupplementaryPaymentsPage.jsx"));
 const XmsMyExpensesPage = lazy(() => import("./pages/expense-management/pages/expenses/MyExpensesPage.jsx"));
 const XmsAllExpensesPage = lazy(() => import("./pages/expense-management/pages/expenses/AllExpensesPage.jsx"));
 const XmsExpenseReportsPage = lazy(() => import("./pages/expense-management/pages/expenses/ExpenseReportsPage.jsx"));
@@ -2179,7 +2185,8 @@ const AppRoutes = () => {
           {/* Receipt release: the request and the decision are separate permissions; the backend refuses self-approval. */}
           <Route path="/expense-management/finance/receipt-releases" element={<ProtectedRoute allowedRoles={["Finance", "Finance_Executive"]} requiredPermissions={["RECEIPT_RELEASE_REQUEST", "RECEIPT_RELEASE_APPROVE"]}><XmsFinanceReceiptReleasePage /></ProtectedRoute>} />
           {/* AP payment for approved supplementary claims. Settlement happens only when AP confirms a payment. */}
-          <Route path="/expense-management/ap/supplementary-payments" element={<ProtectedRoute allowedRoles={["AP_Executive"]}><XmsApSupplementaryPaymentsPage /></ProtectedRoute>} />
+          {/* Supplementary payments live on AP Payments (Type filter); the old address, used by notifications, redirects there. */}
+          <Route path="/expense-management/ap/supplementary-payments" element={<ProtectedRoute allowedRoles={["AP_Executive"]}><SupplementaryPaymentsRedirect /></ProtectedRoute>} />
           {/* Old Verification / Reimbursements / Payment Status URLs, merged into the one page above. */}
           <Route path="/expense-management/finance/*" element={<Navigate to="/expense-management/finance" replace />} />
           <Route path="/expense-management/ap-payments/queue" element={<ProtectedRoute allowedRoles={["AP_Executive"]}><XmsApPaymentQueuePage /></ProtectedRoute>} />

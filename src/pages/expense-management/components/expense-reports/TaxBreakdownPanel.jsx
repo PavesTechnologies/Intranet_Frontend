@@ -206,27 +206,6 @@ export default function TaxBreakdownPanel({
         </p>
       )}
 
-      <div className="rounded-md bg-white border border-gray-100 px-2.5 py-1.5">
-        {loading && !preview ? (
-          <div className="flex items-center gap-2 py-2 text-[11px] text-gray-500">
-            <Loader2 size={12} className="animate-spin" /> Calculating…
-          </div>
-        ) : preview ? (
-          <>
-            <Row label="Amount paid (incl. tax)" value={`${fmt(preview.amount)} ${currencyCode}`} />
-            <Row label={`Tax · ${codeLabel}`} value={fmt(preview.taxAmount)} />
-            {(preview.components || []).map((c) => (
-              <Row key={c.componentCode} sub label={c.label} value={fmt(c.taxAmount)} />
-            ))}
-            <Row label="Amount before tax" value={fmt(preview.taxableAmount)} strong />
-          </>
-        ) : (
-          <p className="py-2 text-[11px] text-gray-400">
-            {previewError || "Enter the amount, currency and date to see the tax."}
-          </p>
-        )}
-      </div>
-
       {!noCode && (
         <label className="flex items-center gap-2 text-[11px] text-gray-700">
           <input
@@ -247,6 +226,7 @@ export default function TaxBreakdownPanel({
 
       {showEnteredInput && (
         <div className="space-y-1">
+          <label className="block text-[11px] font-semibold text-gray-600">Tax on the receipt</label>
           <input
             type="number"
             step="0.01"
@@ -279,6 +259,28 @@ export default function TaxBreakdownPanel({
           )}
         </div>
       )}
+
+      <div className="rounded-md bg-white border border-gray-100 px-2.5 py-1.5">
+        {loading && !preview ? (
+          <div className="flex items-center gap-2 py-2 text-[11px] text-gray-500">
+            <Loader2 size={12} className="animate-spin" /> Calculating…
+          </div>
+        ) : preview ? (
+          <>
+            {/* Laid out like the receipt: before tax, then tax, then the total paid at the bottom. */}
+            <Row label="Net amount" value={fmt(preview.taxableAmount)} />
+            <Row label={`Tax · ${codeLabel}`} value={fmt(preview.taxAmount)} />
+            {(preview.components || []).map((c) => (
+              <Row key={c.componentCode} sub label={c.label} value={fmt(c.taxAmount)} />
+            ))}
+            <Row label="Amount paid (incl. tax)" value={`${fmt(preview.amount)} ${currencyCode}`} strong />
+          </>
+        ) : (
+          <p className="py-2 text-[11px] text-gray-400">
+            {previewError || "Enter the amount, currency and date to see the tax."}
+          </p>
+        )}
+      </div>
 
       {ocrDiffers && (
         <p className="flex items-start gap-1.5 text-[11px] text-amber-700">

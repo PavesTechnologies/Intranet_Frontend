@@ -141,6 +141,8 @@ export const supplementaryPaymentService = {
   // Payments already recorded, newest first.
   history: () => api.get("/xms/ap/supplementary-payments/history", config()),
   confirm: (paymentId, payload) => api.post(`/xms/ap/supplementary-payments/${paymentId}/confirm`, payload, config()),
+  // The claim behind a payment (expenses, totals, history), read-only.
+  claim: (claimId) => api.get(`/xms/ap/supplementary-payments/claims/${claimId}`, config()),
 };
 
 /** The response body is ApiResponse: { success, message, data }. Return the data, or an empty array for lists. */
