@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   AlertCircle,
@@ -6,6 +6,8 @@ import {
   ArrowRight,
   ArrowUp,
   ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
   Receipt,
   Search,
   SearchX,
@@ -71,6 +73,85 @@ function SortHeader({ column, sort, dir, onSort }) {
   );
 }
 
+const PAGE_SIZES = [10, 25, 50];
+
+// Page numbers to show: first, last, and a window around the current page,
+// with "…" where pages are skipped. e.g. 1 … 4 5 6 … 12
+function pageItems(page, pageCount) {
+  const pages = new Set([1, pageCount, page - 1, page, page + 1]);
+  const sorted = [...pages].filter((p) => p >= 1 && p <= pageCount).sort((a, b) => a - b);
+  const items = [];
+  sorted.forEach((p, i) => {
+    if (i > 0 && p - sorted[i - 1] > 1) items.push(`gap-${p}`);
+    items.push(p);
+  });
+  return items;
+}
+
+const PAGER_BTN =
+  "inline-flex h-7 min-w-[28px] items-center justify-center rounded-md px-2 text-xs font-semibold tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-40";
+
+function Pagination({ page, pageCount, onPage, pageSize, onPageSize }) {
+  return (
+    <nav aria-label="Invoice ledger pages" className="flex flex-wrap items-center gap-3">
+      <label className="flex items-center gap-1.5">
+        <span>Rows</span>
+        <select
+          value={pageSize}
+          onChange={(e) => onPageSize(Number(e.target.value))}
+          className="h-7 rounded-md border border-slate-300 bg-white px-1.5 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+        >
+          {PAGE_SIZES.map((size) => (
+            <option key={size} value={size}>
+              {size}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => onPage(page - 1)}
+          disabled={page <= 1}
+          aria-label="Previous page"
+          className={`${PAGER_BTN} text-slate-600 hover:bg-slate-200/60`}
+        >
+          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+        {pageItems(page, pageCount).map((item) =>
+          typeof item === "string" ? (
+            <span key={item} className="px-1 text-slate-400" aria-hidden="true">
+              …
+            </span>
+          ) : (
+            <button
+              key={item}
+              type="button"
+              onClick={() => onPage(item)}
+              aria-current={item === page ? "page" : undefined}
+              aria-label={`Page ${item}`}
+              className={`${PAGER_BTN} ${
+                item === page ? "bg-indigo-600 text-white" : "text-slate-600 hover:bg-slate-200/60"
+              }`}
+            >
+              {item}
+            </button>
+          )
+        )}
+        <button
+          type="button"
+          onClick={() => onPage(page + 1)}
+          disabled={page >= pageCount}
+          aria-label="Next page"
+          className={`${PAGER_BTN} text-slate-600 hover:bg-slate-200/60`}
+        >
+          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    </nav>
+  );
+}
+
 function dueNote(row) {
   if (row.daysOverdue > 0) return { text: `${pluralize(row.daysOverdue, "day")} overdue`, tone: getAgingTone(row.daysOverdue) };
   if (row.daysOutstanding != null) return { text: `Open ${pluralize(row.daysOutstanding, "day")}`, tone: "neutral" };
@@ -83,7 +164,18 @@ function dueNote(row) {
  */
 export default function InvoiceLedger({ rows, loading, error, onRetry, filters, setFilter, toggleSort, resetLedgerFilters }) {
   const { q, view, sort, dir } = filters;
-  const visibleRows = useMemo(() => [...rows].sort(compareRows(sort, dir)), [rows, sort, dir]);
+  const sortedRows = useMemo(() => [...rows].sort(compareRows(sort, dir)), [rows, sort, dir]);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
+
+  // New data, a new sort or a new page size starts again at page 1.
+  useEffect(() => setPage(1), [rows, sort, dir, pageSize]);
+
+  const totalRows = sortedRows.length;
+  const pageCount = Math.max(1, Math.ceil(totalRows / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const pageStart = (currentPage - 1) * pageSize;
+  const visibleRows = sortedRows.slice(pageStart, pageStart + pageSize);
   const hasFilters = Boolean(q) || view !== "ALL";
   const navigate = useNavigate();
 
@@ -244,8 +336,21 @@ export default function InvoiceLedger({ rows, loading, error, onRetry, filters, 
       footer={
         <>
           <span aria-live="polite" className="tabular-nums">
-            {loading ? "Loading invoices…" : `Showing ${pluralize(visibleRows.length, "invoice")}`}
+            {loading
+              ? "Loading invoices…"
+              : totalRows > pageSize
+                ? `Showing ${pageStart + 1}–${pageStart + visibleRows.length} of ${pluralize(totalRows, "invoice")}`
+                : `Showing ${pluralize(totalRows, "invoice")}`}
           </span>
+          {!error && totalRows > PAGE_SIZES[0] ? (
+            <Pagination
+              page={currentPage}
+              pageCount={pageCount}
+              onPage={setPage}
+              pageSize={pageSize}
+              onPageSize={setPageSize}
+            />
+          ) : null}
           <Link
             to={AR_ROUTES.invoiceGeneration}
             className="inline-flex items-center gap-1 rounded font-semibold text-indigo-700 hover:text-indigo-900 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
