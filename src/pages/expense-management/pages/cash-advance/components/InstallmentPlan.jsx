@@ -19,7 +19,7 @@ const num = (v) => Number(v || 0).toLocaleString("en-IN", { minimumFractionDigit
 const fmtDate = (v) => (v ? new Date(v).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "");
 
 const selectClass =
-  "rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-[#0A0082] focus:outline-none focus:ring-2 focus:ring-[#0A0082]/15";
+  "h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm focus:border-[#0A0082] focus:outline-none focus:ring-2 focus:ring-[#0A0082]/15";
 
 /**
  * Finance sets up installments: number of months and the first month. The balance is split evenly (the last month
@@ -64,7 +64,7 @@ export function InstallmentPlanForm({ advanceId, outstanding, currencyCode, payr
 
   return (
     <div className="space-y-4" data-installment-form>
-      <div className="flex flex-wrap items-end gap-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="block text-sm">
           <span className="mb-1 block font-medium text-gray-700">Number of months</span>
           <select className={selectClass} value={count} onChange={(e) => setCount(Number(e.target.value))} aria-label="Number of months">
@@ -81,11 +81,18 @@ export function InstallmentPlanForm({ advanceId, outstanding, currencyCode, payr
             ))}
           </select>
         </label>
-        <p className="pb-2 text-xs text-gray-500">Up to {max} months. Amounts can be changed below.</p>
+        <p className="text-xs text-gray-500 sm:col-span-2">Up to {max} months. Amounts can be changed below.</p>
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-gray-200">
-        <table className="w-full text-sm" data-installment-schedule>
+        <table className="w-full table-fixed text-sm" data-installment-schedule>
+          <colgroup>
+            <col className="w-10" />
+            <col />
+            <col className="w-40" />
+            <col className="w-32" />
+            <col className="w-48" />
+          </colgroup>
           <thead className="bg-gray-50 text-xs font-semibold uppercase tracking-wide text-gray-500">
             <tr>
               <th className="px-3 py-2 text-left">#</th>
@@ -106,7 +113,7 @@ export function InstallmentPlanForm({ advanceId, outstanding, currencyCode, payr
                     min="0"
                     step="0.01"
                     aria-label={`Deduction for ${monthLabel(r.payrollMonth)}`}
-                    className="w-32 rounded-md border border-gray-300 px-2 py-1 text-right tabular-nums focus:border-[#0A0082] focus:outline-none"
+                    className="h-9 w-full max-w-[9rem] rounded-md border border-gray-300 px-2 text-right text-sm tabular-nums focus:border-[#0A0082] focus:outline-none"
                     value={r.amount}
                     onChange={(e) => setAmount(i, e.target.value)}
                     onWheel={(e) => e.currentTarget.blur()}

@@ -5,11 +5,11 @@ import { CheckCircle2, Eye, MessageSquareWarning, XCircle } from "lucide-react";
 import RowActionButton, { RowActions } from "./RowActionButton";
 import { ApprovalStatusBadge } from "./approvalStatus";
 import EmployeeLabel from "./EmployeeLabel";
-import { formatMoney } from "../constants/approvalLabels";
 import { useFinanceQueue } from "@/pages/expense-management/pages/finance/hooks/useFinanceVerification";
 import FinanceReviewPanel from "@/pages/expense-management/pages/finance/components/FinanceReviewPanel";
 import Pagination from "@/components/Pagination/pagination";
 import RequestTypeBadge, { reportTypeOf } from "@/pages/expense-management/components/common/RequestTypeBadge";
+import ReportMoneyCells from "./ReportMoneyCells";
 
 export const FINANCE_APPROVALS_PAGE_SIZE = 20;
 
@@ -92,11 +92,7 @@ export default function FinanceVerificationApprovalsList({ searchTerm = "", excl
               <td className="px-2.5 py-1.5">
                 <ApprovalStatusBadge statusKey="PENDING_FINANCE" />
               </td>
-              <td className="px-2.5 py-1.5 whitespace-nowrap text-right text-xs">
-                <span className="font-semibold text-gray-900">{formatMoney(item.totalAmount, item.currencyCode)}</span>
-              </td>
-              <td className="px-2.5 py-1.5 text-right text-xs text-gray-300" title="Shown for cash advances only">—</td>
-              <td className="px-2.5 py-1.5 text-right text-xs text-gray-300" title="Shown for cash advances only">—</td>
+              <ReportMoneyCells report={item} />
               <td className="px-2.5 py-1.5 text-right text-xs">
                 {/* Finance verifies line by line, so each decision opens the review. */}
                 <RowActions>

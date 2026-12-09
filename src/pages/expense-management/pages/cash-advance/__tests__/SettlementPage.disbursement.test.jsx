@@ -26,7 +26,13 @@ vi.mock('@/pages/expense-management/approval-engine/hooks/useEmployeeDirectory',
 
 // The status filter is a shared Listbox (not a native select): open its trigger, then pick an option.
 const statusTrigger = () => screen.getByText('Status', { selector: 'label' }).parentElement.querySelector('button');
+// The filters sit behind the "Filters" button; open them once.
+const showFilters = () => {
+  const toggle = document.querySelector('[data-filter-toggle]');
+  if (toggle && toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
+};
 const openStatusFilter = async () => {
+  showFilters();
   fireEvent.click(statusTrigger());
   return screen.findByRole('listbox');
 };

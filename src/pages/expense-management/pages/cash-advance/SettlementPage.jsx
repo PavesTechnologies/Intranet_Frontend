@@ -40,7 +40,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useEmployeeDirectory } from "@/pages/expense-management/approval-engine/hooks/useEmployeeDirectory";
 import { settlementTotals, usageShares } from "@/pages/expense-management/pages/cash-advance/settlementFigures";
-import { useAdvanceFigures } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
+import { useAdvanceFigures, isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 import { ExpenseReportLink, UsageBar, UsageLegend } from "@/pages/expense-management/pages/cash-advance/components/AdvanceRowDetails";
 
 const formatMoney = (amount, currencyCode = "INR") => {
@@ -90,7 +90,7 @@ const getEmployeeName = (adv, directory) => {
 // linkable-advance rule in ExpenseReportServiceImpl).
 const LINKABLE_EXPENSE_STATUSES = [
   "DISBURSED", "IN_PROGRESS", "EXPENSE_SUBMITTED", "EXPENSE_VERIFIED",
-  "SETTLEMENT_PENDING", "PARTIALLY_ADJUSTED", "PARTIALLY_SETTLED",
+  "SETTLEMENT_PENDING", "PARTIALLY_ADJUSTED", "PARTIALLY_SETTLED", "OVERDUE",
 ];
 
 // The button is for the advance's own employee only. The backend checks this again when the report is created.
@@ -100,6 +100,7 @@ const signedInEmployeeId = (user) => user?.employeeId ?? user?.employee_id ?? ""
 const canOpenExpenseFor = (adv, user) =>
   Boolean(signedInEmployeeId(user)) &&
   String(adv.employeeId ?? "").trim().toLowerCase() === String(signedInEmployeeId(user)).trim().toLowerCase() &&
+  isPaidOut(adv) &&
   LINKABLE_EXPENSE_STATUSES.includes((adv.status || "").toUpperCase()) &&
   Number(adv.outstandingBalance ?? 0) > 0;
 
@@ -333,6 +334,8 @@ export default function SettlementPage() {
           "UNDER_REVIEW", "UNDER REVIEW",
           "APPROVED", "EXPENSE_VERIFIED",
           "SETTLEMENT_PENDING", "SETTLEMENT PENDING", "PARTIALLY_SETTLED", "PARTIALLY_ADJUSTED",
+          // Overdue: the employee still holds the money past the settle-by date, the advances Finance most needs here.
+          "OVERDUE",
           "CLOSED", "SETTLED", "ADJUSTED"
         ].includes((a.status || "").toUpperCase())
       );
@@ -713,6 +716,8 @@ export default function SettlementPage() {
                   const f = figuresOf(adv);
                   const cur = adv.currencyCode || "INR";
                   const pending = !isLoaded(adv);
+                  // No cash went out (whatever the status says): nothing to settle, recover or call outstanding.
+                  const notDisbursed = !isSettled && !pending && !f.paidOut;
                   // Not paid out yet (e.g. approved, waiting to disburse): later figures do not exist yet.
                   const cell = (value) =>
                     pending ? <span className="text-gray-300">…</span> : !f.paidOut ? <span className="text-[11px] font-normal text-gray-400">Not paid yet</span> : formatMoney(value, cur);
@@ -776,7 +781,9 @@ export default function SettlementPage() {
                       <td className="py-3 px-4 whitespace-nowrap">
                         <span
                           className={`px-2.5 py-1 text-[11px] font-semibold rounded-full border ${
-                            isSettled
+                            notDisbursed
+                              ? "bg-amber-50 text-amber-700 border-amber-200"
+                              : isSettled
                               ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                               : statusUpper === "SETTLEMENT_PENDING" || statusUpper === "PARTIALLY_SETTLED"
                               ? "bg-amber-50 text-amber-700 border-amber-200"
@@ -791,7 +798,9 @@ export default function SettlementPage() {
                               : "bg-indigo-50 text-indigo-700 border-indigo-200"
                           }`}
                         >
-                          {isSettled
+                          {notDisbursed
+                            ? "Not disbursed"
+                            : isSettled
                             ? "Closed"
                             : statusUpper === "SETTLEMENT_PENDING" || statusUpper === "PARTIALLY_SETTLED"
                             ? "Settlement Pending"
@@ -844,7 +853,7 @@ export default function SettlementPage() {
                                   Disburse
                                 </Button>
                               )}
-                              {!isSettled && statusUpper !== "APPROVED" && (() => {
+                              {!isSettled && !notDisbursed && statusUpper !== "APPROVED" && (() => {
                                 const lockKind = settlementLocks[adv.advanceId || adv.id]?.kind;
                                 const locked = Boolean(lockKind);
                                 return (

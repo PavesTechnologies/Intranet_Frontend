@@ -18,7 +18,7 @@ import CashAdvanceApprovalPanel from "@/pages/expense-management/pages/cash-adva
 import DecisionNotice from "@/pages/expense-management/pages/cash-advance/components/DecisionNotice";
 import { openLinkedReports } from "@/pages/expense-management/pages/cash-advance/settlementFigures";
 import AdvanceMoneySummary from "@/pages/expense-management/pages/cash-advance/components/AdvanceMoneySummary";
-import { figuresForAdvance } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
+import { figuresForAdvance, isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 import MyDeductionSchedule from "@/pages/expense-management/pages/cash-advance/components/MyDeductionSchedule";
 import { canApproveAdvance } from "@/pages/expense-management/approval-engine/components/CashAdvanceApprovalsList";
 import {
@@ -418,7 +418,7 @@ export default function CashAdvanceDetailPage() {
             />
           )}
 
-          {!isApprovalView && !isSettlementView && ["DISBURSED", "IN_PROGRESS", "EXPENSE_SUBMITTED", "EXPENSE_VERIFIED", "SETTLEMENT_PENDING", "PARTIALLY_ADJUSTED", "PARTIALLY_SETTLED"].includes(status) && Number(outstanding) > 0 && (
+          {!isApprovalView && !isSettlementView && ["DISBURSED", "IN_PROGRESS", "EXPENSE_SUBMITTED", "EXPENSE_VERIFIED", "SETTLEMENT_PENDING", "PARTIALLY_ADJUSTED", "PARTIALLY_SETTLED", "OVERDUE"].includes(status) && isPaidOut(advance) && Number(outstanding) > 0 && (
             <div>
               {/* An advance gets one expense report: open it to add expenses, or create it the first time. */}
               <Button

@@ -9,6 +9,8 @@ import EmployeeLabel from "./EmployeeLabel";
 import RowActionButton, { RowActions } from "./RowActionButton";
 import { ApprovalStatusBadge, suppStatusKey } from "./approvalStatus";
 import { formatMoney } from "../constants/approvalLabels";
+import SplitHint from "@/pages/expense-management/components/common/SplitHint";
+import { WithHint } from "./ReportMoneyCells";
 import {
   SUPP_STATUS,
   SUPP_STATUS_LABEL,
@@ -24,53 +26,47 @@ const APPROVED_STATUSES = ["APPROVED", "PAYMENT_PENDING", "SETTLED"];
 const REJECTED_STATUSES = ["MANAGER_REJECTED", "FINANCE_REJECTED"];
 const num = (v) => Number(v) || 0;
 
-/** Approved column: the claim total once approved (claims are approved in full), otherwise where the decision stands. */
+const claimSplit = (c) => {
+  const total = num(c.totalAmount);
+  const offset = num(c.advanceOffsetAmount);
+  return { total, offset, toPay: Math.max(0, Math.round((total - offset) * 100) / 100) };
+};
+
+/** Requested column: what the claim asks for (its total). */
+export const claimRequestedCell = (c) => (
+  <span className="font-semibold tabular-nums text-gray-900">{formatMoney(c.totalAmount, c.currencyCode)}</span>
+);
+
+/** Approved column: that amount once approved (claims are approved in full), otherwise where the decision stands. */
 export const claimApprovedCell = (c) => {
   const status = String(c.status || "").toUpperCase();
   if (APPROVED_STATUSES.includes(status)) {
-    return (
-      <>
-        <span className="font-semibold text-emerald-700">{formatMoney(c.totalAmount, c.currencyCode)}</span>
-        <span className="block text-[10px] text-gray-500">In full</span>
-      </>
-    );
+    return <span className="font-semibold tabular-nums text-emerald-700">{formatMoney(c.totalAmount, c.currencyCode)}</span>;
   }
-  if (REJECTED_STATUSES.includes(status)) return <span className="text-rose-600">Rejected</span>;
-  if (status === "CANCELLED") return <span className="text-gray-400">Cancelled</span>;
-  return <span className="text-gray-400">Awaiting decision</span>;
+  if (REJECTED_STATUSES.includes(status)) return <span className="text-[11px] text-rose-600">Rejected</span>;
+  if (status === "CANCELLED") return <span className="text-[11px] text-gray-400">Cancelled</span>;
+  return <span className="text-[11px] text-gray-400">Not yet</span>;
 };
 
 /**
- * Paid column: what AP paid, and any part set against a carried-forward cash advance instead of being paid out.
- * Before Finance approves, nothing is paid.
+ * Total column: the whole claim, with the split behind the info icon (set against the advance, paid to you, with AP or
+ * still to pay), the same as the expense rows.
  */
-export const claimPaidCell = (c) => {
-  const offset = num(c.advanceOffsetAmount);
-  const cashPart = Math.max(0, num(c.totalAmount) - offset);
+export const claimTotalCell = (c) => {
+  const { total, offset, toPay } = claimSplit(c);
   const payment = String(c.paymentStatus || "").toUpperCase();
-  const advanceNote = offset > 0 && (
-    <span className="block text-[10px] text-violet-700">{formatMoney(offset, c.currencyCode)} set against advance</span>
+  const parts = [
+    offset > 0 && { key: "advance", label: "Covered by cash advance", amount: offset, dot: "advance" },
+    payment === "PAID" && toPay > 0 && { key: "paid", label: "Paid by AP", amount: toPay, dot: "paid" },
+    payment === "REQUESTED" && toPay > 0 && { key: "ap", label: "With AP", amount: toPay, dot: "due" },
+    !["PAID", "REQUESTED"].includes(payment) && toPay > 0 && { key: "due", label: "Still to pay (AP)", amount: toPay, dot: "due" },
+  ].filter(Boolean);
+  const hint = offset > 0 || payment === "PAID" || payment === "REQUESTED" ? <SplitHint parts={parts} label="Where the money goes" total={total} /> : null;
+  return (
+    <WithHint hint={hint}>
+      <span className="font-semibold tabular-nums text-gray-900">{formatMoney(total, c.currencyCode)}</span>
+    </WithHint>
   );
-  if (payment === "PAID") {
-    return (
-      <>
-        <span className="font-semibold text-gray-900">{formatMoney(cashPart, c.currencyCode)}</span>
-        {advanceNote}
-      </>
-    );
-  }
-  if (payment === "REQUESTED") {
-    return (
-      <>
-        <span className="text-amber-700">With AP</span>
-        {advanceNote}
-      </>
-    );
-  }
-  if (String(c.status || "").toUpperCase() === "SETTLED" && offset > 0) {
-    return <span className="text-violet-700">Set against advance</span>;
-  }
-  return <span className="text-gray-400">Not paid</span>;
 };
 
 /** Says why a review queue could not load. A 403 names the missing permission, so the cause is clear to the user. */
@@ -251,25 +247,25 @@ export default function SupplementaryApprovalsList({
             <td className="px-2.5 py-1.5 text-left whitespace-nowrap">
               <ApprovalStatusBadge statusKey={suppStatusKey(c.status)} />
             </td>
-            <td className="px-2.5 py-1.5 text-right font-semibold text-gray-900 whitespace-nowrap text-xs">
-              {formatMoney(c.totalAmount, c.currencyCode)}
+            <td className="px-2.5 py-1.5 text-right whitespace-nowrap text-xs" data-supp-requested>
+              {claimRequestedCell(c)}
             </td>
             <td className="px-2.5 py-1.5 text-right whitespace-nowrap text-xs" data-supp-approved>
               {claimApprovedCell(c)}
             </td>
-            <td className="px-2.5 py-1.5 text-right whitespace-nowrap text-xs" data-supp-paid>
-              {claimPaidCell(c)}
+            <td className="px-2.5 py-1.5 text-right whitespace-nowrap text-xs" data-supp-total>
+              {claimTotalCell(c)}
             </td>
             <td className="px-2.5 py-1.5 text-right whitespace-nowrap">
               <RowActions>
                 <RowActionButton tone="view" icon={Eye} label={`View ${c.claimNumber}`} title="View the claim" onClick={() => openClaim(c)} />
-                {isPending && (<>
-                <RowActionButton tone="approve" icon={CheckCircle2} label={`Approve ${c.claimNumber}`} title="Approve" disabled={busy} onClick={() => approve(c)} />
-                <RowActionButton tone="clarify" icon={MessageSquareWarning} label={`Ask for clarification on ${c.claimNumber}`} title="Ask for clarification"
-                  disabled={busy} onClick={() => setPending({ claim: c, decision: "clarify" })} />
-                <RowActionButton tone="reject" icon={XCircle} label={`Reject ${c.claimNumber}`} title="Reject" disabled={busy}
-                  onClick={() => setPending({ claim: c, decision: "reject" })} />
-                </>)}
+                {/* The same four icons on every row; once decided they stay, greyed out, like the other approval rows. */}
+                <RowActionButton tone="approve" icon={CheckCircle2} label={`Approve ${c.claimNumber}`} title={isPending ? "Approve" : "Already decided"}
+                  disabled={!isPending || busy} onClick={() => approve(c)} />
+                <RowActionButton tone="clarify" icon={MessageSquareWarning} label={`Ask for clarification on ${c.claimNumber}`} title={isPending ? "Ask for clarification" : "Already decided"}
+                  disabled={!isPending || busy} onClick={() => setPending({ claim: c, decision: "clarify" })} />
+                <RowActionButton tone="reject" icon={XCircle} label={`Reject ${c.claimNumber}`} title={isPending ? "Reject" : "Already decided"}
+                  disabled={!isPending || busy} onClick={() => setPending({ claim: c, decision: "reject" })} />
               </RowActions>
             </td>
           </tr>

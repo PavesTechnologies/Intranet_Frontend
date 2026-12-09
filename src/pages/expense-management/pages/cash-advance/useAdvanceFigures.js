@@ -11,9 +11,17 @@ const NOT_PAID_OUT = [
 
 const NOT_LIVE = ["DRAFT", "REJECTED", "CANCELLED"];
 
-/** True once cash has gone out on the advance, so disbursed, owed, consumed and the rest have a value. */
-export const isPaidOut = (advance) =>
-  Number(advance?.disbursedAmount) > 0 || !NOT_PAID_OUT.includes(String(advance?.status || "").toUpperCase());
+/**
+ * True once cash has gone out on the advance, so disbursed, owed, consumed and the rest have a value. The disbursement
+ * record decides when the advance carries it: a status alone (e.g. OVERDUE on an advance that was never disbursed) does
+ * not mean the employee received any cash. Rows without disbursement fields fall back to the status.
+ */
+export const isPaidOut = (advance) => {
+  if (!advance) return false;
+  if (Number(advance.disbursedAmount) > 0 || advance.disbursedAt) return true;
+  if ("disbursedAt" in advance || "disbursedAmount" in advance) return false;
+  return !NOT_PAID_OUT.includes(String(advance.status || "").toUpperCase());
+};
 
 /**
  * The money of one advance for display. Before cash is paid out, only the requested amount, and the approved amount
