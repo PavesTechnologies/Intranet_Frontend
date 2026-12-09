@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, ArrowLeft, DollarSign, Send } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
@@ -13,6 +13,7 @@ import SettleBalancePanel from "@/pages/expense-management/pages/cash-advance/co
 import MoneyMovements from "@/pages/expense-management/pages/cash-advance/components/MoneyMovements";
 import { SETTLEMENT_LOCK, useSettlementLock } from "@/pages/expense-management/pages/cash-advance/components/settlementLock";
 import CashAdvanceWorkflowStepper from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceWorkflowStepper";
+import RequestCardForTrip from "@/pages/expense-management/components/expense-reports/RequestCardForTrip";
 import CashAdvanceAdjustmentCard from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceAdjustmentCard";
 import CashAdvanceApprovalPanel from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceApprovalPanel";
 import DecisionNotice from "@/pages/expense-management/pages/cash-advance/components/DecisionNotice";
@@ -110,9 +111,13 @@ export default function CashAdvanceDetailPage() {
     };
   }, [advance?.advanceId, advanceId]);
   const [loading, setLoading] = useState(true);
+  // Set once the advance has loaded. After that, a refresh (e.g. after an action) runs in the background:
+  // the page stays on screen, so open panels keep their state and a failed refresh doesn't turn into "not found".
+  const loadedIdRef = useRef(null);
 
   const fetchAdvance = useCallback(async () => {
-    setLoading(true);
+    const isRefresh = loadedIdRef.current === advanceId;
+    if (!isRefresh) setLoading(true);
 
     // Only a failure to load the advance itself means "not found". A failed settlement or utilization call keeps the
     // page open and shows the server's message, so the real cause is visible.
@@ -121,12 +126,17 @@ export default function CashAdvanceDetailPage() {
       response = await cashAdvanceApi.getById(advanceId);
     } catch (error) {
       console.error("Failed to load cash advance:", error);
+      if (isRefresh) {
+        showStatusToast(error.response?.data?.message || "Could not refresh the cash advance", "error", 8000);
+        return;
+      }
       // Show the server's reason (for example, a permission message) instead of implying the record is missing.
       setLoadError(error.response?.data?.message || "Cash advance not found.");
       setAdvance(null);
       setLoading(false);
       return;
     }
+    loadedIdRef.current = advanceId;
 
     setLoadError("");
     setAdvance(response?.data?.data ?? response?.data ?? null);
@@ -227,9 +237,15 @@ export default function CashAdvanceDetailPage() {
           </div>
         </div>
 
-        <Button variant="outline" onClick={() => navigate(backPath)} className="shrink-0 text-xs">
-          <ArrowLeft size={13} className="mr-1.5" /> {backLabel}
-        </Button>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {/* Only on the owner's own view; the server also refuses anyone else */}
+          {!isApprovalView && !isSettlementView && !!user?.employeeId && user.employeeId === advance.employeeId && (
+            <RequestCardForTrip tripType="CASH_ADVANCE" tripId={advance.advanceId || advanceId} />
+          )}
+          <Button variant="outline" onClick={() => navigate(backPath)} className="shrink-0 text-xs">
+            <ArrowLeft size={13} className="mr-1.5" /> {backLabel}
+          </Button>
+        </div>
       </div>
 
       {closedWithBalance && (

@@ -284,15 +284,17 @@ export default function CustomerFollowUps() {
             ? "Loading…"
             : `${list.totalElements} follow-up${list.totalElements === 1 ? "" : "s"}${s?.asOfDate ? ` · due classification as of ${formatDisplayDate(s.asOfDate)}` : ""}`
         }
-        wideToolbar
+        stackedToolbar
+        headerAction={hasFilters && <ARClearFiltersButton onClick={() => setSearchParams({}, { replace: true })} />}
         toolbar={
-          <div className="flex w-full flex-wrap items-center justify-end gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8">
             <FilterSelect
               id="fu-status"
               label="Status"
               value={filters.status}
               onChange={(v) => setFilters({ status: v })}
               options={[{ value: "", label: "All statuses" }, ...Object.values(FOLLOW_UP_STATUS).map((v) => ({ value: v, label: followUpLabel(v) }))]}
+              className="min-w-0"
             />
             <FilterSelect
               id="fu-due"
@@ -300,16 +302,17 @@ export default function CustomerFollowUps() {
               value={filters.due}
               onChange={(v) => setFilters({ due: v })}
               options={[{ value: "", label: "Any due date" }, ...Object.values(FOLLOW_UP_DUE).map((v) => ({ value: v, label: followUpLabel(v) }))]}
+              className="min-w-0"
             />
-            <FilterSelect id="fu-customer" label="Customer" value={filters.customerId} onChange={(v) => setFilters({ customerId: v })} options={customerOptions} className="min-w-[160px] max-w-[220px]" />
-            <FilterSelect id="fu-assignee" label="Assigned to" value={filters.assignedTo} onChange={(v) => setFilters({ assignedTo: v })} options={assigneeOptions} />
-            <label className="flex items-center gap-1 text-xs text-slate-500">
-              From
-              <input type="date" aria-label="Scheduled from" value={filters.scheduledFrom} onChange={(e) => setFilters({ scheduledFrom: e.target.value })} className="h-10 rounded-lg border border-gray-300 px-2 text-sm" />
+            <FilterSelect id="fu-customer" label="Customer" value={filters.customerId} onChange={(v) => setFilters({ customerId: v })} options={customerOptions} className="min-w-0" />
+            <FilterSelect id="fu-assignee" label="Assigned to" value={filters.assignedTo} onChange={(v) => setFilters({ assignedTo: v })} options={assigneeOptions} className="min-w-0" />
+            <label className="flex h-10 min-w-0 items-center gap-2 rounded-lg border border-gray-300 bg-white pl-3 pr-2 text-xs text-slate-500 shadow-sm focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20">
+              <span className="shrink-0">From</span>
+              <input type="date" aria-label="Scheduled from" value={filters.scheduledFrom} onChange={(e) => setFilters({ scheduledFrom: e.target.value })} className="min-w-0 flex-1 bg-transparent text-sm text-gray-700 outline-none" />
             </label>
-            <label className="flex items-center gap-1 text-xs text-slate-500">
-              To
-              <input type="date" aria-label="Scheduled to" value={filters.scheduledTo} onChange={(e) => setFilters({ scheduledTo: e.target.value })} className="h-10 rounded-lg border border-gray-300 px-2 text-sm" />
+            <label className="flex h-10 min-w-0 items-center gap-2 rounded-lg border border-gray-300 bg-white pl-3 pr-2 text-xs text-slate-500 shadow-sm focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20">
+              <span className="shrink-0">To</span>
+              <input type="date" aria-label="Scheduled to" value={filters.scheduledTo} onChange={(e) => setFilters({ scheduledTo: e.target.value })} className="min-w-0 flex-1 bg-transparent text-sm text-gray-700 outline-none" />
             </label>
             <FilterSelect
               id="fu-sort"
@@ -317,6 +320,7 @@ export default function CustomerFollowUps() {
               value={filters.sortBy || "scheduledDate"}
               onChange={(v) => setFilters({ sortBy: v })}
               options={FOLLOW_UP_SORTS.map((o) => ({ value: o.value, label: `Sort: ${o.label}` }))}
+              className="min-w-0"
             />
             <FilterSelect
               id="fu-direction"
@@ -327,9 +331,8 @@ export default function CustomerFollowUps() {
                 { value: "ASC", label: "Ascending" },
                 { value: "DESC", label: "Descending" },
               ]}
-              className="min-w-[120px]"
+              className="min-w-0"
             />
-            {hasFilters && <ARClearFiltersButton onClick={() => setSearchParams({}, { replace: true })} />}
           </div>
         }
         footer={

@@ -6,14 +6,14 @@ import { PIPELINE_STAGE_LABELS } from "../../utils/taxPipeline";
 
 const STATUS_BADGE_CLASSES = {
   UPCOMING: "bg-slate-50 text-slate-600 ring-slate-200",
-  READY_FOR_TAX: "bg-amber-50 text-amber-700 ring-amber-200",
+  TAXABLE: "bg-amber-50 text-amber-700 ring-amber-200",
   TAX_CALCULATED: "bg-indigo-50 text-indigo-700 ring-indigo-200",
   INVOICED: "bg-emerald-50 text-emerald-700 ring-emerald-200",
 };
 
 const STATUS_DOT_CLASSES = {
   UPCOMING: "bg-slate-400",
-  READY_FOR_TAX: "bg-amber-500",
+  TAXABLE: "bg-amber-500",
   TAX_CALCULATED: "bg-indigo-500",
   INVOICED: "bg-emerald-500",
 };

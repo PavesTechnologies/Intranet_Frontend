@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Button from "@/components/Button/Button";
 import { Fonts } from "@/components/Fonts/Fonts";
 
@@ -23,6 +23,12 @@ export default function CommentPromptModal({
   isLoading,
 }) {
   const [comment, setComment] = useState(initialValue);
+
+  // The modal stays mounted while closed, so start every opening from initialValue;
+  // otherwise the last report's reason is pre-filled for the next one.
+  useEffect(() => {
+    if (isOpen) setComment(initialValue);
+  }, [isOpen, initialValue]);
 
   if (!isOpen) return null;
 

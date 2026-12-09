@@ -19,6 +19,7 @@ import AdvanceCalculationPreview from "@/pages/expense-management/pages/cash-adv
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
+import { corporateCardApi, errorMessage as cardErrorMessage } from "@/pages/expense-management/api/corporateCardApi";
 import { lookupService } from "@/pages/expense-management/api/expenseReportsApi";
 
 /* Required label */
@@ -131,7 +132,7 @@ const isOverdueAdvance = (advance) => {
 const SETTLEMENT_WINDOW_DAYS = 30;
 
 // Advances are requested in whole blocks of this amount. Keep in step with the server's ADVANCE_ROUND_BLOCK.
-const ADVANCE_ROUND_BLOCK = 500;
+export const ADVANCE_ROUND_BLOCK = 500;
 
 /** Today on the employee's calendar, as yyyy-mm-dd. Dates on or before this are refused. */
 const todayIso = () => toIsoDate(new Date());
@@ -244,6 +245,9 @@ export default function RequestAdvancePage() {
 
   if (initialFormRef.current === null) initialFormRef.current = formData;
 
+  // A company card is asked for before the trip, so the option is hidden once the trip end date is in the past.
+  const cardOffered = !formData.expectedTripEndDate || String(formData.expectedTripEndDate).slice(0, 10) >= todayIso();
+
   const [errors, setErrors] = useState({});
   // Request type and the justification for a separate advance. The total and the cash are calculated by the server.
   const [requestType, setRequestType] = useState(ADVANCE_TYPE.COMPLETE_NEW);
@@ -281,6 +285,10 @@ export default function RequestAdvancePage() {
   }, [requestType, formData.amount, formData.currencyId]);
 
   const [submitting, setSubmitting] = useState(false);
+  // "Also request a company card": sent for the new advance right after it is submitted, so Finance assigns the
+  // card already linked to this advance. A failure here never undoes the advance.
+  const [wantCard, setWantCard] = useState(false);
+  const [cardNote, setCardNote] = useState("");
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
 
@@ -990,10 +998,24 @@ export default function RequestAdvancePage() {
       keepDraftRef.current = true;
       draftIdRef.current = null;
 
+      let cardProblem = null;
+      if (wantCard && cardOffered) {
+        try {
+          await corporateCardApi.requestCard({ tripType: "CASH_ADVANCE", tripId: advanceId, note: cardNote.trim() || null });
+        } catch (cardErr) {
+          cardProblem = cardErrorMessage(cardErr, "The company card request could not be sent.");
+        }
+      }
+
       showStatusToast(
-        "Cash advance request submitted for approval.",
+        wantCard && cardOffered && !cardProblem
+          ? "Cash advance submitted for approval. Your company card request goes to your reporting manager first, then to Finance."
+          : "Cash advance request submitted for approval.",
         "success"
       );
+      if (cardProblem) {
+        showStatusToast(`${cardProblem} You can ask again from the advance's page (Request company card).`, "error", 10000);
+      }
 
       setConfirmSubmitOpen(false);
       navigate("/expense-management/cash-advance/my");
@@ -1470,6 +1492,40 @@ export default function RequestAdvancePage() {
           placeholder="Add any additional information."
           rows={3}
         />
+
+        {/* Company card for this trip (optional), requested together with the advance */}
+        {cardOffered && (
+          <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs text-gray-600">
+            <label className="flex cursor-pointer items-start gap-2">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[#0A0082]"
+                checked={wantCard}
+                onChange={(e) => setWantCard(e.target.checked)}
+                disabled={submitting}
+              />
+              <span>
+                <span className="block text-sm font-medium text-gray-800">Also request a company card for this trip</span>
+                Finance is asked when you submit, and assigns the card linked to this advance. Card spend is paid by the
+                company: it is not reimbursed to you and does not use up this advance.
+              </span>
+            </label>
+            {wantCard && (
+              <div className="mt-2">
+                <FormTextArea
+                  label={<OptionalLabel>Note for Finance about the card</OptionalLabel>}
+                  name="cardNote"
+                  value={cardNote}
+                  onChange={(e) => setCardNote(e.target.value)}
+                  maxLength={500}
+                  rows={2}
+                  disabled={submitting}
+                  placeholder="e.g. Need it from 5 Dec for hotel and cab bookings"
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Overdue Error */}
         {errors.overdue && (

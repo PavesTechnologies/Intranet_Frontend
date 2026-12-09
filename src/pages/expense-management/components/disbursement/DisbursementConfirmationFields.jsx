@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
-import { DISBURSEMENT_MODE, DISBURSEMENT_MODE_OPTIONS } from "./disbursementConfirmation";
+import { DISBURSEMENT_MODE, DISBURSEMENT_MODE_OPTIONS, localTodayIso } from "./disbursementConfirmation";
 import { fileInputClass } from "@/pages/expense-management/components/common/fileInputClass";
 
 const inputClass =
@@ -41,7 +41,8 @@ export default function DisbursementConfirmationFields({
   values,
   errors = {},
   onFieldChange,
-  modes = [DISBURSEMENT_MODE.CASH, DISBURSEMENT_MODE.BANK_TRANSFER, DISBURSEMENT_MODE.UPI, DISBURSEMENT_MODE.COMPANY_CARD],
+  // Disbursements go to the employee electronically: no Cash. Repayment and settlement screens pass their own list.
+  modes = [DISBURSEMENT_MODE.BANK_TRANSFER, DISBURSEMENT_MODE.UPI, DISBURSEMENT_MODE.COMPANY_CARD],
   // Called with the fields read from a payment screenshot (for example, to fill the amount).
   onScreenshotRead,
 }) {
@@ -135,6 +136,7 @@ export default function DisbursementConfirmationFields({
             <input
               id="disb-transfer-date"
               type="date"
+              max={localTodayIso()}
               className={inputClass}
               value={values.transferDate}
               onChange={set("transferDate")}
@@ -185,6 +187,7 @@ export default function DisbursementConfirmationFields({
             <input
               id="disb-upi-date"
               type="date"
+              max={localTodayIso()}
               className={inputClass}
               value={values.transferDate}
               onChange={set("transferDate")}

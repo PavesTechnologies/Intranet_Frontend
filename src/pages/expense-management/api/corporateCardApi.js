@@ -24,15 +24,51 @@ export const corporateCardApi = {
   changeStatus: (cardId, status, reason) => api.put(`${ADMIN}/${cardId}/status`, { status, reason }, config()).then(unwrap),
   assign: (cardId, payload) => api.post(`${ADMIN}/${cardId}/assign`, payload, config()).then(unwrap),
   unassign: (cardId, payload) => api.post(`${ADMIN}/${cardId}/unassign`, payload, config()).then(unwrap),
+  // Set, change or remove (both ids null) the trip of the card's current holder, without taking the card back.
+  linkTrip: (cardId, payload) => api.put(`${ADMIN}/${cardId}/trip`, payload, config()).then(unwrap),
   history: (cardId) => api.get(`${ADMIN}/${cardId}/assignments`, config()).then(unwrap),
+  // The employee's open trips (expense reports and cash advances) a card can be given for.
+  tripOptions: (employeeId) => api.get(`${ADMIN}/trip-options`, config({ employeeId })).then(unwrap),
 
   // Employee: own cards, or the report owner's cards. With a date, each card says if it can be used that day.
   myCards: ({ reportId, date } = {}) =>
     api.get("/xms/employee/corporate-cards", config({ reportId: reportId || undefined, date: date || undefined })).then(unwrap),
 
+  // Employee: ask Finance for a card for one of their trips (tripType EXPENSE_REPORT | CASH_ADVANCE).
+  requestStatus: (tripType, tripId) =>
+    api.get("/xms/employee/corporate-cards/requests", config({ tripType, tripId })).then(unwrap),
+  requestCard: (payload) => api.post("/xms/employee/corporate-cards/requests", payload, config()).then(unwrap),
+  // Employee: their own open cash advances (trip not ended) a card can be requested for.
+  requestableAdvances: () => api.get("/xms/employee/corporate-cards/requests/advances", config()).then(unwrap),
+  // Employee: ask for a card for an upcoming trip that has no report or advance yet; and their recent requests.
+  requestUpcomingTrip: (payload) => api.post("/xms/employee/corporate-cards/requests/planned", payload, config()).then(unwrap),
+  // Employee: "I've handed this card back" - Finance is notified and confirms by unassigning.
+  reportHandedBack: (assignmentId, note) =>
+    api.post(`/xms/employee/corporate-cards/${assignmentId}/handed-back`, { note: note || null }, config()).then(unwrap),
+  myUpcomingTripRequests:() => api.get("/xms/employee/corporate-cards/requests/planned", config()).then(unwrap),
+  // Finance: employees' card requests still waiting for a card.
+  pendingRequests: () => api.get(`${ADMIN}/requests`, config()).then(unwrap),
+  // Finance: one upcoming-trip request, opened from the notification.
+  cardRequest: (requestId) => api.get(`${ADMIN}/requests/${requestId}`, config()).then(unwrap),
+
   // Manager: cards their direct reports hold now.
   teamCards: () => api.get("/xms/manager/corporate-cards", config()).then(unwrap),
+  // Reporting manager: card requests from direct reports waiting for their approval (approved ones go to Finance).
+  managerRequests: () => api.get("/xms/manager/corporate-cards/requests", config()).then(unwrap),
+  approveRequest: (requestId, note) =>
+    api.post(`/xms/manager/corporate-cards/requests/${requestId}/approve`, { note: note || null }, config()).then(unwrap),
+  rejectRequest: (requestId, reason) =>
+    api.post(`/xms/manager/corporate-cards/requests/${requestId}/reject`, { note: reason }, config()).then(unwrap),
 };
+
+/**
+ * What the employee is told once a card request is sent. It goes to the reporting manager first; with no manager on
+ * record (or for a reminder after the manager approved) it goes straight to Finance.
+ */
+export const requestSentMessage = (stage, what = "this trip") =>
+  stage === "PENDING_FINANCE"
+    ? `Finance has been asked for a company card for ${what}.`
+    : `Your reporting manager has been asked to approve a company card for ${what}. Once approved, it goes to Finance.`;
 
 export const errorMessage = (err, fallback) =>
   err?.response?.data?.message || err?.response?.data?.detail || fallback;
@@ -61,6 +97,21 @@ export const formatCardDate = (iso) => {
   if (!iso) return "—";
   const d = new Date(`${iso}T00:00:00`);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+};
+
+export const TRIP_TYPE_LABELS = { EXPENSE_REPORT: "Expense report", CASH_ADVANCE: "Cash advance" };
+
+/** "ER-101 · Client visit Pune" for a trip; "Trip removed" when its report or advance was deleted. */
+export const tripLabel = (trip) => {
+  if (!trip) return "";
+  if (trip.removed) return "Trip removed";
+  return [trip.reference, trip.title].filter(Boolean).join(" · ") || TRIP_TYPE_LABELS[trip.type] || "Trip";
+};
+
+/** "05 Dec 2026 – 09 Dec 2026", or "" when the trip has no dates. */
+export const tripDates = (trip) => {
+  if (!trip?.startDate && !trip?.endDate) return "";
+  return `${formatCardDate(trip.startDate)} – ${formatCardDate(trip.endDate)}`;
 };
 
 export const todayIso = () => {

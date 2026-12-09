@@ -41,13 +41,12 @@ const selectStatus = async (optionName) => {
   fireEvent.click(await screen.findByRole('option', { name: optionName }));
 };
 
-// Finance must record how the money went out before the advance can be disbursed.
-const fillCashConfirmation = () => {
-  fireEvent.change(screen.getByLabelText(/disbursement mode/i), { target: { value: 'CASH' } });
-  fireEvent.change(screen.getByLabelText(/received by/i), { target: { value: 'John Doe' } });
-  fireEvent.change(screen.getByLabelText(/signed acknowledgment/i), {
-    target: { files: [new File(['ack'], 'ack.pdf', { type: 'application/pdf' })] },
-  });
+// Finance must record how the money went out before the advance can be disbursed. Cash is not offered.
+const fillDisbursementConfirmation = () => {
+  fireEvent.change(screen.getByLabelText(/disbursement mode/i), { target: { value: 'BANK_TRANSFER' } });
+  fireEvent.change(screen.getByLabelText(/transaction reference/i), { target: { value: 'UTR123' } });
+  fireEvent.change(screen.getByLabelText(/transfer date/i), { target: { value: '2026-10-14' } });
+  fireEvent.change(screen.getByLabelText(/transfer details/i), { target: { value: 'HDFC, acc ending 4321' } });
 };
 
 function renderWithProviders(ui) {
@@ -125,15 +124,11 @@ describe('SettlementPage - EP04-S3: Finance Disbursement', () => {
       expect(cashAdvanceApi.disburse).not.toHaveBeenCalled();
     });
 
-    it('requires the signed acknowledgment for cash', async () => {
+    it('does not offer cash as a disbursement mode', async () => {
       await openDisburseDialog();
-      fireEvent.change(screen.getByLabelText(/disbursement mode/i), { target: { value: 'CASH' } });
-      fireEvent.change(screen.getByLabelText(/received by/i), { target: { value: 'John Doe' } });
-
-      fireEvent.click(screen.getByRole('button', { name: /confirm disburse/i }));
-
-      expect(await screen.findByText('Upload the signed acknowledgment.')).toBeInTheDocument();
-      expect(cashAdvanceApi.disburse).not.toHaveBeenCalled();
+      const modes = [...screen.getByLabelText(/disbursement mode/i).querySelectorAll('option')].map((o) => o.value);
+      expect(modes).not.toContain('CASH');
+      expect(modes).toEqual(expect.arrayContaining(['BANK_TRANSFER', 'UPI']));
     });
 
     it('records bank transfer details without a cash acknowledgment', async () => {
@@ -260,7 +255,7 @@ describe('SettlementPage - EP04-S3: Finance Disbursement', () => {
         fireEvent.click(disburseButton);
       });
 
-      fillCashConfirmation();
+      fillDisbursementConfirmation();
       const confirmButton = screen.getByRole('button', { name: /confirm disburse/i });
       fireEvent.click(confirmButton);
 
@@ -283,7 +278,7 @@ describe('SettlementPage - EP04-S3: Finance Disbursement', () => {
         fireEvent.click(disburseButton);
       });
 
-      fillCashConfirmation();
+      fillDisbursementConfirmation();
       const confirmButton = screen.getByRole('button', { name: /confirm disburse/i });
       fireEvent.click(confirmButton);
 
@@ -306,7 +301,7 @@ describe('SettlementPage - EP04-S3: Finance Disbursement', () => {
         fireEvent.click(disburseButton);
       });
 
-      fillCashConfirmation();
+      fillDisbursementConfirmation();
       const confirmButton = screen.getByRole('button', { name: /confirm disburse/i });
       fireEvent.click(confirmButton);
 
@@ -359,7 +354,7 @@ describe('SettlementPage - EP04-S3: Finance Disbursement', () => {
         fireEvent.click(disburseButton);
       });
 
-      fillCashConfirmation();
+      fillDisbursementConfirmation();
       const confirmButton = screen.getByRole('button', { name: /confirm disburse/i });
       fireEvent.click(confirmButton);
 

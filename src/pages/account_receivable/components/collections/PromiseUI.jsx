@@ -122,7 +122,7 @@ export function FilterSelect({ id, label, value, onChange, options, className = 
       <label htmlFor={id} className="sr-only">
         {label}
       </label>
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={selectClass}>
+      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={`${selectClass} w-full truncate pr-8`}>
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}

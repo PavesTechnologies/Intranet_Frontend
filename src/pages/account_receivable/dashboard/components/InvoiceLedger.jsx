@@ -1,12 +1,13 @@
-import { useMemo } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
   AlertCircle,
   ArrowDown,
   ArrowRight,
   ArrowUp,
   ArrowUpDown,
-  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
   Receipt,
   Search,
   SearchX,
@@ -17,7 +18,7 @@ import SegmentedControl from "./SegmentedControl";
 import StatusBadge from "./StatusBadge";
 import { formatDisplayDate } from "../../utils/format";
 import { formatMoney, getAgingTone, getInvoiceStatus, pluralize, toIsoDate } from "../utils/dashboardFormatters";
-import { AR_ROUTES } from "../utils/dashboardRoutes";
+import { AR_ROUTES, LEDGER_ANCHOR } from "../utils/dashboardRoutes";
 
 const VIEWS = [
   { value: "ALL", label: "All" },
@@ -34,7 +35,6 @@ const COLUMNS = [
   { key: "grandTotal", label: "Gross Total", sortable: true, align: "right" },
   { key: "outstandingBalance", label: "Outstanding", sortable: true, align: "right" },
   { key: "status", label: "Status" },
-  { key: "action", label: "Open", srOnly: true, align: "right" },
 ];
 
 const AGING_TEXT = {
@@ -73,6 +73,85 @@ function SortHeader({ column, sort, dir, onSort }) {
   );
 }
 
+const PAGE_SIZES = [10, 25, 50];
+
+// Page numbers to show: first, last, and a window around the current page,
+// with "…" where pages are skipped. e.g. 1 … 4 5 6 … 12
+function pageItems(page, pageCount) {
+  const pages = new Set([1, pageCount, page - 1, page, page + 1]);
+  const sorted = [...pages].filter((p) => p >= 1 && p <= pageCount).sort((a, b) => a - b);
+  const items = [];
+  sorted.forEach((p, i) => {
+    if (i > 0 && p - sorted[i - 1] > 1) items.push(`gap-${p}`);
+    items.push(p);
+  });
+  return items;
+}
+
+const PAGER_BTN =
+  "inline-flex h-7 min-w-[28px] items-center justify-center rounded-md px-2 text-xs font-semibold tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-40";
+
+function Pagination({ page, pageCount, onPage, pageSize, onPageSize }) {
+  return (
+    <nav aria-label="Invoice ledger pages" className="flex flex-wrap items-center gap-3">
+      <label className="flex items-center gap-1.5">
+        <span>Rows</span>
+        <select
+          value={pageSize}
+          onChange={(e) => onPageSize(Number(e.target.value))}
+          className="h-7 rounded-md border border-slate-300 bg-white px-1.5 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+        >
+          {PAGE_SIZES.map((size) => (
+            <option key={size} value={size}>
+              {size}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => onPage(page - 1)}
+          disabled={page <= 1}
+          aria-label="Previous page"
+          className={`${PAGER_BTN} text-slate-600 hover:bg-slate-200/60`}
+        >
+          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+        {pageItems(page, pageCount).map((item) =>
+          typeof item === "string" ? (
+            <span key={item} className="px-1 text-slate-400" aria-hidden="true">
+              …
+            </span>
+          ) : (
+            <button
+              key={item}
+              type="button"
+              onClick={() => onPage(item)}
+              aria-current={item === page ? "page" : undefined}
+              aria-label={`Page ${item}`}
+              className={`${PAGER_BTN} ${
+                item === page ? "bg-indigo-600 text-white" : "text-slate-600 hover:bg-slate-200/60"
+              }`}
+            >
+              {item}
+            </button>
+          )
+        )}
+        <button
+          type="button"
+          onClick={() => onPage(page + 1)}
+          disabled={page >= pageCount}
+          aria-label="Next page"
+          className={`${PAGER_BTN} text-slate-600 hover:bg-slate-200/60`}
+        >
+          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    </nav>
+  );
+}
+
 function dueNote(row) {
   if (row.daysOverdue > 0) return { text: `${pluralize(row.daysOverdue, "day")} overdue`, tone: getAgingTone(row.daysOverdue) };
   if (row.daysOutstanding != null) return { text: `Open ${pluralize(row.daysOutstanding, "day")}`, tone: "neutral" };
@@ -85,8 +164,29 @@ function dueNote(row) {
  */
 export default function InvoiceLedger({ rows, loading, error, onRetry, filters, setFilter, toggleSort, resetLedgerFilters }) {
   const { q, view, sort, dir } = filters;
-  const visibleRows = useMemo(() => [...rows].sort(compareRows(sort, dir)), [rows, sort, dir]);
+  const sortedRows = useMemo(() => [...rows].sort(compareRows(sort, dir)), [rows, sort, dir]);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
+
+  // New data, a new sort or a new page size starts again at page 1.
+  useEffect(() => setPage(1), [rows, sort, dir, pageSize]);
+
+  const totalRows = sortedRows.length;
+  const pageCount = Math.max(1, Math.ceil(totalRows / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const pageStart = (currentPage - 1) * pageSize;
+  const visibleRows = sortedRows.slice(pageStart, pageStart + pageSize);
   const hasFilters = Boolean(q) || view !== "ALL";
+  const navigate = useNavigate();
+
+  // The whole row opens the invoice. The invoice number stays a real link
+  // (keyboard / Ctrl+click); clicks that land on it are left to the link.
+  const openRow = (event, invoiceId) => {
+    if (event.target.closest("a, button")) return;
+    const href = AR_ROUTES.invoice(invoiceId);
+    if (event.ctrlKey || event.metaKey) window.open(href, "_blank", "noopener");
+    else navigate(href);
+  };
 
   let body;
   if (error) {
@@ -147,11 +247,20 @@ export default function InvoiceLedger({ rows, loading, error, onRetry, filters, 
       const statusInfo = getInvoiceStatus(row.displayStatus);
       const note = dueNote(row);
       return (
-        <tr key={row.invoiceId} className="transition-colors hover:bg-slate-50">
+        <tr
+          key={row.invoiceId}
+          onClick={(e) => openRow(e, row.invoiceId)}
+          title="Open invoice"
+          className="group cursor-pointer transition-colors hover:bg-indigo-50/50"
+        >
           <td className="whitespace-nowrap px-4 py-3 text-left">
-            <span translate="no" className="block font-mono font-semibold text-indigo-700">
+            <Link
+              to={AR_ROUTES.invoice(row.invoiceId)}
+              translate="no"
+              className="block rounded font-mono font-semibold text-indigo-700 group-hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            >
               {row.invoiceNumber || "—"}
-            </span>
+            </Link>
             <span className="block text-[11px] text-slate-500">{row.billingType || "—"}</span>
           </td>
           <td className="max-w-[260px] px-4 py-3 text-left">
@@ -181,16 +290,6 @@ export default function InvoiceLedger({ rows, loading, error, onRetry, filters, 
           <td className="whitespace-nowrap px-4 py-3 text-left">
             <StatusBadge tone={statusInfo.tone}>{statusInfo.label}</StatusBadge>
           </td>
-          <td className="whitespace-nowrap px-4 py-3 text-right">
-            <Link
-              to={AR_ROUTES.invoice(row.invoiceId)}
-              aria-label={`View invoice ${row.invoiceNumber || ""}`.trim()}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-            >
-              View
-              <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-            </Link>
-          </td>
         </tr>
       );
     });
@@ -198,6 +297,7 @@ export default function InvoiceLedger({ rows, loading, error, onRetry, filters, 
 
   return (
     <DashboardCard
+      id={LEDGER_ANCHOR}
       title="Invoice Ledger"
       description="Invoices with their balance, aging and status, soonest due first."
       icon={Receipt}
@@ -236,8 +336,21 @@ export default function InvoiceLedger({ rows, loading, error, onRetry, filters, 
       footer={
         <>
           <span aria-live="polite" className="tabular-nums">
-            {loading ? "Loading invoices…" : `Showing ${pluralize(visibleRows.length, "invoice")}`}
+            {loading
+              ? "Loading invoices…"
+              : totalRows > pageSize
+                ? `Showing ${pageStart + 1}–${pageStart + visibleRows.length} of ${pluralize(totalRows, "invoice")}`
+                : `Showing ${pluralize(totalRows, "invoice")}`}
           </span>
+          {!error && totalRows > PAGE_SIZES[0] ? (
+            <Pagination
+              page={currentPage}
+              pageCount={pageCount}
+              onPage={setPage}
+              pageSize={pageSize}
+              onPageSize={setPageSize}
+            />
+          ) : null}
           <Link
             to={AR_ROUTES.invoiceGeneration}
             className="inline-flex items-center gap-1 rounded font-semibold text-indigo-700 hover:text-indigo-900 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
@@ -250,7 +363,7 @@ export default function InvoiceLedger({ rows, loading, error, onRetry, filters, 
     >
       {/* relative: keeps sr-only (absolute) header text inside the scroll box */}
       <div className="relative overflow-x-auto" aria-busy={loading}>
-        <table className="w-full min-w-[860px] text-left text-xs">
+        <table className="w-full min-w-[780px] text-left text-xs">
           <caption className="sr-only">
             Invoices sorted by {COLUMNS.find((c) => c.key === sort)?.label} {dir === "asc" ? "ascending" : "descending"}
           </caption>

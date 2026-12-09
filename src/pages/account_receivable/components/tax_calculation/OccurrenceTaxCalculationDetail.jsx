@@ -168,7 +168,7 @@ export default function OccurrenceTaxCalculationDetail({ occurrenceId }) {
   const stage = getTaxPipelineStatus(occurrence);
   const isInvoiced = stage === PIPELINE_STAGES.INVOICED;
   const isTaxCompleted = stage === PIPELINE_STAGES.TAX_CALCULATED || isInvoiced;
-  const isReady = stage === PIPELINE_STAGES.READY_FOR_TAX;
+  const isReady = stage === PIPELINE_STAGES.TAXABLE;
 
   const billingAmount =
     occurrence.billingAmount !== null && occurrence.billingAmount !== undefined

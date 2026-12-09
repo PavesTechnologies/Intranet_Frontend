@@ -125,7 +125,31 @@ export function SectionCard({ icon: Icon, iconClass = "text-blue-600", title, su
  *  - tabs: { label, loading, items } passed straight to ARKPIStatusTabs.
  *  - footer: rendered under the table (pagination).
  */
-export function RegisterCard({ title, subtitle, toolbar, wideToolbar = false, tabs, footer, children }) {
+export function RegisterCard({ title, subtitle, toolbar, wideToolbar = false, stackedToolbar = false, headerAction, tabs, footer, children }) {
+  if (stackedToolbar) {
+    return (
+      <PageCard>
+        <div className="space-y-3 px-4 pt-4 sm:px-5">
+          <div className="flex items-end justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+              {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
+            </div>
+            {headerAction && <div className="shrink-0">{headerAction}</div>}
+          </div>
+          {toolbar}
+        </div>
+
+        {tabs ? <ARKPIStatusTabs className="mt-3" {...tabs} /> : <div className="mt-4" />}
+
+        <div className="space-y-3 border-t border-slate-100 p-4 sm:p-5">
+          {children}
+          {footer}
+        </div>
+      </PageCard>
+    );
+  }
+
   return (
     <PageCard>
       <div className="flex flex-col gap-3 px-4 pt-4 sm:px-5 lg:flex-row lg:items-end lg:justify-between">

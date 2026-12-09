@@ -3,6 +3,9 @@ import {
   employeeActionStates,
   listRowActionStates,
   claimRowActions,
+  claimProgress,
+  claimPurpose,
+  expenseSummary,
   filterAndSortClaims,
   paymentInfo,
   statusTone,
@@ -23,28 +26,79 @@ const claim = (id, status, extra = {}) => ({
 });
 
 describe("summarizeClaims", () => {
-  it("counts each summary card from the claims returned, and pending approval covers manager and Finance", () => {
+  it("puts every claim in exactly one stage, so the stages add up to the total", () => {
     const claims = [
       claim("1", "DRAFT"),
-      claim("2", "DRAFT"),
+      claim("2", "CLARIFICATION_REQUIRED"),
       claim("3", "PENDING_MANAGER"),
       claim("4", "PENDING_FINANCE"),
-      claim("5", "CLARIFICATION_REQUIRED"),
-      claim("6", "SETTLED"),
+      claim("5", "PAYMENT_PENDING"),
+      claim("6", "SETTLED", { totalAmount: 250 }),
       claim("7", "CANCELLED"),
+      claim("8", "FINANCE_REJECTED"),
     ];
-
-    expect(summarizeClaims(claims)).toEqual({
-      total: 7,
-      draft: 2,
-      pendingApproval: 2,
-      clarification: 1,
-      settled: 1,
-    });
+    const { total, byStage } = summarizeClaims(claims);
+    expect(total).toBe(8);
+    expect(byStage.ACTION.count).toBe(2);
+    expect(byStage.APPROVAL.count).toBe(2);
+    expect(byStage.PAYING.count).toBe(1);
+    expect(byStage.PAID).toEqual({ count: 1, amount: 250 });
+    expect(byStage.CLOSED.count).toBe(2);
+    expect(Object.values(byStage).reduce((n, b) => n + b.count, 0)).toBe(total);
   });
 
   it("returns zeros for an empty list", () => {
-    expect(summarizeClaims([])).toEqual({ total: 0, draft: 0, pendingApproval: 0, clarification: 0, settled: 0 });
+    const { total, byStage } = summarizeClaims([]);
+    expect(total).toBe(0);
+    expect(Object.values(byStage).every((b) => b.count === 0 && b.amount === 0)).toBe(true);
+  });
+});
+
+describe("claimPurpose", () => {
+  it("names the claim by its report title, with the trip dates and cost center", () => {
+    const p = claimPurpose(claim("1", "DRAFT", {
+      reportTitle: "Delhi visit", reportTripStart: "2026-10-01", reportTripEnd: "2026-10-03", costCenterName: "Sales",
+    }));
+    expect(p.title).toBe("Delhi visit");
+    expect(p.period).toMatch(/2026/);
+    expect(p.costCenter).toBe("Sales");
+  });
+
+  it("falls back to the report list, then to a plain name", () => {
+    expect(claimPurpose({ reportId: "r1" }, { r1: "Pune visit" }).title).toBe("Pune visit");
+    expect(claimPurpose({ reportId: "r2" }).title).toBe("Expense report");
+  });
+});
+
+describe("expenseSummary", () => {
+  it("lists the first two merchants and how many more", () => {
+    const items = ["Uber", "Taj Hotel", "Cafe"].map((m, i) => ({ claimItemId: String(i), merchantName: m }));
+    expect(expenseSummary({ items }).text).toBe("Uber, Taj Hotel +1 more");
+    expect(expenseSummary({ items: [] }).text).toBe("No expenses added yet");
+  });
+});
+
+describe("claimProgress", () => {
+  it.each([
+    ["DRAFT", 0, "Draft"],
+    ["PENDING_MANAGER", 1, "With your manager"],
+    ["PENDING_FINANCE", 2, "With Finance"],
+    ["CLARIFICATION_REQUIRED", 1, "Your reply needed"],
+    ["PAYMENT_PENDING", 3, "Approved"],
+    ["SETTLED", 4, "Paid"],
+  ])("puts %s at step %i, labelled %s", (status, done, label) => {
+    expect(claimProgress(claim("x", status))).toMatchObject({ done, label });
+  });
+
+  it("says how a paid claim was paid", () => {
+    expect(claimProgress(claim("x", "SETTLED", { paymentReference: "UTR-1" }))).toMatchObject({ hint: "Credited to your bank", reference: "UTR-1" });
+    expect(claimProgress(claim("x", "SETTLED", { advanceOffsetAmount: 100 })).hint).toBe("Set off against your advance");
+    expect(claimProgress(claim("x", "SETTLED", { advanceOffsetAmount: 40 })).hint).toMatch(/rest credited/);
+  });
+
+  it("marks a rejected or cancelled claim as stopped", () => {
+    expect(claimProgress(claim("x", "MANAGER_REJECTED")).stopped).toBe(true);
+    expect(claimProgress(claim("x", "CANCELLED")).stopped).toBe(true);
   });
 });
 
@@ -89,8 +143,8 @@ describe("filterAndSortClaims", () => {
     expect(filterAndSortClaims(claims, { search: "nothing" })).toEqual([]);
   });
 
-  it("filters by one status", () => {
-    expect(filterAndSortClaims(claims, { status: "DRAFT" }).map((c) => c.claimId).sort()).toEqual(["A", "C"]);
+  it("filters by one stage", () => {
+    expect(filterAndSortClaims(claims, { status: "ACTION" }).map((c) => c.claimId).sort()).toEqual(["A", "C"]);
   });
 
   it("sorts by creation date, newest first by default", () => {
