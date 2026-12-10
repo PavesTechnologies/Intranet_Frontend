@@ -263,11 +263,11 @@ export function reportKpiCards(rows) {
   const mixed = currencies.length > 1 ? " · mixed currencies" : "";
 
   return [
-    { key: "claimed", label: "Claimed", value: amt(sum(submitted, (r) => Number(r.totalAmount) || 0)), hint: `${plural(submitted.length, "submitted report")}${mixed}`, icon: ReceiptText, tone: "bg-indigo-50 text-indigo-600" },
-    { key: "paid", label: "Paid to you", value: amt(sum(paid, (s) => s.paid)), hint: plural(paid.length, "report"), icon: BadgeCheck, tone: "bg-emerald-50 text-emerald-600" },
-    { key: "advance", label: "From advance", value: amt(sum(advance, (s) => s.againstAdvance)), hint: `${plural(advance.length, "report")}, not paid to bank`, icon: Wallet, tone: "bg-sky-50 text-sky-600" },
-    { key: "due", label: "Due to you", value: amt(sum(due, (s) => s.due)), hint: due.length ? "Approved, pending disbursement" : "No dues", icon: Clock3, tone: "bg-amber-50 text-amber-600" },
-    { key: "action", label: "Needs your action", value: String(drafts + returned), hint: `${plural(drafts, "draft")} · ${returned} returned`, icon: Inbox, tone: "bg-rose-50 text-rose-600" },
+    { key: "claimed", label: "Gross Claims Submitted", value: amt(sum(submitted, (r) => Number(r.totalAmount) || 0)), hint: `${plural(submitted.length, "report")} · submitted for approval${mixed}`, icon: ReceiptText, tone: "bg-indigo-50 text-indigo-600" },
+    { key: "paid", label: "Reimbursement Credited", value: amt(sum(paid, (s) => s.paid)), hint: `${plural(paid.length, "report")} · credited to bank`, icon: BadgeCheck, tone: "bg-emerald-50 text-emerald-600" },
+    { key: "advance", label: "Adjusted Against Advance", value: amt(sum(advance, (s) => s.againstAdvance)), hint: `${plural(advance.length, "report")} · set off, no transfer`, icon: Wallet, tone: "bg-sky-50 text-sky-600" },
+    { key: "due", label: "Pending Disbursement", value: amt(sum(due, (s) => s.due)), hint: due.length ? `${plural(due.length, "report")} · awaiting AP release` : "0 reports · nil outstanding", icon: Clock3, tone: "bg-amber-50 text-amber-600" },
+    { key: "action", label: "Action Required", value: String(drafts + returned), hint: `${plural(drafts, "draft")} · ${returned} returned`, icon: Inbox, tone: "bg-rose-50 text-rose-600" },
   ];
 }
 
@@ -287,25 +287,51 @@ export function moneySplitNote(report) {
 }
 
 const SPLIT_PART = {
-  againstAdvance: { label: "From cash advance", dot: "advance" },
-  paid: { label: "Paid to you", dot: "paid" },
-  due: { label: "Still due", dot: "due" },
-  noPaymentDue: { label: "Not payable", dot: "none" },
+  againstAdvance: { label: "Adjusted against advance", dot: "advance" },
+  paid: { label: "Credited to bank account", dot: "paid" },
+  due: { label: "Pending disbursement", dot: "due" },
+  noPaymentDue: { label: "Non-reimbursable", dot: "none" },
 };
+
+// Before approval nothing has moved: the popup names the stage the whole claimed amount is at.
+const STAGE_PART = {
+  DRAFT: { label: "Draft · not yet submitted", dot: "none" },
+  REJECTED: { label: "Rejected · not payable", dot: "none" },
+  CANCELLED: { label: "Cancelled · not payable", dot: "none" },
+};
+const RETURNED_PART = { label: "Returned for correction", dot: "due" };
+const IN_APPROVAL_PART = { label: "Under approval · not yet payable", dot: "carried" };
+
+/**
+ * Where a report's amount stands, for the info icon on every row. Approved reports list each part that moved (adjusted
+ * against the advance, credited, pending, non-reimbursable); the parts add up to the total. Other reports show the
+ * whole amount against their current stage.
+ */
+export function amountBreakdown(report) {
+  const total = Number(report?.totalAmount) || 0;
+  const s = settlementOf(report);
+  if (s) {
+    const keys = ["againstAdvance", "paid", "due", "noPaymentDue"].filter((k) => s[k] > 0);
+    if (keys.length) return keys.map((k) => ({ key: k, amount: s[k], ...SPLIT_PART[k] }));
+    return [{ key: "nil", amount: 0, label: "No reimbursable amount", dot: "none" }];
+  }
+  const status = String(report?.reportStatus || "").toUpperCase();
+  const stage = STAGE_PART[status] || (RETURNED_STATUSES.includes(status) ? RETURNED_PART : IN_APPROVAL_PART);
+  return [{ key: "stage", amount: total, ...stage }];
+}
 
 /**
  * The total, and when the money was split (part from the advance, part paid), the shared info icon beside it. Hovering or
  * focusing it shows where each part went, so the Status column keeps just the pill. Same popup as the Approvals table.
  */
 function TotalWithSplit({ report }) {
-  const s = settlementOf(report);
-  const keys = s ? ["againstAdvance", "paid", "due", "noPaymentDue"].filter((k) => s[k] > 0) : [];
-  const parts = keys.length >= 2 ? keys.map((k) => ({ key: k, amount: s[k], ...SPLIT_PART[k] })) : [];
+  const parts = amountBreakdown(report);
+  const settled = !!settlementOf(report);
   return (
-    <span className="inline-flex items-center gap-0.5" data-money-split={parts.length ? "" : undefined}>
+    <span className="inline-flex items-center gap-0.5" data-money-split="">
       <span className="font-mono text-xs font-semibold text-gray-900">{formatAmount(report.totalAmount)}</span>
       <span className="inline-flex w-[18px] justify-center">
-        {parts.length > 0 && <SplitHint parts={parts} label="Where the money went" total={Number(report.totalAmount) || 0} />}
+        <SplitHint parts={parts} label={settled ? "Settlement breakdown" : "Claim status"} total={settled ? Number(report.totalAmount) || 0 : null} />
       </span>
     </span>
   );

@@ -38,7 +38,7 @@ export const statusLabel = (status) => SUPP_STATUS_LABEL[status] || status || "â
  * up to the total number of claims.
  */
 export const STAGES = [
-  { key: "ACTION", label: "Needs your action", hint: "Drafts to finish and questions to answer", tone: "warning",
+  { key: "ACTION", label: "Action required", hint: "Drafts to finish and questions to answer", tone: "warning",
     statuses: [SUPP_STATUS.DRAFT, SUPP_STATUS.CLARIFICATION_REQUIRED] },
   { key: "APPROVAL", label: "In approval", hint: "With your manager or Finance", tone: "info",
     statuses: [SUPP_STATUS.PENDING_MANAGER, SUPP_STATUS.PENDING_FINANCE] },
