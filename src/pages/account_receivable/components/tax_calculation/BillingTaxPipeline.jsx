@@ -7,7 +7,6 @@ import {
   CalendarDays,
   ChevronsUpDown,
   Eye,
-  Filter,
   Inbox,
   MapPin,
 } from "lucide-react";
@@ -15,8 +14,8 @@ import {
 import { PageCard } from "../../../../components/Cards/PageCard";
 import SearchInput from "../../../../components/filter/Searchbar";
 import ARClearFiltersButton from "../common/ARClearFiltersButton";
+import ARFilterSelect from "../common/ARFilterSelect";
 import useTableSort from "../../hooks/useTableSort";
-import ARKPIStatusTabs from "../common/ARKPIStatusTabs";
 import Pagination from "../../../../components/Pagination/pagination";
 import { StageBadge, BillingTypeBadge } from "./PipelineBadges";
 import { formatCurrency, formatDisplayDate } from "../../utils/format";
@@ -143,28 +142,6 @@ function RowActionButton({ action, fullWidth = false }) {
   );
 }
 
-function FilterSelect({ label, value, onChange, options }) {
-  return (
-    <label className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-none">
-      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className={`h-9 w-full rounded-lg border bg-white px-2.5 text-xs font-medium text-slate-700 focus:border-[#0A0082] focus:outline-none focus:ring-2 focus:ring-[#0A0082]/15 sm:w-44 ${
-          value !== ALL ? "border-[#0A0082]/40 bg-[#0A0082]/5 text-[#0A0082]" : "border-slate-200"
-        }`}
-      >
-        <option value={ALL}>All</option>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
 function SkeletonRows() {
   return (
     <div className="divide-y divide-slate-100" aria-busy="true" aria-label="Loading billing records">
@@ -258,13 +235,14 @@ export default function BillingTaxPipeline({
   const pageStart = (currentPage - 1) * PAGE_SIZE;
   const pageRecords = visibleRecords.slice(pageStart, pageStart + PAGE_SIZE);
 
-  const hasActiveFilters =
-    searchQuery.trim() !== "" ||
-    billingTypeFilter !== ALL ||
-    regionFilter !== ALL ||
-    monthFilter !== ALL ||
-    clientFilter !== ALL ||
-    stage !== ALL;
+  const activeFilterCount = [
+    searchQuery.trim() !== "",
+    billingTypeFilter !== ALL,
+    regionFilter !== ALL,
+    monthFilter !== ALL,
+    clientFilter !== ALL,
+  ].filter(Boolean).length;
+  const hasActiveFilters = activeFilterCount > 0 || stage !== ALL;
 
   const clearFilters = () => {
     setSearchQuery("");
@@ -281,23 +259,33 @@ export default function BillingTaxPipeline({
 
   return (
     <PageCard>
-      {/* Title and search */}
-      <div className="flex flex-col gap-3 px-4 pt-4 sm:px-5 sm:pt-5 lg:flex-row lg:items-center lg:justify-between">
+      {/* Title — counts per stage live in the overview above, so here we
+          only say what the list is currently showing. */}
+      <div className="flex flex-col gap-1 border-b border-slate-100 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div className="min-w-0">
-          <h2 className="text-base font-semibold text-slate-900 sm:text-lg">Billing Tax Pipeline</h2>
+          <h2 className="text-sm font-semibold text-slate-900">Billing Records</h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Every billing type moves through the same stages:{" "}
-            {PIPELINE_STAGE_ORDER.map((s, i) => (
-              <span key={s} className="whitespace-nowrap">
-                <span className="font-medium text-slate-600">{PIPELINE_STAGE_LABELS[s]}</span>
-                {i < PIPELINE_STAGE_ORDER.length - 1 && (
-                  <ArrowRight className="mx-1 inline h-3 w-3 text-slate-400" />
-                )}
-              </span>
-            ))}
+            {loading
+              ? "Loading records…"
+              : `${visibleRecords.length} of ${records.length} record${records.length === 1 ? "" : "s"}${
+                  stage !== ALL ? ` · ${PIPELINE_STAGE_LABELS[stage]}` : ""
+                }${activeFilterCount ? ` · ${activeFilterCount} filter${activeFilterCount === 1 ? "" : "s"} applied` : ""}. Select a row to open it.`}
           </p>
         </div>
-        <div className="w-full lg:w-[380px]">
+        {stageCounts[PIPELINE_STAGES.TAXABLE] > 0 && stage !== PIPELINE_STAGES.TAXABLE && !loading && (
+          <button
+            type="button"
+            onClick={() => onStageChange?.(PIPELINE_STAGES.TAXABLE)}
+            className="inline-flex items-center gap-1 self-start text-xs font-semibold text-indigo-700 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 sm:self-auto"
+          >
+            Show {stageCounts[PIPELINE_STAGES.TAXABLE]} awaiting tax <ArrowRight className="h-3 w-3" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      {/* Toolbar: search + every filter on one row (same controls as Invoice Generation) */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-3 sm:px-5">
+        <div className="min-w-[220px] flex-1 lg:max-w-sm">
           <SearchInput
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -305,45 +293,18 @@ export default function BillingTaxPipeline({
             placeholder="Search project, client, snapshot no..."
           />
         </div>
-      </div>
-
-      {/* Secondary filters */}
-      <div className="mt-3 flex flex-wrap items-end gap-2 px-4 sm:gap-3 sm:px-5">
-        <span className="hidden items-center gap-1.5 pb-2 text-xs font-semibold text-slate-500 sm:flex">
-          <Filter className="h-3.5 w-3.5" /> Filters
-        </span>
-        <FilterSelect label="Client" value={clientFilter} onChange={setClientFilter} options={filterOptions.clients} />
-        <FilterSelect
-          label="Billing type"
-          value={billingTypeFilter}
-          onChange={setBillingTypeFilter}
-          options={filterOptions.billingTypes}
+        <ARFilterSelect
+          label="Stage"
+          value={stage}
+          onChange={(v) => onStageChange?.(v)}
+          options={PIPELINE_STAGE_ORDER.map((s) => ({ value: s, label: PIPELINE_STAGE_LABELS[s] }))}
         />
-        <FilterSelect label="Tax region" value={regionFilter} onChange={setRegionFilter} options={filterOptions.regions} />
-        <FilterSelect label="Billing month" value={monthFilter} onChange={setMonthFilter} options={filterOptions.months} />
-        {hasActiveFilters && (
-          <div className="pb-0.5">
-            <ARClearFiltersButton onClick={clearFilters} label="Clear filters" />
-          </div>
-        )}
+        <ARFilterSelect label="Client" value={clientFilter} onChange={setClientFilter} options={filterOptions.clients} />
+        <ARFilterSelect label="Type" value={billingTypeFilter} onChange={setBillingTypeFilter} options={filterOptions.billingTypes} />
+        <ARFilterSelect label="Region" value={regionFilter} onChange={setRegionFilter} options={filterOptions.regions} />
+        <ARFilterSelect label="Month" value={monthFilter} onChange={setMonthFilter} options={filterOptions.months} />
+        {hasActiveFilters && <ARClearFiltersButton onClick={clearFilters} label="Clear filters" />}
       </div>
-
-      {/* Stage tabs */}
-      <ARKPIStatusTabs
-        label="Billing tax pipeline stages"
-        loading={loading}
-        className="mt-4"
-        items={[
-          { key: ALL, label: "All", value: stageCounts[ALL], active: stage === ALL, onClick: () => onStageChange?.(ALL) },
-          ...PIPELINE_STAGE_ORDER.map((key) => ({
-            key,
-            label: PIPELINE_STAGE_LABELS[key],
-            value: stageCounts[key],
-            active: stage === key,
-            onClick: () => onStageChange?.(stage === key ? ALL : key),
-          })),
-        ]}
-      />
 
       {/* Records */}
       {loading ? (

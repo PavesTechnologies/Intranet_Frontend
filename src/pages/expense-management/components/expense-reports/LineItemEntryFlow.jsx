@@ -35,7 +35,7 @@ import { expenseDateError, expenseDateHint, useExpenseDateRange } from "@/pages/
 import { toIsoDate } from "@/pages/expense-management/pages/reports/reportUtils";
 import CurrencyConversionCard from "@/pages/expense-management/components/expense-reports/CurrencyConversionCard";
 import LivePolicyWarnings, { usePolicyPreview } from "@/pages/expense-management/components/expense-reports/LivePolicyWarnings";
-import CorporateCardField from "@/pages/expense-management/components/expense-reports/CorporateCardField";
+import PaymentMethodField from "@/pages/expense-management/components/expense-reports/CorporateCardField";
 import { RECEIPT_ACCEPT, RECEIPT_EXTENSIONS, RECEIPT_TYPES_LABEL } from "@/pages/expense-management/components/common/receiptFileTypes";
 
 const MAX_RECEIPTS = 10;
@@ -760,7 +760,9 @@ export default function LineItemEntryFlow({
       // The messages sit inside the form and can be out of view. Say what is missing and bring the first one into view.
       showStatusToast(`Save blocked: ${Object.values(problems).join(" ")}`, "error", 8000);
       const firstField = Object.keys(problems)[0];
-      document.querySelector(`[name="${firstField}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      // The company card is chosen in the "How did you pay?" dropdown.
+      const target = firstField === "corporateCardId" ? "employeePaymentMethod" : firstField;
+      document.querySelector(`[name="${target}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
     if (!ocrSplit.validate()) return;
@@ -1183,50 +1185,21 @@ export default function LineItemEntryFlow({
                       )}
                     </div>
 
-                    {/* How the employee paid: required before submit */}
-                    <div className="space-y-1">
-                      <label htmlFor="ocrEmployeePaymentMethod" className="block text-xs font-semibold text-gray-600">
-                        How did you pay? <span className="text-red-500">*</span>
-                      </label>
-                      <select
-                        id="ocrEmployeePaymentMethod"
-                        name="employeePaymentMethod"
-                        value={ocrReviewData.employeePaymentMethod || ""}
-                        onChange={(e) => {
-                          handleOcrSelectChange("employeePaymentMethod", e.target.value);
-                          // Only a company-card line carries a card.
-                          if (e.target.value !== "COMPANY_CARD") handleOcrSelectChange("corporateCardId", "");
-                        }}
-                        disabled={ocrSubmitting}
-                        className={`w-full px-2.5 py-1.5 rounded-md border text-xs transition focus:outline-none focus:ring-2 ${
-                          ocrReviewErrors.employeePaymentMethod
-                            ? "border-red-300 focus:border-red-500 focus:ring-red-500/20"
-                            : "border-gray-300 focus:border-indigo-500 focus:ring-indigo-500/20"
-                        }`}
-                      >
-                        <option value="">Select how you paid</option>
-                        <option value="PERSONAL_CARD">Personal card</option>
-                        <option value="CASH">Cash</option>
-                        <option value="UPI">UPI</option>
-                        <option value="COMPANY_CARD">Company card</option>
-                        <option value="OTHER">Other</option>
-                      </select>
-                      {ocrReviewErrors.employeePaymentMethod && (
-                        <span className="text-[11px] text-red-600 block mt-0.5">{ocrReviewErrors.employeePaymentMethod}</span>
-                      )}
-                    </div>
-
-                    {ocrReviewData.employeePaymentMethod === "COMPANY_CARD" && (
-                      <CorporateCardField
-                        name="corporateCardId"
-                        reportId={reportId}
-                        expenseDate={ocrReviewData.expenseDate}
-                        value={ocrReviewData.corporateCardId}
-                        error={ocrReviewErrors.corporateCardId}
-                        disabled={ocrSubmitting}
-                        onChange={(cardId) => handleOcrSelectChange("corporateCardId", cardId)}
-                      />
-                    )}
+                    {/* How the employee paid: required before submit. Lists the company cards issued to them on the expense date. */}
+                    <PaymentMethodField
+                      id="ocrEmployeePaymentMethod"
+                      reportId={reportId}
+                      expenseDate={ocrReviewData.expenseDate}
+                      method={ocrReviewData.employeePaymentMethod}
+                      cardId={ocrReviewData.corporateCardId}
+                      methodError={ocrReviewErrors.employeePaymentMethod}
+                      cardError={ocrReviewErrors.corporateCardId}
+                      disabled={ocrSubmitting}
+                      onChange={({ method, cardId }) => {
+                        handleOcrSelectChange("employeePaymentMethod", method);
+                        handleOcrSelectChange("corporateCardId", cardId);
+                      }}
+                    />
 
                     {/* Cost Center */}
                     <div className="space-y-1">

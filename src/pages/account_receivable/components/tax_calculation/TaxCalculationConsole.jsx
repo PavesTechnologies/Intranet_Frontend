@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Receipt } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { BarChart3, ListChecks, Receipt, RefreshCw } from "lucide-react";
 
 import PageHeader from "../../../../components/ui/PageHeader";
+import Button from "../../../../components/Button/Button";
 import { showStatusToast } from "../../../../components/toastfy/toast";
 
 import {
@@ -24,6 +25,8 @@ import {
 } from "../../utils/taxPipeline";
 import BillingTaxPipeline from "./BillingTaxPipeline";
 import PipelineOverview from "./PipelineOverview";
+import TaxInsights from "./TaxInsights";
+import ARTabs from "../common/ARTabs";
 
 /* ------------------------------------------------------------------ */
 /* Global constants                                                    */
@@ -34,6 +37,21 @@ const ALL = "ALL";
 
 export default function TaxCalculationConsole() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // Page sections: Billing Records (stages + table, the main work area) and
+  // Insights. Kept in the URL (?view=insights) so back/refresh keep it.
+  const view = searchParams.get("view") === "insights" ? "insights" : "records";
+  const setView = (next) =>
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        if (next === "records") params.delete("view");
+        else params.set("view", next);
+        return params;
+      },
+      { replace: true }
+    );
 
   const [snapshots, setSnapshots] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -308,26 +326,74 @@ export default function TaxCalculationConsole() {
         icon={Receipt}
         title="Tax Calculation"
         subtitle="Calculate and review tax for T&M billing snapshots, milestone and recurring billing occurrences."
+        actions={
+          <Button
+            variant="outline"
+            size="small"
+            onClick={() => {
+              loadData(true);
+              loadOccurrences();
+            }}
+            loading={refreshing}
+            loadingText="Refreshing…"
+            className="border-slate-300 focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1"
+          >
+            <RefreshCw className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+            Refresh
+          </Button>
+        }
       />
 
-      {/* 2. Pipeline overview — counts/values come from the same records the table renders */}
-      <PipelineOverview
-        records={records}
-        counts={stageCounts}
-        loading={pipelineLoading}
-        stage={stage}
-        onStageChange={setStage}
+      {/* 2. Page sections */}
+      <ARTabs
+        label="Tax calculation sections"
+        activeKey={view}
+        onChange={setView}
+        tabs={[
+          {
+            key: "records",
+            icon: ListChecks,
+            label: (
+              <>
+                Billing Records
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                    view === "records" ? "bg-[#0A0082] text-white" : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  {pipelineLoading ? "…" : stageCounts[ALL] || 0}
+                </span>
+              </>
+            ),
+          },
+          { key: "insights", label: "Insights", icon: BarChart3 },
+        ]}
       />
 
-      {/* 3. Billing Tax Pipeline — one table for every billing type and stage */}
-      <BillingTaxPipeline
-        records={records}
-        loading={pipelineLoading}
-        stage={stage}
-        onStageChange={setStage}
-        getRowAction={getRowAction}
-        onClearFilters={handleClearFilters}
-      />
+      {view === "records" ? (
+        <>
+          {/* Stages + totals — counts/values come from the same records the table renders */}
+          <PipelineOverview
+            records={records}
+            counts={stageCounts}
+            loading={pipelineLoading}
+            stage={stage}
+            onStageChange={setStage}
+          />
+
+          {/* Billing Tax Pipeline — one table for every billing type and stage */}
+          <BillingTaxPipeline
+            records={records}
+            loading={pipelineLoading}
+            stage={stage}
+            onStageChange={setStage}
+            getRowAction={getRowAction}
+            onClearFilters={handleClearFilters}
+          />
+        </>
+      ) : (
+        <TaxInsights records={records} loading={pipelineLoading} />
+      )}
     </div>
   );
 }

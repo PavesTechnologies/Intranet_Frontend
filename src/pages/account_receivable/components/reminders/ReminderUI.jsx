@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
-import { BellRing, History, Send, CalendarPlus, CalendarClock, AlertTriangle, ShieldAlert, Mail, RotateCcw, XCircle } from "lucide-react";
+import { BellRing, History, Send, CalendarPlus, CalendarClock, AlertTriangle, ShieldAlert, Mail, RotateCcw, XCircle, ChevronDown } from "lucide-react";
 
 import Button from "../../../../components/Button/Button";
 import ARTable from "../common/ARTable";
@@ -526,6 +526,33 @@ export function ReminderTable({ reminders, loading, emptyMessage, onAction, canA
 /* Invoice-wise reminder panel                                          */
 /* ------------------------------------------------------------------ */
 
+function StatTile({ label, value, strong = false, alert = false }) {
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2.5">
+      <div className="text-[11px] font-medium uppercase tracking-wide text-slate-400">{label}</div>
+      <div className={`mt-0.5 truncate text-base tabular-nums ${alert ? "font-semibold text-red-700" : strong ? "font-semibold text-slate-900" : "font-medium text-slate-800"}`}>
+        {value}
+      </div>
+    </div>
+  );
+}
+
+/** Native <details> keeps the content mounted (searchable / testable) while collapsed. */
+function Collapsible({ icon: Icon, title, count, children }) {
+  return (
+    <details className="group rounded-lg border border-slate-200">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-slate-500 hover:bg-slate-50 [&::-webkit-details-marker]:hidden">
+        <span className="flex items-center gap-1.5">
+          {Icon && <Icon className="h-3.5 w-3.5" />} {title}
+          {count !== undefined && <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">{count}</span>}
+        </span>
+        <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="space-y-2 border-t border-slate-100 p-3">{children}</div>
+    </details>
+  );
+}
+
 /**
  * Reminder position, reminders (with full email text), escalations and audit
  * history of one invoice (GET /invoices/{invoiceId}). Used on the invoice
@@ -584,39 +611,50 @@ export function InvoiceReminderPanel({ invoiceId, compact = false }) {
       ) : !d ? null : (
         <div className="space-y-4" data-testid="invoice-reminder-panel">
           {cur ? (
-            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <Field label="Eligibility" wide>
+            <>
+              <div className={`flex items-center gap-2 rounded-lg px-3 py-2 ${cur.eligible ? "bg-emerald-50" : "bg-slate-50"}`}>
+                <span className={`h-2 w-2 shrink-0 rounded-full ${cur.eligible ? "bg-emerald-500" : isOverridable(cur.ineligibleReason) ? "bg-amber-500" : "bg-slate-400"}`} />
                 <EligibilityNote invoice={cur} />
-              </Field>
-              <Field label="Stage">{reminderLabel(cur.stage)}</Field>
-              <Field label="Days overdue">{cur.daysOverdue ?? "—"}</Field>
-              <Field label="Outstanding">{moneyText(cur.outstandingAmount, cur.currency)}</Field>
-              <Field label="Reminders sent">{cur.remindersSent}</Field>
-              <Field label="Last reminder">{cur.lastReminderAt ? formatDisplayDateTime(cur.lastReminderAt) : "—"}</Field>
-              <Field label="Next reminder">{cur.nextReminderDate ? formatDisplayDate(cur.nextReminderDate) : "—"}</Field>
-              <Field label="Payment commitment">
-                {cur.commitmentStatus ? <PromiseStatusPill value={cur.commitmentStatus} /> : "None"}
-              </Field>
-              <Field label="Escalation">{cur.escalationStatus ? <ReminderPill value={cur.escalationStatus} /> : "—"}</Field>
-            </dl>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <StatTile label="Outstanding" value={moneyText(cur.outstandingAmount, cur.currency)} strong />
+                <StatTile label="Stage" value={reminderLabel(cur.stage)} />
+                <StatTile label="Days overdue" value={cur.daysOverdue ?? "—"} alert={Number(cur.daysOverdue) > 0} />
+                <StatTile label="Reminders sent" value={cur.remindersSent ?? 0} />
+              </div>
+
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-slate-100 pt-3 sm:grid-cols-4">
+                <Field label="Last reminder">{cur.lastReminderAt ? formatDisplayDateTime(cur.lastReminderAt) : "—"}</Field>
+                <Field label="Next reminder">{cur.nextReminderDate ? formatDisplayDate(cur.nextReminderDate) : "—"}</Field>
+                <Field label="Payment commitment">
+                  {cur.commitmentStatus ? <PromiseStatusPill value={cur.commitmentStatus} /> : "None"}
+                </Field>
+                <Field label="Escalation">{cur.escalationStatus ? <ReminderPill value={cur.escalationStatus} /> : "—"}</Field>
+              </dl>
+            </>
           ) : (
             <p className="text-sm text-slate-500">This invoice has no reminder position (it is not an outstanding sent invoice).</p>
           )}
 
-          <ReminderTable
-            reminders={d.reminders}
-            loading={false}
-            hideInvoice
-            canAct={roles.canRemind}
-            emptyMessage="No reminders for this invoice yet."
-            onAction={(reminder, kind) => setDialog({ kind, reminder })}
-          />
+          {d.reminders.length === 0 ? (
+            <div className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-slate-200 px-4 py-5 text-sm text-slate-500">
+              <BellRing className="h-4 w-4 text-slate-400" />
+              No reminders for this invoice yet.
+            </div>
+          ) : (
+            <ReminderTable
+              reminders={d.reminders}
+              loading={false}
+              hideInvoice
+              canAct={roles.canRemind}
+              emptyMessage="No reminders for this invoice yet."
+              onAction={(reminder, kind) => setDialog({ kind, reminder })}
+            />
+          )}
 
           {d.reminders.length > 0 && !compact && (
-            <div className="space-y-2">
-              <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
-                <Mail className="h-3.5 w-3.5" /> Reminder emails
-              </h4>
+            <Collapsible icon={Mail} title="Reminder emails" count={d.reminders.length}>
               {d.reminders.map((r) => (
                 <div key={r.reminderId} className="rounded-lg border border-slate-200 p-3 text-sm">
                   <button type="button" className="flex w-full items-center justify-between gap-2 text-left" onClick={() => setExpanded(expanded === r.reminderId ? null : r.reminderId)}>
@@ -634,7 +672,7 @@ export function InvoiceReminderPanel({ invoiceId, compact = false }) {
                   )}
                 </div>
               ))}
-            </div>
+            </Collapsible>
           )}
 
           {d.escalations.length > 0 && (
@@ -661,15 +699,12 @@ export function InvoiceReminderPanel({ invoiceId, compact = false }) {
           )}
 
           {!compact && (
-            <div>
-              <h4 className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
-                <History className="h-3.5 w-3.5" /> Audit history
-              </h4>
+            <Collapsible icon={History} title="Audit history" count={d.history.length}>
               <Timeline
                 items={d.history.map((e) => ({ title: reminderEventLabel(e.eventType), actor: e.actorName, at: e.occurredAt, note: e.note }))}
                 emptyMessage="No reminder activity yet."
               />
-            </div>
+            </Collapsible>
           )}
         </div>
       )}
