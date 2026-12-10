@@ -29,7 +29,7 @@ describe("My Expenses: KPI cards follow the real figures", () => {
   it("claimed 16,195.75 = 12,956 against advance + 194.25 no payment due + 3,045.50 paid; 4 drafts need action", () => {
     const cards = Object.fromEntries(reportKpiCards(REPORTS).map((c) => [c.key, c]));
     expect(cards.claimed.value).toBe("INR 16,195.75");
-    expect(cards.claimed.hint).toBe("9 submitted reports");
+    expect(cards.claimed.hint).toBe("9 reports · submitted for approval");
     expect(cards.paid.value).toBe("INR 3,045.50");
     expect(cards.advance.value).toBe("INR 12,956.00");
     expect(cards.due.value).toBe("INR 0.00");
