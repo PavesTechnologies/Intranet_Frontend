@@ -19,8 +19,9 @@ export const SPLIT_DOT = {
  * (e.g. "From cash advance 2,000.00 / Paid to you 59.55"), so the table cell keeps to a single figure.
  * The popup is fixed-positioned in a portal, so a table's scroll box cannot clip it.
  * parts: [{ key, label, amount, dot: "advance" | "paid" | "due" | "none" }]
+ * totalLabel names the line under the divider (default "Total"); note is one short line at the bottom.
  */
-export default function SplitHint({ parts, label = "Breakdown", total = null }) {
+export default function SplitHint({ parts, label = "Breakdown", total = null, totalLabel = "Total", note = null }) {
   const [at, setAt] = useState(null);
   if (!parts?.length) return null;
   const show = (e) => {
@@ -63,10 +64,11 @@ export default function SplitHint({ parts, label = "Breakdown", total = null }) 
             {/* The parts add up to this, so the reader can check the sum. */}
             {total != null && (
               <span className="mt-1 flex items-center justify-between gap-3 border-t border-slate-100 pt-1 text-[11px] font-semibold text-slate-900">
-                <span>Total</span>
+                <span>{totalLabel}</span>
                 <span className="tabular-nums">{money(total)}</span>
               </span>
             )}
+            {note && <span className="mt-1.5 block text-[10.5px] leading-snug text-slate-500">{note}</span>}
           </span>,
           document.body,
         )}

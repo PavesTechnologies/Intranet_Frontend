@@ -11,11 +11,9 @@ import {
   Clock,
   CheckCircle2,
   DollarSign,
-  Calendar,
   FileText,
   AlertCircle,
   CheckCircle,
-  ChevronRight,
   ChevronDown,
   ArrowUpDown,
 } from "lucide-react";
@@ -30,10 +28,10 @@ import ConfirmationModal from "@/components/confirmation_modal/ConfirmationModal
 import { showStatusToast } from "@/components/toastfy/toast";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
 import { useAdvanceFigures, isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
-import AdvanceMoneyTracker from "@/pages/expense-management/pages/cash-advance/components/AdvanceMoneyTracker";
 import { carryForwardRequest } from "@/pages/expense-management/pages/cash-advance/carryForwardRequest";
 import { expenseReportService } from "@/pages/expense-management/api/expenseReportsApi";
-import { advanceMoney, advanceMovementLines } from "@/pages/expense-management/pages/cash-advance/advanceMovement";
+import SplitHint from "@/pages/expense-management/components/common/SplitHint";
+import { advanceMoney, advanceMovementLines, advanceMovementHint } from "@/pages/expense-management/pages/cash-advance/advanceMovement";
 import TableFilterBar, {
   KpiCards,
   applyTableFilters,
@@ -43,7 +41,7 @@ import TableFilterBar, {
   inDateRange,
 } from "@/pages/expense-management/components/common/TableFilterBar";
 // Re-exported so existing imports from this page keep working.
-export { advanceMoney, advanceMovementLines };
+export { advanceMoney, advanceMovementLines, advanceMovementHint };
 
 // Statuses in which an expense report can be linked to the advance (same list as the detail page).
 const LINKABLE_EXPENSE_STATUSES = [
@@ -203,14 +201,6 @@ const CLOSED_STATUSES = ["CLOSED", "CANCELLED"];
 const OPEN_ONLY = "__OPEN__";
 const statusOf = (adv) => (isOverdue(adv) ? "OVERDUE" : String(adv.status || "").toUpperCase());
 const prettyStatus = (s) => s.replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
-const daysUntilDue = (adv) => {
-  const due = getSettlementDueDate(adv);
-  if (!due) return null;
-  const d = new Date(String(due).slice(0, 10) + "T00:00:00");
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Math.round((d - today) / 86400000);
-};
 
 const ADVANCE_MONEY_STATES = [
   { value: "OUTSTANDING", label: "Outstanding to settle", match: (m) => m && m.outstanding > 0 },
@@ -272,7 +262,7 @@ const initialAdvanceFilters = () => ({ ...emptyFilterValues(ADVANCE_FILTERS_SHAP
 
 /**
  * The cards a General employee needs on their advances, from the filtered rows: requests waiting for approval, cash
- * received, how much of what they held is settled, what is still with them (and overdue), and what is due within 7 days.
+ * received, how much of what they held is settled, and what is still with them (and overdue).
  */
 export function advanceKpiCards(rows) {
   const currencies = [...new Set(rows.map((a) => a.currencyCode).filter(Boolean))];
@@ -284,10 +274,6 @@ export function advanceKpiCards(rows) {
   const carried = sum(money, (m) => m.carriedIn);
   const owing = rows.filter((a) => (advanceMoney(a)?.outstanding || 0) > 0);
   const overdue = owing.filter(isOverdue).length;
-  const dueSoon = owing.filter((a) => {
-    const d = daysUntilDue(a);
-    return d !== null && d >= 0 && d <= 7;
-  });
   const held = sum(money, (m) => m.held);
   const settled = sum(money, (m) => m.settled);
 
@@ -300,29 +286,7 @@ export function advanceKpiCards(rows) {
     { key: "received", label: "Received", value: formatMoney(sum(money, (m) => m.cash), cur), hint: carried > 0 ? `+ ${formatMoney(carried, cur)} brought forward` : `${plural(money.length, "advance")} disbursed`, icon: DollarSign, tone: "bg-indigo-50 text-indigo-600" },
     { key: "settled", label: "Settled", value: formatMoney(settled, cur), hint: held > 0 ? `${Math.round((settled / held) * 100)}% of what you held` : "Nothing held yet", icon: CheckCircle2, tone: "bg-emerald-50 text-emerald-600" },
     { key: "outstanding", label: "Outstanding", value: formatMoney(sum(owing, (a) => advanceMoney(a).outstanding), cur), hint: overdue > 0 ? `${overdue} overdue` : `${plural(owing.length, "advance")} to settle`, icon: AlertCircle, tone: overdue > 0 ? "bg-rose-50 text-rose-600" : "bg-orange-50 text-orange-600" },
-    { key: "dueSoon", label: "Due in 7 days", value: formatMoney(sum(dueSoon, (a) => advanceMoney(a).outstanding), cur), hint: dueSoon.length ? plural(dueSoon.length, "advance") : "No dues this week", icon: Calendar, tone: "bg-sky-50 text-sky-600" },
   ];
-}
-
-function AdvanceMovementCell({ f, cur, loading, overdue, serverOutstanding }) {
-  if (loading) return <span className="text-gray-300">…</span>;
-  const lines = advanceMovementLines(f, serverOutstanding);
-  if (!lines) return <span className="text-[11px] text-gray-400" title="Pending disbursement, so there are no transactions">—</span>;
-  return (
-    <div className="flex flex-col items-end gap-0.5" data-advance-movement>
-      {lines.map((l) => (
-        <span
-          key={l.key}
-          title={l.note}
-          className={`text-[11px] leading-tight ${l.key === "remaining" || l.key === "owedToYou" ? "mt-0.5 border-t border-dashed border-gray-200 pt-0.5" : ""}`}
-        >
-          <span className="text-gray-500">{l.label} </span>
-          <span className={`font-semibold ${l.key === "remaining" && overdue ? "text-rose-600" : l.tone}`}>{formatMoney(l.value, cur)}</span>
-          {l.key === "remaining" && overdue && <span className="ml-1 text-[10px] font-semibold text-rose-600">overdue</span>}
-        </span>
-      ))}
-    </div>
-  );
 }
 
 export default function MyAdvancesPage() {
@@ -340,8 +304,6 @@ export default function MyAdvancesPage() {
       : initialAdvanceFilters()
   );
   const [currentPage, setCurrentPage] = useState(1);
-  // Which row's detail panel is open (one at a time).
-  const [expandedId, setExpandedId] = useState(null);
   const [sortBy, setSortBy] = useState("CREATED_DESC");
 
   // Modals state
@@ -632,8 +594,7 @@ export default function MyAdvancesPage() {
             <table className="w-full min-w-[68rem] text-left text-xs text-gray-700">
               <thead className="bg-gradient-to-r from-blue-900 to-indigo-900 text-[11px] font-semibold uppercase tracking-wider text-white [&_th]:whitespace-nowrap">
                 <tr>
-                  <th className="w-10 py-3 pl-4 pr-0" aria-label="Expand" />
-                  <th className="py-3 px-3">Advance</th>
+                  <th className="py-3 pl-5 pr-3">Advance</th>
                   <th className="py-3 px-3">Cost center</th>
                   <th className="py-3 px-3">Trip dates</th>
                   <th className="py-3 px-3">Settle by</th>
@@ -660,9 +621,7 @@ export default function MyAdvancesPage() {
                   const draftAmount = Number(adv.requestedAmount ?? adv.amount) || 0;
                   const shownAmount = cf && !f.approvedKnown ? cf.total : f.approvedKnown ? f.approved : isDraft ? draftAmount : f.requested;
 
-                  const isExpanded = expandedId === advId;
                   const overdue = isOverdue(adv);
-                  const toggle = () => setExpandedId(isExpanded ? null : advId);
                   const canCancel = isDraft || isSubmitted;
                   const canAddExpenses = canSubmitLinkedExpenses(adv);
                   const addReason = canAddExpenses
@@ -671,25 +630,12 @@ export default function MyAdvancesPage() {
                       ? "Available once the advance is disbursed"
                       : "Nothing left to account for on this advance";
                   const settleBy = getSettlementDueDate(adv);
+                  const hint = loading ? null : advanceMovementHint(f, adv.outstandingBalance != null ? Number(adv.outstandingBalance) : undefined, overdue);
 
                   return (
                     <React.Fragment key={advId}>
-                    <tr
-                      onClick={toggle}
-                      className={`cursor-pointer transition ${isExpanded ? "bg-[#F8F9FE]" : "hover:bg-gray-50/80"}`}
-                    >
-                      <td className="py-3 pl-4 pr-0 align-middle">
-                        <button
-                          type="button"
-                          onClick={(e) => { e.stopPropagation(); toggle(); }}
-                          aria-expanded={isExpanded}
-                          aria-label={isExpanded ? "Hide details" : "Show details"}
-                          className="flex h-6 w-6 items-center justify-center rounded text-gray-400 transition hover:bg-gray-100 hover:text-[#0a0082]"
-                        >
-                          <ChevronRight size={16} className={`transition-transform ${isExpanded ? "rotate-90 text-[#0a0082]" : ""}`} />
-                        </button>
-                      </td>
-                      <td className="max-w-[16rem] py-3 px-3">
+                    <tr className="transition hover:bg-gray-50/80">
+                      <td className="max-w-[16rem] py-3 pl-5 pr-3">
                         <p className="truncate text-[13px] font-semibold text-gray-900" title={adv.title || undefined}>{adv.title || "Cash Advance"}</p>
                         <p className="mt-0.5 font-mono text-[10.5px] text-gray-400" title={String(advId)}>{shortAdvanceId(advId)}</p>
                       </td>
@@ -711,9 +657,12 @@ export default function MyAdvancesPage() {
                         ) : !f.paidOut ? (
                           <span className="text-[11px] text-gray-400" title="Nothing is outstanding until the advance is disbursed">Not disbursed</span>
                         ) : (
-                          <p className={`text-[13px] font-semibold ${overdue ? "text-rose-600" : f.outstanding > 0 ? "text-amber-600" : "text-gray-400"}`}>
-                            {formatMoney(f.outstanding, cur)}
-                          </p>
+                          <div className="flex items-center justify-end gap-1" data-advance-outstanding>
+                            <span className={`text-[13px] font-semibold ${overdue ? "text-rose-600" : f.outstanding > 0 ? "text-amber-600" : "text-gray-400"}`}>
+                              {formatMoney(f.outstanding, cur)}
+                            </span>
+                            {hint && <SplitHint label="Money movement" parts={hint.parts} total={hint.total} totalLabel={hint.totalLabel} note={hint.note} />}
+                          </div>
                         )}
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
@@ -765,67 +714,6 @@ export default function MyAdvancesPage() {
                         </div>
                       </td>
                     </tr>
-                    {isExpanded && (
-                      <tr className="bg-[#F8F9FE]">
-                        <td />
-                        <td colSpan={8} className="px-4 pb-4 pt-0">
-                          <div className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-lg border border-gray-200 bg-white p-4 sm:grid-cols-3 lg:grid-cols-4">
-                            {/* Where the money went, as steps, above the details */}
-                            <div className="col-span-full border-b border-gray-100 pb-3" data-advance-detail-tracker>
-                              <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-gray-400">Where the money went</p>
-                              {["DRAFT", "REJECTED", "CANCELLED"].includes(statusUpper) ? (
-                                <p className="text-xs text-slate-500">
-                                  {statusUpper === "DRAFT"
-                                    ? `Draft for ${formatMoney(Number(adv.requestedAmount ?? adv.amount) || 0, cur)}, not submitted yet, so no money has moved.`
-                                    : `${statusUpper === "REJECTED" ? "Rejected" : "Cancelled"}: ${formatMoney(Number(adv.requestedAmount ?? adv.amount) || 0, cur)} was requested, nothing was disbursed.`}
-                                </p>
-                              ) : (
-                                <AdvanceMoneyTracker withRequest figures={f} serverOutstanding={adv.outstandingBalance != null ? Number(adv.outstandingBalance) : undefined} currency={cur} loading={loading} />
-                              )}
-                              {/* The way to settle with bills, where the employee reads that money is still with them. */}
-                              {canSubmitLinkedExpenses(adv) && (
-                                <button
-                                  type="button"
-                                  data-add-line-items
-                                  onClick={(e) => { e.stopPropagation(); navigate(linkedExpensesPath(adv, f.reports)); }}
-                                  className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#0A0082] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#08006a]"
-                                >
-                                  <Receipt size={14} />
-                                  {activeLinkedReport(adv, f.reports) ? "Add line items to the expense report" : "Add expenses for this advance"}
-                                </button>
-                              )}
-                            </div>
-                            {[
-                              { label: "Advance ID", value: advId },
-                              { label: "Cost Center", value: getCostCenterValue(adv) },
-                              { label: "Currency", value: cur },
-                              { label: "Needed By", value: formatDate(getNeededByDateValue(adv)) },
-                              { label: "Trip Dates", value: formatTripDates(adv) },
-                              { label: "Settlement Due", value: formatDate(getSettlementDueDate(adv)), tone: overdue ? "text-rose-600" : "" },
-                              // The money (requested, approved, paid out, carried in, used, remaining) is in the steps above.
-                              cf && cf.carry > 0 && !cf.moved && {
-                                label: "Carry Forward",
-                                value: `${formatMoney(cf.carry, cur)} credited on approval`,
-                                tone: "text-violet-700",
-                              },
-                            ]
-                              .filter(Boolean)
-                              .map(({ label, value, tone }) => (
-                                <div key={label} className="min-w-0">
-                                  <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">{label}</p>
-                                  <p className={`mt-0.5 text-xs font-medium text-gray-800 break-words tabular-nums ${tone || ""}`}>{value}</p>
-                                </div>
-                              ))}
-                            {adv.purpose && (
-                              <div className="col-span-full border-t border-gray-100 pt-3">
-                                <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">Purpose</p>
-                                <p className="mt-0.5 text-xs text-gray-700 whitespace-pre-line">{adv.purpose}</p>
-                              </div>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    )}
                     </React.Fragment>
                   );
                 })}

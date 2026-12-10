@@ -1,9 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
 import Pagination from "@/components/Pagination/pagination";
 import { loadSettlementLock, SETTLEMENT_LOCK } from "@/pages/expense-management/pages/cash-advance/components/settlementLock";
-import { CheckCircle2, Eye, Receipt, XCircle, Loader2 } from "lucide-react";
+import { Banknote, CheckCircle2, Eye, FileText, HandCoins, Receipt, Loader2 } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
-import Button from "@/components/Button/Button";
 import FormInput from "@/components/forms/FormInput";
 import FormTextArea from "@/components/forms/FormTextArea";
 import LoadingSpinner from "@/components/LoadingSpinner";
@@ -12,7 +11,10 @@ import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
 import SettlementModal, { toSettlementAdvance } from "@/components/settlement/SettlementModal";
 import { getSettlementBlockReason } from "@/pages/expense-management/api/adjustmentRequest";
 import { expenseReportService } from "@/pages/expense-management/api/expenseReportsApi";
-import { formatTripDates, activeLinkedReport, linkedExpensesPath } from "@/pages/expense-management/pages/cash-advance/cashAdvanceDisplay";
+import { formatTripDates, activeLinkedReport, linkedExpensesPath, getCostCenterValue } from "@/pages/expense-management/pages/cash-advance/cashAdvanceDisplay";
+import { advanceMovementHint } from "@/pages/expense-management/pages/cash-advance/advanceMovement";
+import SplitHint from "@/pages/expense-management/components/common/SplitHint";
+import RowActionButton from "@/pages/expense-management/approval-engine/components/RowActionButton";
 import AdvanceMoneyOverview from "@/pages/expense-management/pages/cash-advance/components/AdvanceMoneyOverview";
 import { employeeKeyOf } from "@/pages/expense-management/pages/cash-advance/components/EmployeeAdvanceBreakdown";
 import TableFilterBar, { applyTableFilters, inAmountRange } from "@/pages/expense-management/components/common/TableFilterBar";
@@ -39,9 +41,9 @@ import { getNextReviewDate, REVIEW_CYCLE_OPTIONS } from "@/pages/expense-managem
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useEmployeeDirectory } from "@/pages/expense-management/approval-engine/hooks/useEmployeeDirectory";
-import { settlementTotals, usageShares } from "@/pages/expense-management/pages/cash-advance/settlementFigures";
+import { settlementTotals } from "@/pages/expense-management/pages/cash-advance/settlementFigures";
 import { useAdvanceFigures, isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
-import { ExpenseReportLink, UsageBar, UsageLegend } from "@/pages/expense-management/pages/cash-advance/components/AdvanceRowDetails";
+import { reportPath } from "@/pages/expense-management/pages/cash-advance/components/AdvanceRowDetails";
 
 const formatMoney = (amount, currencyCode = "INR") => {
   const num = Number(amount) || 0;
@@ -687,17 +689,18 @@ export default function SettlementPage() {
         ) : (
           <>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-gray-700">
-              <thead className="bg-gray-50 text-[11px] font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">
+            <table className="w-full min-w-[68rem] text-left text-xs text-gray-700">
+              <thead className="bg-gradient-to-r from-blue-900 to-indigo-900 text-[11px] font-semibold uppercase tracking-wider text-white [&_th]:whitespace-nowrap">
                 <tr>
-                  {isFinanceExecutive && <th className="py-3 px-4">Employee Name</th>}
-                  <th className="py-3 px-4">Title & Fund Utilisation</th>
-                  <th className="py-3 px-4">Trip Dates</th>
-                  <th className="py-3 px-4 text-right" title="Disbursed plus any outstanding brought forward into this advance">Outstanding</th>
-                  <th className="py-3 px-4 text-right" title="Expenses on approved reports, set against this advance">Used</th>
-                  <th className="py-3 px-4 text-right" title="Outstanding minus utilised on this advance">Balance</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                  {isFinanceExecutive && <th className="py-3 pl-5 pr-3">Employee</th>}
+                  <th className={`py-3 ${isFinanceExecutive ? "px-3" : "pl-5 pr-3"}`}>Advance</th>
+                  <th className="py-3 px-3">Cost center</th>
+                  <th className="py-3 px-3">Trip dates</th>
+                  <th className="py-3 px-3">Settle by</th>
+                  <th className="py-3 px-3 text-right" title="Disbursed plus any outstanding brought forward into this advance">Amount</th>
+                  <th className="py-3 px-3 text-right" title="Still to be accounted for on this advance">Outstanding</th>
+                  <th className="py-3 px-3">Status</th>
+                  <th className="py-3 px-3 text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -710,163 +713,160 @@ export default function SettlementPage() {
                   const pending = !isLoaded(adv);
                   // No cash went out (whatever the status says): nothing to settle, recover or call outstanding.
                   const notDisbursed = !isSettled && !pending && !f.paidOut;
-                  // Not paid out yet (e.g. approved, waiting to disburse): later figures do not exist yet.
-                  const cell = (value) =>
-                    pending ? <span className="text-gray-300">…</span> : !f.paidOut ? <span className="text-[11px] font-normal text-gray-400">Not paid yet</span> : formatMoney(value, cur);
-
+                  const settleBy = adv.settlementDueDate;
+                  const overdue = !pending && f.paidOut && f.outstanding > 0 && Boolean(settleBy) && new Date(String(settleBy).slice(0, 10) + "T23:59:59") < new Date();
+                  // Where the money went, behind the i icon; its last line is the Outstanding figure shown in the cell.
+                  const hint = pending ? null : advanceMovementHint(f, f.outstanding, overdue);
+                  const reports = f.reports || [];
+                  const lockKind = settlementLocks[advId]?.kind;
+                  const canDisburse = statusUpper === "APPROVED";
+                  const canSettle = !isSettled && !notDisbursed && !canDisburse && !lockKind;
+                  const settleReason = canSettle
+                    ? "Settle advance"
+                    : lockKind === SETTLEMENT_LOCK.CARRY_FORWARD
+                      ? "Carry-forward is already set for this advance"
+                      : lockKind === SETTLEMENT_LOCK.SALARY
+                        ? "A salary deduction is already requested for this advance"
+                        : isSettled
+                          ? "This advance is already settled"
+                          : "Available once the advance is disbursed";
 
                   return (
-                    <tr key={advId} className="hover:bg-gray-50/80 transition">
+                    <tr key={advId} className="transition hover:bg-gray-50/80">
                       {isFinanceExecutive && (
-                        <td className="py-3 px-4 font-medium text-gray-900 whitespace-nowrap">
-                          {getEmployeeName(adv, directory)}
+                        <td className="max-w-[12rem] py-3 pl-5 pr-3">
+                          <span className="block truncate text-[13px] font-medium text-gray-900">{getEmployeeName(adv, directory)}</span>
                         </td>
                       )}
-                      <td className="py-3 px-4 min-w-[12rem] max-w-xs">
-                        <p className="font-semibold text-gray-900 truncate" title={adv.purpose || undefined}>{adv.title || "Cash Advance"}</p>
-                        {/* Reduced at approval: what was asked, what was approved, and the cut */}
+                      <td className={`max-w-[16rem] py-3 ${isFinanceExecutive ? "px-3" : "pl-5 pr-3"}`}>
+                        <p className="truncate text-[13px] font-semibold text-gray-900" title={adv.purpose || adv.title || undefined}>{adv.title || "Cash Advance"}</p>
+                        {/* Reduced at approval: what was asked, and the cut */}
                         {f.cut > 0 && (
-                          <p className="mt-0.5 text-[11px] text-gray-500" data-approval-cut>
-                            Asked {formatMoney(f.requested, cur)} · approved {formatMoney(f.approved, cur)}{" "}
-                            <span className="font-semibold text-rose-600">(cut {formatMoney(f.cut, cur)})</span>
+                          <p className="mt-0.5 text-[10.5px] text-gray-500" data-approval-cut>
+                            Asked {formatMoney(f.requested, cur)} <span className="font-semibold text-rose-600">(cut {formatMoney(f.cut, cur)})</span>
                           </p>
                         )}
-                        {!pending && f.owed > 0 && (
-                          <div className="mt-1.5">
-                            <UsageBar figures={f} />
-                            <p className="mt-1 text-[10px] text-gray-500">{Math.round(usageShares(f).spent)}% spent on expenses</p>
+                      </td>
+                      <td className="max-w-[10rem] py-3 px-3">
+                        <span className="block truncate text-xs text-gray-700" title={getCostCenterValue(adv) || undefined}>{getCostCenterValue(adv) || "—"}</span>
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap text-xs text-gray-700">{formatTripDates(adv)}</td>
+                      <td className="py-3 px-3 whitespace-nowrap text-xs">
+                        <span className={overdue ? "font-semibold text-rose-600" : "text-gray-700"}>{settleBy ? formatDate(settleBy) : "—"}</span>
+                        {overdue && <p className="mt-0.5 text-[10px] font-medium text-rose-600">Overdue</p>}
+                      </td>
+                      <td className="py-3 px-3 text-right whitespace-nowrap tabular-nums">
+                        {pending ? (
+                          <span className="text-gray-300">…</span>
+                        ) : !f.paidOut && f.awaitingDisbursement > 0 ? (
+                          <>
+                            <p className="text-[13px] font-semibold text-gray-900">{formatMoney(f.awaitingDisbursement, cur)}</p>
+                            <p className="mt-0.5 text-[11px] text-amber-700">Approved, to disburse</p>
+                          </>
+                        ) : (
+                          <>
+                            <p className="text-[13px] font-semibold text-gray-900">{formatMoney(f.paidOut ? f.owed : f.approved || f.requested, cur)}</p>
+                            <p className="mt-0.5 text-[11px] text-gray-400">{f.paidOut ? (f.carriedIn > 0 ? `incl. ${formatMoney(f.carriedIn, cur)} brought in` : "Disbursed") : "Approved"}</p>
+                          </>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-right whitespace-nowrap tabular-nums">
+                        {pending ? (
+                          <span className="text-gray-300">…</span>
+                        ) : !f.paidOut ? (
+                          <span className="text-[11px] text-gray-400" title="Nothing is outstanding until the advance is disbursed">Not disbursed</span>
+                        ) : (
+                          <div className="flex items-center justify-end gap-1" data-advance-outstanding>
+                            <span className={`text-[13px] font-semibold ${overdue ? "text-rose-600" : f.outstanding > 0 ? "text-amber-600" : "text-gray-400"}`}>
+                              {formatMoney(f.outstanding, cur)}
+                            </span>
+                            {hint && <SplitHint label="Money movement" parts={hint.parts} total={hint.total} totalLabel={hint.totalLabel} note={hint.note} />}
                           </div>
                         )}
                       </td>
-                      <td className="py-3 px-4 whitespace-nowrap text-gray-600">{formatTripDates(adv)}</td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap tabular-nums">
-                        {!pending && !f.paidOut && f.awaitingDisbursement > 0 ? (
-                          <>
-                            <span className="font-semibold text-gray-500">{formatMoney(f.awaitingDisbursement, cur)}</span>
-                            <p className="mt-0.5 text-[10px] text-amber-700">Approved, to disburse</p>
-                          </>
-                        ) : (
-                          <span className="font-semibold text-gray-900">{cell(f.owed)}</span>
-                        )}
-                        {!pending && f.paidOut && f.carriedIn > 0 && (
-                          <p className="mt-0.5 text-[10px] text-violet-700">incl. {formatMoney(f.carriedIn, cur)} brought in</p>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap tabular-nums">
-                        <span className="font-semibold text-sky-700">{cell(f.approvedConsumed ?? f.consumed)}</span>
-                        {!pending && f.paidOut && f.approvedConsumed != null && f.consumed > f.approvedConsumed && (
-                          <p className="mt-0.5 text-[10px] text-gray-500">+ {formatMoney(f.consumed - f.approvedConsumed, cur)} not approved yet</p>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-right font-bold whitespace-nowrap tabular-nums">
-                        <span className={pending ? "" : f.remaining > 0 ? "text-amber-600" : "text-emerald-600"}>
-                          {cell(f.remaining)}
-                        </span>
-                        {/* Outstanding differs from the balance once part of it is recovered or carried forward */}
-                        {!pending && f.paidOut && f.outstanding !== f.remaining && (
-                          <p className="mt-0.5 text-[10px] font-medium text-gray-500">Outstanding {formatMoney(f.outstanding, cur)}</p>
-                        )}
-                        {!pending && f.held > 0 && (
-                          <p className="mt-0.5 text-[10px] font-medium text-violet-700">+ {formatMoney(f.held, cur)} carried forward</p>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span
-                          className={`px-2.5 py-1 text-[11px] font-semibold rounded-full border ${
-                            notDisbursed
-                              ? "bg-amber-50 text-amber-700 border-amber-200"
-                              : isSettled
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              : statusUpper === "SETTLEMENT_PENDING" || statusUpper === "PARTIALLY_SETTLED"
-                              ? "bg-amber-50 text-amber-700 border-amber-200"
-                              : statusUpper === "APPROVED" || statusUpper === "EXPENSE_VERIFIED"
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              : statusUpper === "UNDER_REVIEW" || statusUpper === "UNDER REVIEW"
-                              ? "bg-purple-50 text-purple-700 border-purple-200"
-                              : statusUpper === "SUBMITTED_FOR_REVIEW" || statusUpper === "SUBMITTED FOR REVIEW" || statusUpper === "EXPENSE_SUBMITTED"
-                              ? "bg-blue-50 text-blue-700 border-blue-200"
-                              : statusUpper === "RECONCILIATION_PENDING" || statusUpper === "RECONCILIATION PENDING"
-                              ? "bg-orange-50 text-orange-700 border-orange-200"
-                              : "bg-indigo-50 text-indigo-700 border-indigo-200"
-                          }`}
-                        >
-                          {notDisbursed
-                            ? "Not disbursed"
+                      <td className="py-3 px-3 whitespace-nowrap">
+                      <span
+                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-full border ${
+                          notDisbursed
+                            ? "bg-amber-50 text-amber-700 border-amber-200"
                             : isSettled
-                            ? "Closed"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                             : statusUpper === "SETTLEMENT_PENDING" || statusUpper === "PARTIALLY_SETTLED"
-                            ? "Settlement Pending"
+                            ? "bg-amber-50 text-amber-700 border-amber-200"
                             : statusUpper === "APPROVED" || statusUpper === "EXPENSE_VERIFIED"
-                            ? "Approved"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                             : statusUpper === "UNDER_REVIEW" || statusUpper === "UNDER REVIEW"
-                            ? "Under Review"
+                            ? "bg-purple-50 text-purple-700 border-purple-200"
                             : statusUpper === "SUBMITTED_FOR_REVIEW" || statusUpper === "SUBMITTED FOR REVIEW" || statusUpper === "EXPENSE_SUBMITTED"
-                            ? "Submitted for Review"
+                            ? "bg-blue-50 text-blue-700 border-blue-200"
                             : statusUpper === "RECONCILIATION_PENDING" || statusUpper === "RECONCILIATION PENDING"
-                            ? "Reconciliation Pending"
-                            : "In Progress"}
-                        </span>
+                            ? "bg-orange-50 text-orange-700 border-orange-200"
+                            : "bg-indigo-50 text-indigo-700 border-indigo-200"
+                        }`}
+                      >
+                        {notDisbursed
+                          ? "Not disbursed"
+                          : isSettled
+                          ? "Closed"
+                          : statusUpper === "SETTLEMENT_PENDING" || statusUpper === "PARTIALLY_SETTLED"
+                          ? "Settlement Pending"
+                          : statusUpper === "APPROVED" || statusUpper === "EXPENSE_VERIFIED"
+                          ? "Approved"
+                          : statusUpper === "UNDER_REVIEW" || statusUpper === "UNDER REVIEW"
+                          ? "Under Review"
+                          : statusUpper === "SUBMITTED_FOR_REVIEW" || statusUpper === "SUBMITTED FOR REVIEW" || statusUpper === "EXPENSE_SUBMITTED"
+                          ? "Submitted for Review"
+                          : statusUpper === "RECONCILIATION_PENDING" || statusUpper === "RECONCILIATION PENDING"
+                          ? "Reconciliation Pending"
+                          : "In Progress"}
+                      </span>
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {/* Expense-report shortcut is for the employee who owns the advance; finance users don't get it. */}
-                          {!isFinanceExecutive && <ExpenseReportLink figures={f} />}
-                          <button
-                            onClick={() => navigate(`/expense-management/cash-advance/settlement/${adv.advanceId || adv.id}`)}
-                            title="View Details & Lifecycle"
-                            className="p-1.5 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded transition flex items-center gap-1"
-                          >
-                            <Eye size={15} />
-                          </button>
-
-                          {canOpenExpenseFor(adv, user) && (
-                            <button
-                              onClick={() => navigate(linkedExpensesPath(adv, f.reports))}
-                              title={activeLinkedReport(adv, f.reports) ? "Add expenses to the linked expense report" : "Create an expense report for this cash advance"}
-                              aria-label="Cash Advance Expense"
-                              className="inline-flex items-center rounded-md border p-1.5 border-indigo-200 text-indigo-700 hover:bg-indigo-50"
-                            >
-                              <Receipt size={15} />
-                            </button>
-                          )}
-
-                          {isFinanceExecutive && (
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <div className="flex items-center justify-center gap-0.5">
+                          <RowActionButton
+                            icon={Eye}
+                            label="View details"
+                            onClick={() => navigate(`/expense-management/cash-advance/settlement/${advId}`)}
+                          />
+                          {isFinanceExecutive ? (
                             <>
-                              {statusUpper === "APPROVED" && (
-                                <Button
-                                  size="sm"
-                                  variant="primary"
-                                  onClick={() => handleDisburse(adv)}
-                                  disabled={submitting}
-                                  className="!py-1 !px-2.5 !text-[11px] bg-blue-600 hover:bg-blue-700 text-white"
-                                  title="Initiate payment disbursement"
-                                >
-                                  {submitting ? <Loader2 size={12} className="animate-spin mr-1" /> : null}
-                                  Disburse
-                                </Button>
-                              )}
-                              {!isSettled && !notDisbursed && statusUpper !== "APPROVED" && (() => {
-                                const lockKind = settlementLocks[adv.advanceId || adv.id]?.kind;
-                                const locked = Boolean(lockKind);
-                                return (
-                                  <Button
-                                    size="sm"
-                                    variant="primary"
-                                    onClick={() => handleOpenSettle(adv)}
-                                    disabled={locked}
-                                    title={
-                                      lockKind === SETTLEMENT_LOCK.CARRY_FORWARD
-                                        ? "Carry-forward is already set for this advance"
-                                        : lockKind === SETTLEMENT_LOCK.SALARY
-                                          ? "A salary deduction is already requested for this advance"
-                                          : undefined
-                                    }
-                                    className={`!py-1 !px-2.5 !text-[11px] text-white ${locked ? "bg-gray-300 cursor-not-allowed" : "bg-emerald-600 hover:bg-emerald-700"}`}
-                                  >
-                                    Settle Advance
-                                  </Button>
-                                );
-                              })()}
+                              <RowActionButton
+                                icon={submitting && canDisburse ? Loader2 : Banknote}
+                                tone="approve"
+                                label="Disburse"
+                                title={canDisburse ? "Initiate payment disbursement" : "Only an approved advance can be disbursed"}
+                                disabled={!canDisburse || submitting}
+                                onClick={() => handleDisburse(adv)}
+                              />
+                              <RowActionButton
+                                icon={HandCoins}
+                                tone="clarify"
+                                label="Settle advance"
+                                title={settleReason}
+                                disabled={!canSettle}
+                                onClick={() => handleOpenSettle(adv)}
+                              />
+                            </>
+                          ) : (
+                            <>
+                              <RowActionButton
+                                icon={FileText}
+                                label={reports.length ? `Open expense report ${reports[0].reportNumber || ""}`.trim() : "Open expense report"}
+                                title={reports.length ? undefined : f.paidOut ? "No expense report attached yet" : "Available once the advance is disbursed"}
+                                disabled={!reports.length}
+                                onClick={() => navigate(reportPath(reports[0].reportId))}
+                              />
+                              <RowActionButton
+                                icon={Receipt}
+                                label="Cash Advance Expense"
+                                title={
+                                  canOpenExpenseFor(adv, user)
+                                    ? activeLinkedReport(adv, f.reports) ? "Add expenses to the linked expense report" : "Create an expense report for this cash advance"
+                                    : !f.paidOut ? "Available once the advance is disbursed" : "Nothing left to account for on this advance"
+                                }
+                                disabled={!canOpenExpenseFor(adv, user)}
+                                onClick={() => navigate(linkedExpensesPath(adv, f.reports))}
+                              />
                             </>
                           )}
                         </div>

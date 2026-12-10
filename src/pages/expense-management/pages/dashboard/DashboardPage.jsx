@@ -46,7 +46,7 @@ const VIEWS = [
       direct: {
         title: "Direct expense ledger",
         caption: "Out-of-pocket expenses reimbursed to your bank account",
-        checks: [{ label: "Approved payable = Awaiting payment release + In payment process + Paid", total: "drPayable", parts: ["drToSendAp", "drPendingAp", "drPaid"] }],
+        checks: [{ label: "Payable = Awaiting + Processing + Paid", total: "drPayable", parts: ["drToSendAp", "drPendingAp", "drPaid"] }],
       },
       advance: {
         title: "Cash advance ledger",
@@ -54,7 +54,7 @@ const VIEWS = [
         checks: [
           // An approver approves the full amount or less, never more, so approval only takes away from what was asked.
           {
-            label: "Sanctioned amount = Requested amount − Under review − Sanction reduction",
+            label: "Sanctioned = Requested − Reviewing − Reduced",
             total: "caApproved",
             parts: ["caRequested"],
             minus: ["caAwaitingApproval", "caCut"],
@@ -62,7 +62,7 @@ const VIEWS = [
           // Carried forward is the net carry: a carry between two paid-out advances leaves one and arrives in the
           // other, so it is not counted twice.
           {
-            label: "Amount disbursed = Set off against expenses + Repaid / recovered + Carried forward + Outstanding balance",
+            label: "Disbursed = Utilised + Recovered + Carried + Outstanding",
             total: "caDisbursed",
             parts: ["caUsedOnBills", "caReturned", "caCarriedForward", "caOutstanding"],
           },
@@ -72,8 +72,8 @@ const VIEWS = [
         title: "Consolidated",
         caption: "Direct reimbursements and cash advances combined",
         checks: [
-          { label: "Total approved = Direct + Advance-linked", total: "erApproved", parts: ["drApproved", "avApproved"] },
-          { label: "Amount reimbursed = Direct + Excess over advance", total: "erPaid", parts: ["drPaid", "avPaid"] },
+          { label: "Approved = Direct + Advance-linked", total: "erApproved", parts: ["drApproved", "avApproved"] },
+          { label: "Reimbursed = Direct + Excess", total: "erPaid", parts: ["drPaid", "avPaid"] },
         ],
       },
     },
