@@ -1,26 +1,196 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CreditCard, Loader2 } from "lucide-react";
 import { corporateCardApi, errorMessage, formatCardDate } from "@/pages/expense-management/api/corporateCardApi";
 
 /**
- * "Which company card?" - shown under "How did you pay?" when the employee picks Company card.
+ * "How did you pay?" for an expense line, with the employee's company cards listed in the same dropdown.
  *
- * Lists only the cards the report owner held on the expense date (the server applies the same rule on save):
- *  - exactly one card that day  -> it is selected automatically and shown read-only;
- *  - several                    -> the employee chooses;
- *  - none                       -> explains why Company card can't be used and what to do.
- * A card the line was already saved with stays selectable even if it has since been blocked (`keepCardId`).
+ * The cards are the ones issued to the report owner on the expense date (the server applies the same rule on save):
+ *  - exactly one card that day -> on a new line (nothing chosen yet) it is prefilled; the employee can still change it;
+ *  - several                   -> each is an option of its own, nothing is prefilled;
+ *  - none                      -> "Company card" stays in the list and, if chosen, explains why it can't be used.
+ * A card the line was already saved with stays selectable even if it has since been hotlisted (`keepCardId`).
+ *
+ * The value is two fields, as the API takes them: `method` (employeePaymentMethod) and `cardId` (corporateCardId).
+ * `onChange({ method, cardId })` always sends both.
  */
-export default function CorporateCardField({
+export default function PaymentMethodField({
+  id = "employeePaymentMethod",
   reportId,
   expenseDate,
-  value,
+  method,
+  cardId,
   onChange,
   keepCardId = null,
-  error,
+  methodError,
+  cardError,
   disabled = false,
-  name = "corporateCardId",
+  selectClassName = "",
 }) {
+  const { cards, usable, loading, loadError } = useUsableCards(reportId, expenseDate, keepCardId);
+
+  // Prefill only lines the employee has not touched yet. A new date (or a reset form) counts as untouched again.
+  const touched = useRef(false);
+  const [prefilled, setPrefilled] = useState(false);
+  useEffect(() => {
+    touched.current = false;
+  }, [expenseDate]);
+
+  const set = (next) => onChange({ method: next.method || "", cardId: next.cardId || "" });
+
+  // Keep the choice consistent with the cards that cover the date.
+  useEffect(() => {
+    if (loading || !expenseDate) return;
+    const valid = usable.some((c) => c.cardId === cardId);
+
+    if (!method && !touched.current && usable.length === 1) {
+      set({ method: "COMPANY_CARD", cardId: usable[0].cardId });
+      setPrefilled(true);
+      return;
+    }
+    if (method !== "COMPANY_CARD" || valid) return;
+    if (usable.length === 1) {
+      set({ method: "COMPANY_CARD", cardId: usable[0].cardId });
+    } else if (prefilled && usable.length === 0) {
+      // We chose Company card for them, and the new date has no card: give the choice back.
+      set({ method: "", cardId: "" });
+      setPrefilled(false);
+    } else if (cardId) {
+      set({ method: "COMPANY_CARD", cardId: "" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [usable, loading, expenseDate, method, cardId]);
+
+  const handleSelect = (value) => {
+    touched.current = true;
+    setPrefilled(false);
+    if (value.startsWith("CARD:")) set({ method: "COMPANY_CARD", cardId: value.slice(5) });
+    else set({ method: value, cardId: "" });
+  };
+
+  const selectValue = method === "COMPANY_CARD" ? (cardId ? `CARD:${cardId}` : "COMPANY_CARD") : method || "";
+  const selected = method === "COMPANY_CARD" ? usable.find((c) => c.cardId === cardId) : null;
+  // Issued that day but not usable on this report, e.g. given for another trip: the server says why.
+  const heldElsewhere = cards.find((c) => !c.selectable && covers(c, expenseDate) && c.unavailableReason);
+  const error = methodError || cardError;
+
+  return (
+    <div className="space-y-1" data-field={id}>
+      <label htmlFor={id} className="block text-xs font-semibold text-gray-600">
+        How did you pay? <span className="text-red-500">*</span>
+      </label>
+      <select
+        id={id}
+        name="employeePaymentMethod"
+        value={selectValue}
+        disabled={disabled}
+        onChange={(e) => handleSelect(e.target.value)}
+        className={`w-full rounded-md border px-2.5 py-1.5 text-xs transition focus:outline-none focus:ring-2 ${
+          error ? "border-red-300 focus:border-red-500 focus:ring-red-500/20" : "border-gray-300 focus:border-indigo-500 focus:ring-indigo-500/20"
+        } ${selectClassName}`}
+      >
+        <option value="">Select how you paid</option>
+        {usable.length > 0 ? (
+          <optgroup label="Company card issued to you">
+            {method === "COMPANY_CARD" && !cardId && <option value="COMPANY_CARD" disabled>Company card (choose which one)</option>}
+            {usable.map((c) => (
+              <option key={c.cardId} value={`CARD:${c.cardId}`}>
+                Company card · {cardLine(c)}
+              </option>
+            ))}
+          </optgroup>
+        ) : (
+          <option value="COMPANY_CARD">Company card</option>
+        )}
+        <optgroup label="Paid yourself">
+          <option value="PERSONAL_CARD">Personal card</option>
+          <option value="CASH">Cash</option>
+          <option value="UPI">UPI</option>
+          <option value="OTHER">Other</option>
+        </optgroup>
+      </select>
+
+      <Hint
+        expenseDate={expenseDate}
+        loading={loading}
+        loadError={loadError}
+        method={method}
+        usable={usable}
+        selected={selected}
+        prefilled={prefilled}
+        heldElsewhere={heldElsewhere}
+      />
+      {error && <span className="mt-0.5 block text-[11px] text-red-600">{error}</span>}
+    </div>
+  );
+}
+
+function Hint({ expenseDate, loading, loadError, method, usable, selected, prefilled, heldElsewhere }) {
+  const companyCard = method === "COMPANY_CARD";
+  const note = <p className="text-[11px] text-gray-500">Company card spend is settled by the company, so it is not added to your reimbursement.</p>;
+
+  if (!expenseDate) {
+    return <p className="text-[11px] text-gray-500">Enter the expense date to see the company cards issued to you.</p>;
+  }
+  if (loading) {
+    return (
+      <p className="flex items-center gap-1.5 text-[11px] text-gray-500">
+        <Loader2 size={13} className="animate-spin" /> Checking the company cards issued to you on {formatCardDate(expenseDate)}...
+      </p>
+    );
+  }
+  if (loadError) {
+    return <p className="rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-[11px] text-red-700">{loadError}</p>;
+  }
+  if (companyCard && selected) {
+    return (
+      <>
+        <div className="flex items-start gap-2 rounded-md border border-indigo-200 bg-indigo-50/60 px-2.5 py-2">
+          <CreditCard size={16} className="mt-0.5 shrink-0 text-indigo-600" />
+          <p className="text-[11px] text-gray-600">
+            {prefilled
+              ? <>Prefilled: the company card issued to you on {formatCardDate(expenseDate)}. Change it if you paid yourself.</>
+              : heldText(selected)}
+            {tripText(selected) && ` ${tripText(selected)}`}
+          </p>
+        </div>
+        {note}
+      </>
+    );
+  }
+  if (companyCard && usable.length === 0) {
+    return (
+      <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-800">
+        <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+        {heldElsewhere ? (
+          <span>
+            <b>{cardLine(heldElsewhere)}</b>: {heldElsewhere.unavailableReason} If this expense belongs to that trip, add it to
+            that trip's report. Otherwise choose how it was really paid.
+          </span>
+        ) : (
+          <span>
+            No company card was issued to you on <b>{formatCardDate(expenseDate)}</b>. If you paid yourself, choose Personal
+            card, Cash or UPI. If you did use a company card, ask Finance to issue it to you from that date.
+          </span>
+        )}
+      </div>
+    );
+  }
+  if (companyCard) {
+    return <p className="text-[11px] text-gray-500">Choose which of your company cards you used.</p>;
+  }
+  if (!method && usable.length > 1) {
+    return (
+      <p className="text-[11px] text-gray-500">
+        {usable.length} company cards were issued to you on {formatCardDate(expenseDate)}. Pick the one you used, or how you paid yourself.
+      </p>
+    );
+  }
+  return null;
+}
+
+/** The report owner's cards on the expense date; `usable` = one row per card that can be charged on this report. */
+function useUsableCards(reportId, expenseDate, keepCardId) {
   const [cards, setCards] = useState([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
@@ -28,6 +198,7 @@ export default function CorporateCardField({
   useEffect(() => {
     if (!expenseDate) {
       setCards([]);
+      setLoadError("");
       return undefined;
     }
     let cancelled = false;
@@ -52,7 +223,6 @@ export default function CorporateCardField({
     };
   }, [reportId, expenseDate]);
 
-  // Cards usable on this date (one row per card), plus the line's own saved card if it still covers the date.
   const usable = useMemo(() => {
     const byCard = new Map();
     cards.forEach((c) => {
@@ -62,102 +232,15 @@ export default function CorporateCardField({
     return [...byCard.values()];
   }, [cards, keepCardId, expenseDate]);
 
-  // Keep the selection consistent with what the date allows.
-  useEffect(() => {
-    if (loading || !expenseDate) return;
-    const stillValid = usable.some((c) => c.cardId === value);
-    if (usable.length === 1 && !stillValid) {
-      onChange(usable[0].cardId);
-    } else if (value && !stillValid) {
-      onChange("");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [usable, loading, expenseDate]);
-
-  const selected = usable.find((c) => c.cardId === value);
-  // Held that day but not usable here, e.g. given for another trip: the server says why.
-  const heldElsewhere = cards.find((c) => !c.selectable && covers(c, expenseDate) && c.unavailableReason);
-
-  return (
-    <div className="space-y-1" data-field={name}>
-      <label htmlFor={name} className="block text-xs font-semibold text-gray-600">
-        Which company card? <span className="text-red-500">*</span>
-      </label>
-
-      {!expenseDate ? (
-        <p className="rounded-md border border-dashed border-gray-300 bg-gray-50 px-2.5 py-2 text-[11px] text-gray-500">
-          Enter the expense date first. Only the cards assigned to you on that date are shown.
-        </p>
-      ) : loading ? (
-        <p className="flex items-center gap-1.5 px-1 py-2 text-[11px] text-gray-500">
-          <Loader2 size={13} className="animate-spin" /> Checking the cards assigned to you on {formatCardDate(expenseDate)}...
-        </p>
-      ) : loadError ? (
-        <p className="rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-[11px] text-red-700">{loadError}</p>
-      ) : usable.length === 0 && heldElsewhere ? (
-        <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-800">
-          <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-          <span>
-            <b>{cardLine(heldElsewhere)}</b>: {heldElsewhere.unavailableReason} If this expense belongs to that trip, add it to
-            that trip's report. Otherwise choose how it was really paid.
-          </span>
-        </div>
-      ) : usable.length === 0 ? (
-        <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-800">
-          <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-          <span>
-            No company card was assigned to you on <b>{formatCardDate(expenseDate)}</b>. If you paid yourself, choose
-            Personal card, Cash or UPI. If you did use a company card, ask Finance to assign it to you from that date.
-          </span>
-        </div>
-      ) : usable.length === 1 ? (
-        <div id={name} className="flex items-center gap-2 rounded-md border border-indigo-200 bg-indigo-50/60 px-2.5 py-2">
-          <CreditCard size={16} className="shrink-0 text-indigo-600" />
-          <div className="min-w-0">
-            <p className="truncate text-xs font-semibold text-[#0a174e]">{cardLine(usable[0])}</p>
-            <p className="text-[11px] text-gray-500">
-              Selected automatically: the only card assigned to you on {formatCardDate(expenseDate)}.
-              {tripText(usable[0]) && ` ${tripText(usable[0])}`}
-            </p>
-          </div>
-        </div>
-      ) : (
-        <>
-          <select
-            id={name}
-            name={name}
-            value={value || ""}
-            disabled={disabled}
-            onChange={(e) => onChange(e.target.value)}
-            className={`w-full rounded-md border px-2.5 py-1.5 text-xs transition focus:outline-none focus:ring-2 ${
-              error ? "border-red-300 focus:border-red-500 focus:ring-red-500/20" : "border-gray-300 focus:border-indigo-500 focus:ring-indigo-500/20"
-            }`}
-          >
-            <option value="">Select the card you used</option>
-            {usable.map((c) => (
-              <option key={c.cardId} value={c.cardId}>
-                {cardLine(c)}
-              </option>
-            ))}
-          </select>
-          {selected && <p className="text-[11px] text-gray-500">{heldText(selected)}{tripText(selected) && ` ${tripText(selected)}`}</p>}
-        </>
-      )}
-
-      <p className="text-[11px] text-gray-500">
-        Company card spend is paid by the company, so it is not added to your reimbursement.
-      </p>
-      {error && <span className="mt-0.5 block text-[11px] text-red-600">{error}</span>}
-    </div>
-  );
+  return { cards, usable, loading, loadError };
 }
 
-const cardLine = (c) => `${c.issuingBank} ${c.network} ${c.maskedNumber} · ${c.nickname}`;
+const cardLine = (c) => `${c.issuingBank} ${c.network} ${c.maskedNumber} (${c.nickname})`;
 
 const heldText = (c) =>
   c.assignedTo
-    ? `Assigned to you ${formatCardDate(c.assignedFrom)} – ${formatCardDate(c.assignedTo)}`
-    : `Assigned to you since ${formatCardDate(c.assignedFrom)}`;
+    ? `Issued to you ${formatCardDate(c.assignedFrom)} – ${formatCardDate(c.assignedTo)}.`
+    : `Issued to you since ${formatCardDate(c.assignedFrom)}.`;
 
 /** "Given for trip ER-101 (Client visit Pune)." or "" when the card was not given for a trip. */
 const tripText = (c) => {

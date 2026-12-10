@@ -83,8 +83,8 @@ export const CARD_NETWORKS = [
 ];
 
 export const CARD_TYPES = [
-  { value: "SHARED_POOL", label: "Shared (pool) card", hint: "Held by Finance and handed out trip by trip." },
-  { value: "INDIVIDUAL", label: "Individual card", hint: "Issued to one employee, who keeps it." },
+  { value: "SHARED_POOL", label: "Pooled card", hint: "Kept in Finance custody and issued trip by trip." },
+  { value: "INDIVIDUAL", label: "Named card", hint: "Issued to one cardholder, who keeps it." },
 ];
 
 export const CARD_STATUS_STYLE = {

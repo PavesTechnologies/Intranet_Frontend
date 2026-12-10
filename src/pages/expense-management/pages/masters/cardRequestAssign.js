@@ -57,14 +57,14 @@ export function assignPayload(request, { assignedFrom, expectedReturnDate, notes
 export function validate(choice, { assignedFrom, expectedReturnDate }, today) {
   const errors = {};
   if (!choice) errors.card = "Choose a card.";
-  else if (choice.kind === CHOICE.BUSY) errors.card = "This card is still with someone who needs it. Choose another card.";
-  if (!assignedFrom) errors.assignedFrom = "Choose the hand-over date.";
+  else if (choice.kind === CHOICE.BUSY) errors.card = "This card is still issued to someone who needs it. Choose another card.";
+  if (!assignedFrom) errors.assignedFrom = "Choose the issue date.";
   else if (choice?.kind === CHOICE.TAKE_BACK && assignedFrom < today) {
     // The card is recorded as returned today, so the new holding cannot start earlier.
-    errors.assignedFrom = "A card taken back today can only be handed over from today.";
+    errors.assignedFrom = "A card recalled today can only be issued from today.";
   }
   if (expectedReturnDate && assignedFrom && expectedReturnDate < assignedFrom) {
-    errors.expectedReturnDate = "The return date can't be before the hand-over.";
+    errors.expectedReturnDate = "The return due date can't be before the issue date.";
   }
   return errors;
 }
@@ -88,7 +88,7 @@ export async function assignForRequest({ choice, request, form, today, api = cor
     const holder = card.currentHolder;
     await api.unassign(card.cardId, {
       returnDate: today,
-      reason: `Taken back to give to ${request.employeeName || request.employeeId} for ${request.title || "a trip"}`.slice(0, 500),
+      reason: `Recalled to issue to ${request.employeeName || request.employeeId} for ${request.title || "a trip"}`.slice(0, 500),
     });
     tookBackFrom = holder?.employeeName || holder?.employeeId || "the previous holder";
   }
@@ -97,8 +97,8 @@ export async function assignForRequest({ choice, request, form, today, api = cor
   } catch (err) {
     if (tookBackFrom) {
       throw new TakenBackNotAssignedError(
-        `${card.nickname} was taken back from ${tookBackFrom}, but assigning it failed: `
-          + `${errorMessage(err, "the server refused it.")} The card is now with Finance (available). Fix the issue and assign it again.`
+        `${card.nickname} was recalled from ${tookBackFrom}, but issuing it failed: `
+          + `${errorMessage(err, "the server refused it.")} The card is now in Finance custody (unissued). Fix the problem and issue it again.`
       );
     }
     throw err;
