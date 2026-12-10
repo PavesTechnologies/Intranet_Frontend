@@ -31,14 +31,18 @@ import {
   Wallet,
   Layers3,
   ArrowRight,
+  Timer,
+  Tags,
+  Coins,
+  Check,
 } from "lucide-react";
 
-import PageHeader from "../../../components/ui/PageHeader";
 import Button from "../../../components/Button/Button";
 import Loader from "../../../components/ui/Loader";
 import Modal from "../../../components/Modal/modal";
 import { showStatusToast } from "../../../components/toastfy/toast";
 import SnapshotTimesheetTable from "../components/acquisition/SnapshotTimesheetTable";
+import BackIconButton from "../components/common/BackIconButton";
 
 import {
   fetchBillingConfigurationById,
@@ -73,13 +77,30 @@ const PERIOD_STATUS = Object.freeze({
 });
 
 const STATUS_STYLE = {
-  [PERIOD_STATUS.FUTURE]: { label: "Not started", cls: "border-slate-200 bg-slate-50 text-slate-500", Icon: CircleDashed },
-  [PERIOD_STATUS.AWAITING]: { label: "Ready to acquire", cls: "border-indigo-200 bg-indigo-50 text-indigo-700", Icon: Download },
-  [PERIOD_STATUS.ACQUIRED]: { label: "Acquired", cls: "border-sky-200 bg-sky-50 text-sky-700", Icon: CheckCircle2 },
-  [PERIOD_STATUS.TAXED]: { label: "Tax calculated", cls: "border-violet-200 bg-violet-50 text-violet-700", Icon: Calculator },
-  [PERIOD_STATUS.INVOICED]: { label: "Invoiced", cls: "border-emerald-200 bg-emerald-50 text-emerald-700", Icon: Receipt },
-  [PERIOD_STATUS.CANCELLED]: { label: "Cancelled", cls: "border-slate-200 bg-slate-50 text-slate-400", Icon: AlertTriangle },
+  [PERIOD_STATUS.FUTURE]: { label: "Not started", cls: "border-slate-200 bg-slate-50 text-slate-500", bar: "bg-slate-200", Icon: CircleDashed },
+  [PERIOD_STATUS.AWAITING]: { label: "Ready to acquire", cls: "border-[#0A0082]/20 bg-[#0A0082]/5 text-[#0A0082]", bar: "bg-[#0A0082]/30", Icon: Download },
+  [PERIOD_STATUS.ACQUIRED]: { label: "Acquired", cls: "border-blue-200 bg-blue-50 text-blue-700", bar: "bg-blue-500", Icon: CheckCircle2 },
+  [PERIOD_STATUS.TAXED]: { label: "Tax calculated", cls: "border-amber-200 bg-amber-50 text-amber-700", bar: "bg-amber-500", Icon: Calculator },
+  [PERIOD_STATUS.INVOICED]: { label: "Invoiced", cls: "border-emerald-200 bg-emerald-50 text-emerald-700", bar: "bg-emerald-500", Icon: Receipt },
+  [PERIOD_STATUS.CANCELLED]: { label: "Cancelled", cls: "border-slate-200 bg-slate-50 text-slate-400", bar: "bg-slate-300", Icon: AlertTriangle },
 };
+
+/** Statuses in lifecycle order — used for the legend. */
+const STATUS_ORDER = [
+  PERIOD_STATUS.INVOICED,
+  PERIOD_STATUS.TAXED,
+  PERIOD_STATUS.ACQUIRED,
+  PERIOD_STATUS.AWAITING,
+  PERIOD_STATUS.FUTURE,
+];
+
+/** Inclusive length of a period in days. */
+function periodDays(start, end) {
+  const a = new Date(start);
+  const b = new Date(end);
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return null;
+  return Math.round((b - a) / 86400000) + 1;
+}
 
 function snapshotStatusOf(snapshot) {
   return String(snapshot?.status || snapshot?.snapshotStatus || "").toUpperCase();
@@ -139,9 +160,9 @@ function StatusPill({ status, className = "" }) {
 function Chip({ children, tone = "slate" }) {
   const tones = {
     slate: "border-slate-200 bg-slate-50 text-slate-600",
-    indigo: "border-indigo-200 bg-indigo-50 text-indigo-700",
+    indigo: "border-[#0A0082]/20 bg-[#0A0082]/5 text-[#0A0082]",
     amber: "border-amber-200 bg-amber-50 text-amber-700",
-    sky: "border-sky-200 bg-sky-50 text-sky-700",
+    sky: "border-slate-300 bg-white text-slate-700",
   };
   return <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${tones[tone]}`}>{children}</span>;
 }
@@ -167,6 +188,105 @@ function EmptyNote({ icon: Icon = CircleDashed, title, children }) {
   );
 }
 
+function Fact({ icon: Icon, label, children }) {
+  return (
+    <div className="flex min-w-0 items-start gap-2.5">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
+        <Icon className="h-4 w-4" />
+      </span>
+      <div className="min-w-0">
+        <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">{label}</p>
+        <p className="truncate text-sm font-semibold tabular-nums text-slate-900">{children}</p>
+      </div>
+    </div>
+  );
+}
+
+/** Every period of the schedule as one segment, coloured by status; click to open it. */
+function ScheduleStrip({ periods, selectedKey, onSelect }) {
+  const counts = periods.reduce((acc, p) => {
+    const st = periodStatusOf(p);
+    acc[st] = (acc[st] || 0) + 1;
+    return acc;
+  }, {});
+  return (
+    <div>
+      <div className="flex gap-1" role="list" aria-label="Billing schedule">
+        {periods.map((p) => {
+          const st = periodStatusOf(p);
+          const isSel = p.key === selectedKey;
+          return (
+            <button
+              key={p.key}
+              type="button"
+              role="listitem"
+              onClick={() => onSelect(p.key)}
+              title={`Period ${p.index} · ${formatBillingPeriod(p.startDate, p.endDate)} · ${STATUS_STYLE[st].label}`}
+              aria-label={`Period ${p.index}, ${STATUS_STYLE[st].label}`}
+              className={`h-2.5 min-w-[6px] flex-1 rounded-full transition-all hover:opacity-80 ${STATUS_STYLE[st].bar} ${
+                isSel ? "ring-2 ring-[#0A0082] ring-offset-2" : ""
+              }`}
+            />
+          );
+        })}
+      </div>
+      <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1">
+        {STATUS_ORDER.filter((st) => counts[st]).map((st) => (
+          <span key={st} className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+            <span className={`h-2 w-2 rounded-full ${STATUS_STYLE[st].bar}`} />
+            {STATUS_STYLE[st].label}
+            <span className="font-semibold tabular-nums text-slate-700">{counts[st]}</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const PERIOD_STEPS = [
+  { label: "Acquire timesheets", doneFrom: [PERIOD_STATUS.ACQUIRED, PERIOD_STATUS.TAXED, PERIOD_STATUS.INVOICED] },
+  { label: "Calculate tax", doneFrom: [PERIOD_STATUS.TAXED, PERIOD_STATUS.INVOICED] },
+  { label: "Generate invoice", doneFrom: [PERIOD_STATUS.INVOICED] },
+];
+
+/** Where the selected period is in acquire → tax → invoice. */
+function PeriodProgress({ status }) {
+  const currentIdx = PERIOD_STEPS.findIndex((step) => !step.doneFrom.includes(status));
+  return (
+    <ol className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-0">
+      {PERIOD_STEPS.map((step, i) => {
+        const done = step.doneFrom.includes(status);
+        const current = i === currentIdx && status !== PERIOD_STATUS.FUTURE && status !== PERIOD_STATUS.CANCELLED;
+        return (
+          <li key={step.label} className="flex items-center sm:flex-1">
+            <span
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                done
+                  ? "bg-[#0A0082] text-white"
+                  : current
+                  ? "border-2 border-[#0A0082] bg-white text-[#0A0082]"
+                  : "border border-slate-300 bg-white text-slate-400"
+              }`}
+            >
+              {done ? <Check className="h-3.5 w-3.5" /> : i + 1}
+            </span>
+            <span
+              className={`ml-2 whitespace-nowrap text-xs font-semibold ${
+                done ? "text-slate-700" : current ? "text-[#0A0082]" : "text-slate-400"
+              }`}
+            >
+              {step.label}
+            </span>
+            {i < PERIOD_STEPS.length - 1 && (
+              <span className={`mx-3 hidden h-px flex-1 sm:block ${done ? "bg-[#0A0082]/40" : "bg-slate-200"}`} />
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 function num(value, digits = 2) {
   if (value === null || value === undefined || value === "") return "—";
   const n = Number(value);
@@ -182,42 +302,51 @@ const RAIL_FILTERS = [
   { key: "DONE", label: "Acquired" },
 ];
 
+function filterPeriods(periods, filter) {
+  if (filter === "BILLABLE") return periods.filter((p) => p.state !== PERIOD_STATE.FUTURE);
+  if (filter === "PENDING") return periods.filter((p) => periodStatusOf(p) === PERIOD_STATUS.AWAITING);
+  if (filter === "DONE") return periods.filter((p) => primarySnapshotOf(p));
+  return periods;
+}
+
 function PeriodRail({ periods, selectedKey, onSelect, currency, filter, onFilterChange }) {
-  const shown = useMemo(() => {
-    if (filter === "BILLABLE") return periods.filter((p) => p.state !== PERIOD_STATE.FUTURE);
-    if (filter === "PENDING") return periods.filter((p) => periodStatusOf(p) === PERIOD_STATUS.AWAITING);
-    if (filter === "DONE") return periods.filter((p) => primarySnapshotOf(p));
-    return periods;
-  }, [periods, filter]);
+  const shown = useMemo(() => filterPeriods(periods, filter), [periods, filter]);
 
   return (
-    <div className="flex h-full flex-col rounded-xl border border-slate-200 bg-white shadow-sm">
+    <div className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
       <div className="border-b border-slate-100 p-3">
-        <div className="flex items-center gap-2">
-          <CalendarRange className="h-4 w-4 text-indigo-600" />
-          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">Billing Periods</h2>
-          <span className="ml-auto text-[11px] font-semibold text-slate-400">{shown.length}</span>
+        <div className="flex items-center gap-2 px-1">
+          <CalendarRange className="h-4 w-4 text-slate-500" />
+          <h2 className="text-sm font-semibold text-slate-900">Billing Periods</h2>
+          <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-slate-600">
+            {shown.length} of {periods.length}
+          </span>
         </div>
-        <div className="mt-2 flex flex-wrap gap-1">
-          {RAIL_FILTERS.map((f) => (
-            <button
-              key={f.key}
-              type="button"
-              onClick={() => onFilterChange(f.key)}
-              className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
-                filter === f.key ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
+        <div className="mt-3 grid grid-cols-4 gap-1 rounded-lg bg-slate-100 p-1">
+          {RAIL_FILTERS.map((f) => {
+            const active = filter === f.key;
+            return (
+              <button
+                key={f.key}
+                type="button"
+                onClick={() => onFilterChange(f.key)}
+                aria-pressed={active}
+                className={`flex flex-col items-center rounded-md px-1 py-1 text-[11px] font-semibold leading-tight transition ${
+                  active ? "bg-white text-[#0A0082] shadow-sm" : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                <span className="truncate">{f.label}</span>
+                <span className="tabular-nums text-[10px] font-bold opacity-70">{filterPeriods(periods, f.key).length}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {shown.length === 0 ? (
-        <p className="p-4 text-xs text-slate-500">No period matches this filter.</p>
+        <p className="p-6 text-center text-xs text-slate-500">No period matches this filter.</p>
       ) : (
-        <ul className="max-h-[32rem] flex-1 divide-y divide-slate-100 overflow-y-auto lg:max-h-[46rem]">
+        <ul className="max-h-[32rem] divide-y divide-slate-100 overflow-y-auto lg:max-h-[40rem]">
           {shown.map((period) => {
             const status = periodStatusOf(period);
             const snap = primarySnapshotOf(period);
@@ -228,38 +357,41 @@ function PeriodRail({ periods, selectedKey, onSelect, currency, filter, onFilter
                   type="button"
                   onClick={() => onSelect(period.key)}
                   aria-current={isSelected}
-                  className={`flex w-full items-start gap-3 px-3 py-3 text-left transition ${
-                    isSelected ? "bg-indigo-50/80 ring-1 ring-inset ring-indigo-200" : "hover:bg-slate-50"
+                  className={`relative flex w-full items-start gap-3 px-3 py-3 text-left transition ${
+                    isSelected ? "bg-[#0A0082]/[0.04]" : "hover:bg-slate-50"
                   }`}
                 >
+                  {isSelected && <span className="absolute inset-y-0 left-0 w-1 bg-[#0A0082]" aria-hidden="true" />}
                   <span
                     className={`mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg text-[11px] font-bold tabular-nums ${
-                      isSelected ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-600"
+                      isSelected ? "bg-[#0A0082] text-white" : "bg-slate-100 text-slate-600"
                     }`}
                   >
                     {period.index}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-semibold tabular-nums text-slate-900">
-                      {formatBillingPeriod(period.startDate, period.endDate)}
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span className="truncate text-xs font-semibold tabular-nums text-slate-900">
+                        {formatBillingPeriod(period.startDate, period.endDate)}
+                      </span>
+                      {snap?.totalAmount !== undefined && snap?.totalAmount !== null && (
+                        <span className="shrink-0 text-[11px] font-bold tabular-nums text-slate-700">
+                          {formatCurrency(snap.totalAmount, currency || "USD")}
+                        </span>
+                      )}
                     </span>
-                    <span className="mt-1 flex flex-wrap items-center gap-1">
+                    <span className="mt-1.5 flex flex-wrap items-center gap-1">
                       <StatusPill status={status} />
                       {/* More than one batch means this period was topped up after a
                           late submission — worth seeing without opening the period. */}
                       {liveBatchCount(period) > 1 && (
                         <Chip tone="indigo">{liveBatchCount(period)} batches</Chip>
                       )}
-                      {period.state === PERIOD_STATE.OPEN && <Chip tone="sky">In progress</Chip>}
+                      {period.state === PERIOD_STATE.OPEN && <Chip tone="sky">Current</Chip>}
                       {period.isPartial && <Chip tone="amber">Partial</Chip>}
                     </span>
-                    {snap?.totalAmount !== undefined && snap?.totalAmount !== null && (
-                      <span className="mt-1 block text-[11px] font-semibold tabular-nums text-slate-500">
-                        {formatCurrency(snap.totalAmount, currency || "USD")}
-                      </span>
-                    )}
                   </span>
-                  <ChevronRight className={`mt-1 h-4 w-4 flex-shrink-0 ${isSelected ? "text-indigo-500" : "text-slate-300"}`} />
+                  <ChevronRight className={`mt-1 h-4 w-4 flex-shrink-0 ${isSelected ? "text-[#0A0082]" : "text-slate-300"}`} />
                 </button>
               </li>
             );
@@ -422,7 +554,16 @@ export default function PeriodBillingWorkspace() {
     const acquired = periods.filter((p) => primarySnapshotOf(p));
     const invoiced = periods.filter((p) => periodStatusOf(p) === PERIOD_STATUS.INVOICED);
     const value = acquired.reduce((sum, p) => sum + Number(primarySnapshotOf(p)?.totalAmount || 0), 0);
-    return { total: periods.length, billable: billable.length, acquired: acquired.length, invoiced: invoiced.length, value };
+    const billableAcquired = billable.filter((p) => primarySnapshotOf(p)).length;
+    return {
+      total: periods.length,
+      billable: billable.length,
+      acquired: acquired.length,
+      invoiced: invoiced.length,
+      billableAcquired,
+      pending: billable.length - billableAcquired,
+      value,
+    };
   }, [periods]);
 
   // Default selection: the earliest billable period that has not been acquired,
@@ -680,86 +821,105 @@ export default function PeriodBillingWorkspace() {
     <div className="mx-auto w-full max-w-7xl space-y-5">
       {/* The route param is a configuration id, so it is never a useful title —
           the numeric projectId from the configuration is the fallback instead. */}
-      <PageHeader
-        title={config.projectName || (config.projectId ? `Project ${config.projectId}` : "Billing Configuration")}
-        subtitle={`${config.projectCode ? `${config.projectCode} · ` : ""}${config.client || "—"}`}
-        actions={
-          <Button
-            variant="outline"
-            size="small"
-            className="text-xs font-semibold"
-            onClick={() => loadSnapshots(config.billingConfigurationId)}
-            disabled={loadingSnapshots}
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loadingSnapshots ? "animate-spin" : ""}`} />
-            Refresh
-          </Button>
-        }
-      />
-
-      {/* Configuration strip — the schedule this whole page is built from */}
-      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Billing Frequency</p>
-            <p className="mt-0.5 flex items-center gap-2 text-sm font-bold text-slate-900">
-              <CalendarRange className="h-4 w-4 text-indigo-600" />
-              {freqLabel}
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div className="flex min-w-0 items-start gap-3">
+          <BackIconButton
+            onClick={() => navigate("/account-receivable/billing-data-acquisition/workspace")}
+            label="Back to Billing Data Acquisition"
+            className="mt-1 shrink-0"
+          />
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Billing Data Acquisition</p>
+            <h1 className="truncate text-2xl font-bold tracking-tight text-slate-900 md:text-3xl">
+              {config.projectName || (config.projectId ? `Project ${config.projectId}` : "Billing Configuration")}
+            </h1>
+            <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-slate-500">
+              {config.projectCode && <span className="font-mono text-slate-600">{config.projectCode}</span>}
+              {config.projectCode && <span className="text-slate-300">•</span>}
+              <span>{config.client || "—"}</span>
             </p>
           </div>
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Project Duration</p>
-            <p className="mt-0.5 text-sm font-semibold tabular-nums text-slate-800">
-              {formatBillingPeriod(
-                config.projectStartDate || config.effectiveFrom,
-                config.projectEndDate || config.effectiveTo
-              )}
-            </p>
-          </div>
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Billing Type</p>
-            <p className="mt-0.5 text-sm font-semibold text-slate-800">{config.billingType || "Time & Material"}</p>
-          </div>
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Currency</p>
-            <p className="mt-0.5 text-sm font-semibold text-slate-800">{currency}</p>
+        </div>
+        {loadingSnapshots && (
+          <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Syncing periods…
+          </span>
+        )}
+      </div>
+
+      {/* Configuration overview — the schedule this whole page is built from */}
+      <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="grid grid-cols-1 gap-5 p-4 sm:p-5 xl:grid-cols-[1fr_auto] xl:items-center">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            <Fact icon={Timer} label="Frequency">{freqLabel}</Fact>
+            <Fact icon={CalendarRange} label="Project Duration">
+              {formatBillingPeriod(config.projectStartDate || config.effectiveFrom, config.projectEndDate || config.effectiveTo)}
+            </Fact>
+            <Fact icon={Tags} label="Billing Type">{config.billingType || "Time & Material"}</Fact>
+            <Fact icon={Coins} label="Currency">{currency}</Fact>
           </div>
 
-          <dl className="ml-auto grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5">
             <Metric label="Periods" value={summary.total} hint="Total periods across the project duration" />
             <Metric label="Billable" value={summary.billable} hint="Periods that have started" />
             <Metric label="Acquired" value={summary.acquired} />
-            <Metric label="Value" value={formatCurrency(summary.value, currency)} hint="Total of all acquired snapshots" />
+            <Metric label="Invoiced" value={summary.invoiced} />
+            <div className="col-span-2 min-w-0 rounded-lg border border-[#0A0082]/15 bg-[#0A0082]/[0.04] px-3 py-2.5 sm:col-span-1">
+              <dt className="truncate text-[11px] font-medium uppercase tracking-wide text-[#0A0082]/70" title="Total of all acquired snapshots">
+                Acquired Value
+              </dt>
+              <dd className="mt-0.5 truncate text-base font-bold tabular-nums text-[#0A0082]">{formatCurrency(summary.value, currency)}</dd>
+            </div>
           </dl>
         </div>
 
-        {schedule.reason === "NO_START_DATE" && (
-          <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-800">
-            This project has no start date, so its billing schedule cannot be generated.
-          </p>
+        {schedule.periods.length > 0 && (
+          <div className="border-t border-slate-100 px-4 py-4 sm:px-5">
+            <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-xs font-semibold text-slate-700">Billing Schedule</h2>
+              <p className="text-[11px] text-slate-500">
+                <span className="font-semibold tabular-nums text-slate-800">{summary.billableAcquired}</span> of{" "}
+                <span className="font-semibold tabular-nums text-slate-800">{summary.billable}</span> billable period
+                {summary.billable === 1 ? "" : "s"} acquired
+                {summary.pending > 0 && (
+                  <>
+                    {" · "}
+                    <span className="font-semibold text-[#0A0082]">{summary.pending} waiting</span>
+                  </>
+                )}
+              </p>
+            </div>
+            <ScheduleStrip periods={periods} selectedKey={selectedKey} onSelect={setSelectedKey} />
+          </div>
         )}
-        {schedule.reason === "NO_SCHEDULE" && (
-          <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-800">
-            This configuration bills on demand, so it has no repeating period schedule.
-          </p>
-        )}
-        {!config.projectEndDate && !config.effectiveTo && schedule.periods.length > 0 && (
-          <p className="mt-3 text-[11px] text-slate-500">
-            No project end date is set — the schedule is shown up to the generated limit.
-          </p>
-        )}
-        {loadError && (
-          <p className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800" role="alert">
-            {loadError}
-          </p>
-        )}
-        {unmatched.length > 0 && (
-          <p className="mt-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-[11px] text-slate-600">
-            {unmatched.length} existing snapshot{unmatched.length === 1 ? "" : "s"} cover a date range that is not one of this
-            schedule's periods (acquired before the current frequency, or with manually entered dates). They are not shown against
-            a period here.
-          </p>
-        )}
+
+        <div className="space-y-2 px-4 pb-4 empty:hidden sm:px-5">
+          {schedule.reason === "NO_START_DATE" && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-800">
+              This project has no start date, so its billing schedule cannot be generated.
+            </p>
+          )}
+          {schedule.reason === "NO_SCHEDULE" && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-800">
+              This configuration bills on demand, so it has no repeating period schedule.
+            </p>
+          )}
+          {!config.projectEndDate && !config.effectiveTo && schedule.periods.length > 0 && (
+            <p className="text-[11px] text-slate-500">No project end date is set — the schedule is shown up to the generated limit.</p>
+          )}
+          {loadError && (
+            <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800" role="alert">
+              {loadError}
+            </p>
+          )}
+          {unmatched.length > 0 && (
+            <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-[11px] text-slate-600">
+              {unmatched.length} existing snapshot{unmatched.length === 1 ? "" : "s"} cover a date range that is not one of this
+              schedule's periods (acquired before the current frequency, or with manually entered dates). They are not shown against
+              a period here.
+            </p>
+          )}
+        </div>
       </section>
 
       {/* Schedule + detail */}
@@ -769,7 +929,7 @@ export default function PeriodBillingWorkspace() {
         </EmptyNote>
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          <aside className="lg:col-span-4">
+          <aside className="lg:col-span-4 lg:sticky lg:top-4 lg:self-start">
             <PeriodRail
               periods={periods}
               selectedKey={selectedKey}
@@ -786,18 +946,21 @@ export default function PeriodBillingWorkspace() {
             ) : (
               <div className="space-y-4">
                 {/* Period header */}
-                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
                         Period {selected.index} of {summary.total}
+                        {periodDays(selected.startDate, selected.endDate) && (
+                          <span className="normal-case tracking-normal"> · {periodDays(selected.startDate, selected.endDate)} days</span>
+                        )}
                       </p>
                       <h2 className="mt-0.5 text-lg font-bold tabular-nums text-slate-900">
                         {formatBillingPeriod(selected.startDate, selected.endDate)}
                       </h2>
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         <StatusPill status={selectedStatus} />
-                        {selected.state === PERIOD_STATE.OPEN && <Chip tone="sky">In progress</Chip>}
+                        {selected.state === PERIOD_STATE.OPEN && <Chip tone="sky">Current period</Chip>}
                         {selected.state === PERIOD_STATE.FUTURE && <Chip>Starts {formatDisplayDate(selected.startDate)}</Chip>}
                         {selected.isPartial && <Chip tone="amber">Partial period</Chip>}
                         {selectedSnapshot?.snapshotNumber && (
@@ -882,6 +1045,9 @@ export default function PeriodBillingWorkspace() {
                       )}
                     </div>
                   </div>
+                  <div className="mt-4 border-t border-slate-100 pt-4">
+                    <PeriodProgress status={selectedStatus} />
+                  </div>
                 </div>
 
                 {/* Batches — only once a period has more than one. Each batch is its
@@ -890,7 +1056,7 @@ export default function PeriodBillingWorkspace() {
                 {batches.length > 1 && (
                   <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
                     <div className="flex items-center gap-2">
-                      <Layers3 className="h-4 w-4 text-indigo-600" />
+                      <Layers3 className="h-4 w-4 text-slate-500" />
                       <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
                         Batches ({batches.length})
                       </h3>
@@ -911,7 +1077,7 @@ export default function PeriodBillingWorkspace() {
                             aria-pressed={isActive}
                             className={`rounded-lg border px-3 py-2 text-left transition-colors ${
                               isActive
-                                ? "border-indigo-300 bg-indigo-50 ring-1 ring-indigo-200"
+                                ? "border-[#0A0082]/30 bg-[#0A0082]/[0.04] ring-1 ring-[#0A0082]/20"
                                 : "border-slate-200 bg-white hover:bg-slate-50"
                             }`}
                           >
@@ -954,22 +1120,22 @@ export default function PeriodBillingWorkspace() {
                         </>
                       )}
                     </EmptyNote>
-                    <div className="mt-4 flex justify-center">
-                      <Button
-                        variant="primary"
-                        size="medium"
-                        className="text-xs font-semibold"
-                        onClick={() => handleAcquire(selected)}
-                        disabled={acquiringKey === selected.key}
-                      >
-                        {acquiringKey === selected.key ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Download className="h-4 w-4" />
-                        )}
-                        {acquiringKey === selected.key ? "Acquiring from TMS..." : "Acquire from TMS"}
-                      </Button>
-                    </div>
+                    {selected.state !== PERIOD_STATE.FUTURE && (
+                      <ul className="mx-auto mt-4 grid max-w-2xl grid-cols-1 gap-2 text-xs text-slate-600 sm:grid-cols-3">
+                        {[
+                          ["Approved only", "Only timesheets approved in TMS are pulled."],
+                          ["Never double-billed", "Each timesheet is claimed once; late ones go into a new batch."],
+                          ["Review before tax", "Preview totals before calculating tax."],
+                        ].map(([t, d]) => (
+                          <li key={t} className="rounded-lg border border-slate-200 bg-white p-3">
+                            <p className="flex items-center gap-1.5 font-semibold text-slate-800">
+                              <CheckCircle2 className="h-3.5 w-3.5 text-[#0A0082]" /> {t}
+                            </p>
+                            <p className="mt-1 text-[11px] text-slate-500">{d}</p>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                 ) : loadingDetail || !detail ? (
                   <div className="flex items-center justify-center rounded-xl border border-slate-200 bg-white p-10 shadow-sm">
@@ -990,7 +1156,7 @@ export default function PeriodBillingWorkspace() {
                     {detail.expenseRecords?.length > 0 && (
                       <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
                         <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
-                          <Wallet className="h-4 w-4 text-indigo-600" />
+                          <Wallet className="h-4 w-4 text-slate-500" />
                           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
                             Expenses ({detail.expenseRecords.length})
                           </h3>

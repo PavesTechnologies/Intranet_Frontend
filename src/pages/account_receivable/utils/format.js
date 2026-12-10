@@ -124,6 +124,34 @@ export function formatDisplayDate(value) {
   return `${dayStr} ${monthName} ${year}`;
 }
 
+/**
+ * Formats a timestamp as "YYYY/MM/DD HH:mm" (24-hour clock), e.g. "2026/12/08 16:07".
+ * Accepts a Java LocalDateTime tuple ([y, m, d, h, min, s, nanos], 1-indexed month),
+ * a comma-separated string ("2026,12,8,16,7"), an ISO string, epoch millis, or a Date.
+ * Returns "—" when the value is missing or cannot be parsed.
+ */
+export function formatDateTime24(value) {
+  if (value === null || value === undefined || value === "") return "—";
+
+  let date;
+  if (Array.isArray(value)) {
+    const [y, m, d, h = 0, min = 0, s = 0] = value.map(Number);
+    date = new Date(y, m - 1, d, h, min, s);
+  } else if (typeof value === "string" && value.includes(",")) {
+    const [y, m, d, h = 0, min = 0, s = 0] = value.split(",").map((p) => Number(p.trim()));
+    date = new Date(y, m - 1, d, h, min, s);
+  } else if (value instanceof Date) {
+    date = value;
+  } else {
+    date = new Date(value);
+  }
+
+  if (Number.isNaN(date.getTime())) return "—";
+
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function formatDisplayDateTime(value) {
   if (value === null || value === undefined || value === "") return "—";
 

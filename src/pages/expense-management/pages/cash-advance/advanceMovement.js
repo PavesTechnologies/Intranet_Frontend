@@ -50,5 +50,30 @@ export function advanceMovementLines(f, serverOutstanding) {
   return [...lines, remaining];
 }
 
+const MOVEMENT_DOT = { paid: "paid", carriedIn: "carried", used: "advance", pending: "none", salary: "salary", refund: "refund", carriedOut: "carried" };
+
+/**
+ * The i icon beside Outstanding: where one advance's money went, from the same lines as everywhere else
+ * (advanceMovementLines), so the popover always matches the Outstanding figure. Null until money is paid out.
+ */
+export function advanceMovementHint(f, serverOutstanding, overdue = false) {
+  const lines = advanceMovementLines(f, serverOutstanding);
+  if (!lines) return null;
+  const last = lines[lines.length - 1];
+  const parts = [
+    { key: "requested", label: "Requested", amount: f.requested, dot: "none" },
+    f.approvedKnown && { key: "approved", label: "Approved", amount: f.approved, dot: "none" },
+    ...lines.slice(0, -1).map((l) => ({ key: l.key, label: l.label, amount: l.value, dot: MOVEMENT_DOT[l.key] || "none" })),
+  ].filter(Boolean);
+  const note = last.key === "owedToYou"
+    ? "Excess claim, payable to you"
+    : last.value <= 0
+      ? "Fully settled"
+      : overdue
+        ? "Overdue, settle it now"
+        : "Settle with bills, refund or carry forward";
+  return { parts, total: last.value, totalLabel: last.label, note };
+}
+
 /** Link to one advance on My Advances: the table opens filtered to it, whatever its status. */
 export const myAdvancesLink = (advanceId) => `/expense-management/cash-advance/my?advance=${encodeURIComponent(advanceId)}`;

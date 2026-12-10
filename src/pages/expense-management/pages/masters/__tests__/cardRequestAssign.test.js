@@ -154,7 +154,7 @@ describe("assignForRequest", () => {
     const choice = { card: card("ttk", { currentHolder: holder("E1", { overdue: true }) }), kind: CHOICE.TAKE_BACK };
     const failure = assignForRequest({ choice, request, form, today: TODAY, api });
     await expect(failure).rejects.toBeInstanceOf(TakenBackNotAssignedError);
-    await expect(failure).rejects.toThrow(/taken back from Emp E1.*Employee is not active.*with Finance \(available\)/);
+    await expect(failure).rejects.toThrow(/recalled from Emp E1.*Employee is not active.*in Finance custody \(unissued\)/);
   });
 
   it("passes a plain assign failure through unchanged", async () => {

@@ -71,7 +71,7 @@ describe("My Supplementary Claims page", () => {
     renderPage();
     await screen.findByRole("table");
 
-    fireEvent.click(screen.getByRole("button", { name: /Needs your action/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Action required/ }));
     expect(screen.getByText("Showing 3 of 5 claims")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Total claims/ }));
     expect(screen.getByText("Showing 5 of 5 claims")).toBeInTheDocument();

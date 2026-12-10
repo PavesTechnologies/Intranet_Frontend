@@ -251,6 +251,7 @@ const XmsExpenseReportsPage = lazy(() => import("./pages/expense-management/page
 const XmsExpenseReportDetailPage = lazy(() => import("./pages/expense-management/pages/expenses/ExpenseReportDetailPage.jsx"));
 const XmsRequestAdvancePage = lazy(() => import("./pages/expense-management/pages/cash-advance/RequestAdvancePage.jsx"));
 const XmsMyAdvancesPage = lazy(() => import("./pages/expense-management/pages/cash-advance/MyAdvancesPage.jsx"));
+const XmsMyLedgerPage = lazy(() => import("./pages/expense-management/pages/ledger/MyLedgerPage.jsx"));
 const XmsSettlementPage = lazy(() => import("./pages/expense-management/pages/cash-advance/SettlementPage.jsx"));
 const XmsCashAdvanceApprovalsPage = lazy(() => import("./pages/expense-management/pages/cash-advance/CashAdvanceApprovalsPage.jsx"));
 const XmsCashAdvanceDetailPage = lazy(() => import("./pages/expense-management/pages/cash-advance/CashAdvanceDetailPage.jsx"));
@@ -2149,6 +2150,8 @@ const AppRoutes = () => {
 
           <Route path="/expense-management/cash-advance/request" element={<ProtectedRoute allowedRoles={["General"]}><XmsRequestAdvancePage /></ProtectedRoute>} />
           <Route path="/expense-management/cash-advance/my" element={<ProtectedRoute allowedRoles={["General"]}><XmsMyAdvancesPage /></ProtectedRoute>} />
+          <Route path="/expense-management/ledger/team" element={<ProtectedRoute allowedRoles={["Finance", "Finance_Executive", "Admin", "Super_Admin"]}><XmsMyLedgerPage mode="team" /></ProtectedRoute>} />
+          <Route path="/expense-management/ledger/my" element={<ProtectedRoute allowedRoles={["General", "Manager", "Reporting_Manager", "Finance", "Finance_Executive", "Admin", "Super_Admin"]}><XmsMyLedgerPage /></ProtectedRoute>} />
           <Route path="/expense-management/cash-advance/settlement" element={<ProtectedRoute allowedRoles={["General", "Finance", "FINANCE_EXECUTIVE", "Admin"]}><XmsSettlementPage /></ProtectedRoute>} />
           <Route path="/expense-management/cash-advance/settlement/:advanceId" element={<ProtectedRoute allowedRoles={["General", "Finance", "FINANCE_EXECUTIVE", "Admin"]}><XmsCashAdvanceDetailPage /></ProtectedRoute>} />
           <Route path="/expense-management/cash-advance/approvals" element={<ProtectedRoute allowedRoles={["Manager"]}><XmsCashAdvanceApprovalsPage /></ProtectedRoute>} />

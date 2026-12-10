@@ -82,13 +82,13 @@ describe("Corporate Cards: assigning from a card request", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: /assign card/i }));
+    await user.click(await screen.findByRole("button", { name: /issue card/i }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Assign a card to Sindhu Yanala")).toBeInTheDocument();
+    expect(within(dialog).getByText("Issue a card to Sindhu Yanala")).toBeInTheDocument();
     expect(within(dialog).getByText(request.title)).toBeInTheDocument();
     expect(within(dialog).getByRole("radio")).toBeChecked();
 
-    await user.click(within(dialog).getByRole("button", { name: "Assign card" }));
+    await user.click(within(dialog).getByRole("button", { name: "Issue card" }));
 
     await waitFor(() => expect(corporateCardApi.assign).toHaveBeenCalledWith("card-ttk", expect.objectContaining({
       employeeId: SINDHU, tripCashAdvanceId: "adv-1", tripReportId: null,
@@ -106,14 +106,14 @@ describe("Corporate Cards: assigning from a card request", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: /assign card/i }));
+    await user.click(await screen.findByRole("button", { name: /issue card/i }));
     const dialog = await screen.findByRole("dialog");
     const radio = within(dialog).getByRole("radio");
     expect(radio).not.toBeChecked(); // taking a card back is never preselected
 
     await user.click(radio);
     expect(within(dialog).getByText(/will be recorded as returned today/i)).toBeInTheDocument();
-    await user.click(within(dialog).getByRole("button", { name: "Take back & assign" }));
+    await user.click(within(dialog).getByRole("button", { name: "Recall & issue" }));
 
     await waitFor(() => expect(corporateCardApi.assign).toHaveBeenCalled());
     expect(corporateCardApi.unassign).toHaveBeenCalledWith("card-ttk", expect.objectContaining({ returnDate: "2026-12-07" }));
@@ -129,14 +129,14 @@ describe("Corporate Cards: assigning from a card request", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: /assign card/i }));
+    await user.click(await screen.findByRole("button", { name: /issue card/i }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("radio"));
-    await user.click(within(dialog).getByRole("button", { name: "Take back & assign" }));
+    await user.click(within(dialog).getByRole("button", { name: "Recall & issue" }));
 
     const alert = await within(dialog).findByRole("alert");
     expect(alert).toHaveTextContent(/Employee is not active/);
-    expect(alert).toHaveTextContent(/with Finance \(available\)/);
+    expect(alert).toHaveTextContent(/in Finance custody \(unissued\)/);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
@@ -148,17 +148,17 @@ describe("Corporate Cards: assigning from a card request", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: /assign card/i }));
+    await user.click(await screen.findByRole("button", { name: /issue card/i }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("No card is free for this trip")).toBeInTheDocument();
     expect(within(dialog).getByRole("radio")).toBeDisabled();
-    expect(within(dialog).queryByRole("button", { name: "Assign card" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Issue card" })).not.toBeInTheDocument();
   });
 
   it("opens the dialog straight from a notification link", async () => {
     renderPage(`/expense-management/corporate-cards?cardRequestFor=${SINDHU}&tripType=CASH_ADVANCE&tripId=adv-1`);
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Assign a card to Sindhu Yanala")).toBeInTheDocument();
+    expect(within(dialog).getByText("Issue a card to Sindhu Yanala")).toBeInTheDocument();
   });
 
   it("tells Finance when a linked request is no longer waiting", async () => {

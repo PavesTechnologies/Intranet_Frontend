@@ -164,6 +164,8 @@ export const draftProblem = (form, today = todayIso()) => {
   if (!form.settlementDueDate) return "Settlement expected date is required.";
   if (form.settlementDueDate <= today) return "Settlement due date must be a future date.";
   if (form.settlementDueDate < form.neededByDate) return "Settlement expected date cannot be before the needed by date.";
+  const afterTrip = settlementAfterTripError(form.settlementDueDate, form.expectedTripEndDate);
+  if (afterTrip) return afterTrip;
   const amount = Number(form.amount);
   if (!(amount > 0) || amount % ADVANCE_ROUND_BLOCK !== 0) {
     return `The advance amount must be a positive multiple of ${ADVANCE_ROUND_BLOCK}.`;
@@ -171,10 +173,32 @@ export const draftProblem = (form, today = todayIso()) => {
   return "";
 };
 
-export const getSettlementDateRange = (neededByDate) => {
+/**
+ * The advance is settled with the trip's bills, so the settlement date must fall after the trip ends. Returns the message
+ * to show, or null (also when either date is not given yet).
+ */
+export const settlementAfterTripError = (settlementDueDate, tripEndDate) => {
+  if (!settlementDueDate || !tripEndDate || !isValidDate(settlementDueDate) || !isValidDate(tripEndDate)) return null;
+  return settlementDueDate <= tripEndDate
+    ? `Settlement Expected Date must be after the trip ends (${tripEndDate.split("-").reverse().join("-")}).`
+    : null;
+};
+
+/**
+ * Earliest and latest settlement dates: from the needed-by date, or the day after the trip ends if that is later, up to
+ * SETTLEMENT_WINDOW_DAYS after the later of the two.
+ */
+export const getSettlementDateRange = (neededByDate, tripEndDate) => {
   if (!neededByDate || !isValidDate(neededByDate)) return null;
-  const start = new Date(`${neededByDate}T00:00:00`);
-  const end = new Date(start);
+  const needed = new Date(`${neededByDate}T00:00:00`);
+  const tripEnd = tripEndDate && isValidDate(tripEndDate) ? new Date(`${tripEndDate}T00:00:00`) : null;
+  const start = new Date(needed);
+  if (tripEnd) {
+    const dayAfter = new Date(tripEnd);
+    dayAfter.setDate(dayAfter.getDate() + 1);
+    if (dayAfter > start) start.setTime(dayAfter.getTime());
+  }
+  const end = new Date(tripEnd && tripEnd > needed ? tripEnd : needed);
   end.setDate(end.getDate() + SETTLEMENT_WINDOW_DAYS);
   return { min: toIsoDate(start), max: toIsoDate(end) };
 };
@@ -772,15 +796,18 @@ export default function RequestAdvancePage() {
         `${formData.settlementDueDate}T00:00:00`
       );
 
+      const afterTrip = settlementAfterTripError(formData.settlementDueDate, formData.expectedTripEndDate);
       if (settlementDate < neededDate) {
         newErrors.settlementDueDate =
           "Settlement Expected Date cannot be before Needed By Date.";
+      } else if (afterTrip) {
+        newErrors.settlementDueDate = afterTrip;
       } else {
-        const latest = new Date(neededDate);
-        latest.setDate(latest.getDate() + SETTLEMENT_WINDOW_DAYS);
-        if (settlementDate > latest) {
-          newErrors.settlementDueDate =
-            `Settlement Expected Date must be within ${SETTLEMENT_WINDOW_DAYS} days of Needed By Date.`;
+        const range = getSettlementDateRange(formData.neededByDate, formData.expectedTripEndDate);
+        if (range && formData.settlementDueDate > range.max) {
+          newErrors.settlementDueDate = formData.expectedTripEndDate && formData.expectedTripEndDate > formData.neededByDate
+            ? `Settlement Expected Date must be within ${SETTLEMENT_WINDOW_DAYS} days of the trip end.`
+            : `Settlement Expected Date must be within ${SETTLEMENT_WINDOW_DAYS} days of Needed By Date.`;
         }
       }
     }
@@ -1453,11 +1480,11 @@ export default function RequestAdvancePage() {
             }
             name="settlementDueDate"
             type="date"
-            min={getSettlementDateRange(formData.neededByDate)?.min}
-            max={getSettlementDateRange(formData.neededByDate)?.max}
-            disabled={!getSettlementDateRange(formData.neededByDate)}
+            min={getSettlementDateRange(formData.neededByDate, formData.expectedTripEndDate)?.min}
+            max={getSettlementDateRange(formData.neededByDate, formData.expectedTripEndDate)?.max}
+            disabled={!getSettlementDateRange(formData.neededByDate, formData.expectedTripEndDate)}
             placeholder={
-              getSettlementDateRange(formData.neededByDate)
+              getSettlementDateRange(formData.neededByDate, formData.expectedTripEndDate)
                 ? undefined
                 : "Select needed-by date first"
             }

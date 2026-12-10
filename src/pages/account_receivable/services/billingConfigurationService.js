@@ -670,6 +670,8 @@ export const normalizeBillingConfiguration = (config = {}) => {
       false,
     ),
     lastUpdated: formatDate(config.lastUpdated || config.updatedAt || config.modifiedAt || config.createdAt),
+    // Raw timestamp behind lastUpdated (which is a display string) — used for sorting.
+    lastUpdatedAt: config.lastUpdated || config.updatedAt || config.modifiedAt || config.createdAt || null,
     updatedBy: config.updatedBy || config.modifiedBy || config.createdBy || "",
     currentStep: config.currentStep || (approvalStatus === "DRAFT" ? 1 : 6),
   };
