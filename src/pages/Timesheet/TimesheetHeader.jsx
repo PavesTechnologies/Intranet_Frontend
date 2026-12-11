@@ -1,133 +1,43 @@
 import React from "react";
-import Button from "../../components/Button/Button";
-import { Link, useNavigate, useLocation } from "react-router-dom";
-import { useAuth } from "../../contexts/AuthContext";
-import ManagerMonthlyReport from "./ManagerMonthlyReport";
-import { ArrowLeft } from "lucide-react";
+import { useLocation } from "react-router-dom";
+import Breadcrumb from "../../components/Breadcrumb/Breadcrumb";
 
-// `rightSlot` renders at the end of the button row. Only the manager-approval view
-// passes it (its month-scope dropdown); every other consumer omits it and is
-// unaffected, since null renders nothing.
+// Same header as the Expense Management pages: a breadcrumb, then a navy title with
+// a one-line subtitle beside it. Moving between Timesheet pages is done from the
+// sidebar's Timesheets submenu, so the header only carries the page's own actions.
+const PAGES = {
+  "/timesheets": {
+    title: "My timesheets",
+    subtitle: "Log your hours by week and send them for approval.",
+  },
+  "/timesheet/dashboard": {
+    title: "Dashboard",
+    subtitle: "Your hours, projects and trends at a glance.",
+  },
+  "/timesheets/history": {
+    title: "History",
+    subtitle: "Every week you've logged, with its status and reviewer.",
+  },
+  "/managerapproval": {
+    title: "Approvals",
+    subtitle: "Review and approve your team's timesheets.",
+  },
+};
+
+// `rightSlot` renders on the right (e.g. the approvals page's view switch and month scope).
 const TimesheetHeader = ({ rightSlot = null }) => {
-  const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { user } = useAuth();
-  const canApprove = user?.permissions?.includes("APPROVE_TIMESHEET");
-  const canViewFinance = user?.permissions?.includes("VIEW_FINANCE_REPORT");
+  const page = PAGES[pathname] || PAGES["/timesheets"];
 
   return (
-    <div className="flex justify-between items-center">
-      {/* --- Left Section --- */}
-      <div className="flex items-center gap-3">
-        {(pathname === "/timesheet/dashboard" || pathname === "/managerapproval") && (
-          <div>
-            <button
-              onClick={() => navigate(-1)}
-              className="p-2 bg-white border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-100 transition shadow-sm shrink-0"
-            >
-              <ArrowLeft size={18} />
-            </button>
-          </div>
-        )}
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900">
-            <Link to="/timesheet/dashboard">
-              {pathname === "/timesheet/dashboard"
-                ? "Dashboard"
-                : pathname === "/managerapproval"
-                  ? "Manager Approvals"
-                  : "Timesheets"}
-            </Link>
-          </h1>
-          <p className="text-gray-600">
-            Track and manage timesheets, projects, and productivity
-          </p>
+    <div className="space-y-1.5">
+      <Breadcrumb items={[{ label: "Timesheets", to: "/timesheets" }, { label: page.title }]} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          <h1 className="text-lg font-semibold text-[#0a174e]">{page.title}</h1>
+          <p className="truncate text-sm text-slate-500">{page.subtitle}</p>
         </div>
-      </div>
-
-      {/* --- Right Section: Buttons --- */}
-      <div className="flex items-center gap-4">
-        {pathname === "/timesheets" && (
-          <>
-            <Button
-              variant="primary"
-              size="medium"
-              onClick={() => navigate("/timesheets/history")}
-            >
-              Timesheet History
-            </Button>
-            <Button
-              variant="secondary"
-              size="medium"
-              onClick={() => navigate("/timesheets/monthlytsreport")}
-            >
-              Reports
-            </Button>
-          </>
-        )}
-
-        {pathname === "/timesheet/dashboard" && (
-          <Button
-            variant="primary"
-            size="medium"
-            onClick={() => navigate("/timesheets")}
-          >
-            My Timesheets
-          </Button>
-        )}
-
-        {pathname === "/timesheets" && (
-          <Button
-            variant="primary"
-            size="medium"
-            onClick={() => navigate("/timesheet/dashboard")}
-          >
-            Dashboard
-          </Button>
-        )}
-
-        {pathname === "/managerapproval" && (
-          <>
-            {canViewFinance ? (
-              <Button
-                variant="secondary"
-                size="medium"
-                onClick={() => navigate("/timesheets/managerreport")}
-              >
-                Manager Reports
-              </Button>
-            ) : (
-              <Button
-                variant="secondary"
-                size="medium"
-                onClick={() => navigate("/timesheets/managermonthlyreport")}
-              >
-                Manager Reports
-              </Button>
-            )}
-          </>
-        )}
-
-        {rightSlot}
-
-        {canApprove && pathname === "/timesheets" && (
-          <Button
-            variant="secondary"
-            size="medium"
-            onClick={() => navigate("/managerapproval")}
-          >
-            My Approvals
-          </Button>
-        )}
-        {/* {pathname !== "/managerapproval" && (
-          <Button
-            variant="secondary"
-            size="medium"
-            onClick={() => navigate("/managerapproval")}
-          >
-            My Approvals
-          </Button>
-        )} */}
+        {rightSlot && <div className="flex flex-wrap items-center gap-2">{rightSlot}</div>}
       </div>
     </div>
   );

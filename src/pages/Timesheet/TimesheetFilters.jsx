@@ -3,6 +3,11 @@ import React from "react";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import FilterListbox from "../../components/filter/FilterListbox";
+import { CalendarDays, Search } from "lucide-react";
+
+// Same pill inputs as the Dashboard and History toolbars.
+const PILL =
+  "h-9 rounded-full border border-slate-200 bg-white text-xs text-slate-700 placeholder:text-slate-400 transition focus:border-[#0A0082] focus:outline-none focus:ring-2 focus:ring-[#0A0082]/20";
 
 const TimesheetFilters = ({
   searchText,
@@ -37,83 +42,29 @@ const TimesheetFilters = ({
   };
 
   return (
-    <div
-      style={{
-        display: "flex",
-        gap: 16,
-        alignItems: "center",
-        background: "#fff",
-        borderRadius: 8,
-        padding: "16px 20px",
-        boxShadow: "0 1px 6px #e4e7ee",
-        marginTop: 28,
-        marginBottom: 22,
-      }}
-    >
-      <input
-        type="text"
-        placeholder="Search..."
-        value={searchText}
-        onChange={(e) => setSearchText(e.target.value)}
-        style={{
-          flex: 1,
-          border: "1px solid #d0d6de",
-          borderRadius: 4,
-          padding: "8px 14px",
-          fontSize: 15,
-          background: "#f9fafb",
-        }}
-      />
-      {/* <input
-        type="date"
-        value={filterDate}
-        onChange={(e) => setFilterDate(e.target.value)}
-        style={{
-          border: "1px solid #d0d6de",
-          borderRadius: 4,
-          padding: "8px 10px",
-          fontSize: 15,
-          background: "#f9fafb",
-        }}
-      /> */}
-
-      {/* <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <input
-          type="date"
-          value={filterStartDate}
-          onChange={(e) => setFilterStartDate(e.target.value)}
-          style={{
-            border: "1px solid #d0d6de",
-            borderRadius: 4,
-            padding: "8px 10px",
-            fontSize: 15,
-            background: "#f9fafb",
-          }}
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+      <label className="relative block w-full sm:max-w-md sm:flex-1">
+        <span className="sr-only">Search by project</span>
+        <Search
+          size={15}
+          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+          aria-hidden="true"
         />
-        <span style={{ fontSize: 14, color: "#555" }}>to</span>
         <input
-          type="date"
-          value={filterEndDate}
-          onChange={(e) => setFilterEndDate(e.target.value)}
-          style={{
-            border: "1px solid #d0d6de",
-            borderRadius: 4,
-            padding: "8px 10px",
-            fontSize: 15,
-            background: "#f9fafb",
-          }}
+          type="search"
+          placeholder="Search by project name"
+          value={searchText}
+          onChange={(e) => setSearchText(e.target.value)}
+          className={`${PILL} w-full pl-9 pr-3`}
         />
-      </div> */}
+      </label>
 
-      {/* 📅 Date Range Picker */}
-      <div
-        style={{
-          border: "1px solid #d0d6de",
-          borderRadius: 4,
-          background: "#f9fafb",
-          padding: "2px 6px",
-        }}
-      >
+      <div className="relative">
+        <CalendarDays
+          size={15}
+          className="pointer-events-none absolute left-3 top-1/2 z-[1] -translate-y-1/2 text-slate-400"
+          aria-hidden="true"
+        />
         <DatePicker
           selectsRange
           startDate={filterStartDate ? new Date(filterStartDate) : null}
@@ -124,31 +75,31 @@ const TimesheetFilters = ({
           filterDate={isCurrentMonthDate}
           openToDate={today}
           isClearable
-          placeholderText="Select date range"
-          dateFormat="yyyy-MM-dd"
-          className="date-range-input"
+          placeholderText="Dates this month"
+          dateFormat="d MMM"
+          ariaLabelledBy="timesheet-date-filter"
+          className={`${PILL} w-52 pl-9 pr-8`}
           wrapperClassName="date-range-wrapper"
           calendarClassName="timesheet-range-datepicker"
-          style={{
-            border: "none",
-            fontSize: 15,
-            background: "transparent",
-            outline: "none",
-          }}
         />
+        <span id="timesheet-date-filter" className="sr-only">
+          Filter by dates
+        </span>
       </div>
 
       <div className="w-44">
         <FilterListbox
           options={[
-            { value: "All Status", label: "All Status" },
+            { value: "All Status", label: "All statuses" },
             { value: "Draft", label: "Draft" },
             { value: "Submitted", label: "Submitted" },
+            { value: "Partially Approved", label: "Partially approved" },
             { value: "Approved", label: "Approved" },
             { value: "Rejected", label: "Rejected" },
           ]}
           value={filterStatus}
           onChange={setFilterStatus}
+          buttonClassName={`${PILL} relative w-full cursor-pointer pl-4 pr-8 text-left font-semibold ${filterStatus !== "All Status" ? "border-[#0A0082]/40 bg-[#0A0082]/5 text-[#0A0082]" : ""}`}
         />
       </div>
     </div>

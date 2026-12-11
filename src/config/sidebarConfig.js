@@ -470,3 +470,20 @@ export const AP_SUBMENU = [
     ],
   },
 ];
+
+/**
+ * Timesheets flyout submenu (Intranet sidebar).
+ * Team rows are gated by the same permissions the Timesheet pages check
+ * (APPROVE_TIMESHEET, VIEW_FINANCE_REPORT), so nobody sees a link to a page they can't use.
+ * `end: true` keeps "My timesheets" (/timesheets) from lighting up on /timesheets/history etc.
+ */
+export const TS_SUBMENU = [
+  { label: "Dashboard", to: "/timesheet/dashboard" },
+  { label: "My timesheets", to: "/timesheets", end: true },
+  { label: "History", to: "/timesheets/history" },
+  { label: "Monthly report", to: "/timesheets/monthlytsreport" },
+  { label: "Approvals", to: "/managerapproval", requiredPermissions: ["APPROVE_TIMESHEET"] },
+  { label: "Team dashboard", to: "/timesheets/managerdashboard", requiredPermissions: ["APPROVE_TIMESHEET"] },
+  { label: "Team monthly report", to: "/timesheets/managermonthlyreport", requiredPermissions: ["APPROVE_TIMESHEET"] },
+  { label: "Finance report", to: "/timesheets/managerreport", requiredPermissions: ["VIEW_FINANCE_REPORT"] },
+];
