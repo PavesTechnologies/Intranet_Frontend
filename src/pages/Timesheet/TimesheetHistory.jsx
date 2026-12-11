@@ -274,7 +274,7 @@ const TimesheetHistory = () => {
             <button
               type="button"
               onClick={() => navigate("/timesheets")}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#ff3d72] px-4 text-xs font-semibold text-white shadow-md shadow-[#ff3d72]/25 transition hover:bg-[#f0245c] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff3d72]/40"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-secondary px-4 text-xs font-semibold text-white shadow-md shadow-[#B83280]/25 transition hover:bg-brand-secondary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B83280]/40"
             >
               <Plus size={14} aria-hidden="true" />
               Log hours

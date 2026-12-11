@@ -5,6 +5,7 @@ import ManagerApprovalPage from '../ManagerApproval/ManagerApprovalPage';
 import ReportingManagerApprovalPage from '../Reportingmanger/ReportingManagerApprovalPage';
 import ReviewedTimesheetsModal from '../ManagerApproval/ReviewedTimesheetsModal';
 import useMonthScope from '../components/useMonthScope';
+import { ApprovalHeaderActions } from '../components/ApprovalChrome';
 import { ClipboardCheck, History, ShieldCheck, UserCheck } from 'lucide-react';
 
 const VIEW_ICONS = { manager: ClipboardCheck, reportingManager: UserCheck, admin: ShieldCheck };
@@ -48,11 +49,23 @@ const TSAdminPanel = () => {
     setActiveView(view);
   };
 
+  const reviewedLogsButton = (
+    <button
+      type="button"
+      onClick={() => setShowReviewedModal(true)}
+      className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 text-xs font-semibold text-[#0A0082] shadow-sm transition hover:border-[#0A0082]/40 hover:bg-[#0A0082]/[0.03] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/20"
+    >
+      <History size={14} aria-hidden="true" />
+      Reviewed Logs
+    </button>
+  );
+
+
   return (
-    <div className="py-4 bg-[#f5f6fa] min-h-screen">
-      {/* View switcher (tabs) on the left, Reviewed Logs on the right. The month
-          picker for each view lives in that view's own banner. */}
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-6">
+    <ApprovalHeaderActions.Provider value={reviewedLogsButton}>
+    <div className="min-h-screen bg-slate-50/60 pt-3">
+      {/* View switcher (tabs). Reviewed Logs and the month picker live in each view's header. */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-3 sm:px-4">
         {showToggle ? (
           <div
             role="tablist"
@@ -72,7 +85,7 @@ const TSAdminPanel = () => {
                   role="tab"
                   aria-selected={selected}
                   onClick={() => handleViewChange(opt.value)}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/30 ${
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/30 ${
                     selected
                       ? "bg-[#0A0082] text-white shadow-sm"
                       : "text-slate-600 hover:bg-[#0A0082]/[0.05] hover:text-[#0A0082]"
@@ -84,18 +97,8 @@ const TSAdminPanel = () => {
               );
             })}
           </div>
-        ) : (
-          <div />
-        )}
+        ) : null}
 
-        <button
-          type="button"
-          onClick={() => setShowReviewedModal(true)}
-          className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-[#0A0082] shadow-sm transition hover:border-[#0A0082]/40 hover:bg-[#0A0082]/[0.03] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/20"
-        >
-          <History size={15} aria-hidden="true" />
-          Reviewed Logs
-        </button>
       </div>
 
       <ReviewedTimesheetsModal
@@ -117,6 +120,7 @@ const TSAdminPanel = () => {
         )}
       </div>
     </div>
+    </ApprovalHeaderActions.Provider>
   );
 };
 

@@ -2,11 +2,10 @@
 // they read as one product, in the same Paves style as the Expense dashboards:
 // a navy banner, queue summary cards, a section heading and one filter bar.
 
-import React from "react";
+import React, { createContext, useContext } from "react";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
-import { useNavigate } from "react-router-dom";
+import Breadcrumb from "../../../components/Breadcrumb/Breadcrumb";
 import {
-  ArrowLeft,
   ChevronDown,
   MoreHorizontal,
   CheckCircle2,
@@ -19,66 +18,50 @@ import {
 } from "lucide-react";
 import FilterListbox from "../../../components/filter/FilterListbox";
 
-/** Navy banner: back button, icon, eyebrow, title, one line of detail and a right-hand action slot. */
+/**
+ * Extra header actions supplied by the page that hosts a view (e.g. the approvals panel's
+ * "Reviewed Logs"), so they sit in the header instead of on a row of their own.
+ */
+export const ApprovalHeaderActions = createContext(null);
+
+/**
+ * Page header, same as the Timesheet report pages: breadcrumb, title with one line of
+ * detail, and a right-hand action slot. `eyebrow` names the section in the breadcrumb.
+ */
 export function ApprovalBanner({ icon: Icon, eyebrow, title, detail, actions, children }) {
-  const navigate = useNavigate();
+  const hosted = useContext(ApprovalHeaderActions);
   return (
-    <section
-      onMouseMove={(e) => {
-        const r = e.currentTarget.getBoundingClientRect();
-        e.currentTarget.style.setProperty("--mx", `${e.clientX - r.left}px`);
-        e.currentTarget.style.setProperty("--my", `${e.clientY - r.top}px`);
-      }}
-      className="group/hero paves-hero-bg relative z-10 rounded-2xl border border-[#E3E6F2] px-5 py-5 text-[#0A174E] shadow-[0_10px_28px_-18px_rgba(10,23,78,0.35)] sm:px-6"
-    >
-      {/* Same treatment as the dashboard welcome strip: cursor spotlight + thin brand line on top. */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
-        <div
-          className="absolute inset-0 opacity-0 transition-opacity duration-500 group-hover/hero:opacity-100"
-          style={{
-            background:
-              "radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), rgba(255,61,114,0.13), rgba(10,0,130,0.06) 45%, transparent 70%)",
-          }}
-        />
-        <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-[#0A0082] via-[#5B66B8] to-[#FF3D72]" />
-      </div>
-      <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex min-w-0 items-center gap-4">
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            aria-label="Go back"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#E3E6F2] bg-white/90 text-[#78716C] shadow-sm transition hover:border-[#0A0082]/30 hover:text-[#0A0082] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/20"
-          >
-            <ArrowLeft size={18} />
-          </button>
-          {Icon && (
-            <span className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#E3E6F2] bg-white/90 text-[#0A0082] shadow-sm sm:flex">
-              <Icon size={22} aria-hidden="true" />
-            </span>
-          )}
-          <div className="min-w-0">
-            <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[#78716C]">{eyebrow}</p>
-            <h1 className="mt-0.5 font-heading text-xl font-bold leading-snug tracking-tight sm:text-2xl">{title}</h1>
-            {detail && <p className="mt-0.5 text-sm text-[#78716C]">{detail}</p>}
-          </div>
+    <section className="space-y-1.5">
+      <Breadcrumb items={[{ label: "Timesheets", to: "/timesheets" }, { label: title }]} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          <h1 className="flex items-center gap-2 text-lg font-semibold text-[#0a174e]">
+            {Icon && <Icon size={18} className="text-[#0A0082]" aria-hidden="true" />}
+            {title}
+          </h1>
+          {detail && <p className="truncate text-sm text-slate-500">{detail}</p>}
         </div>
-        {actions && <div className="flex flex-wrap items-center gap-2 lg:shrink-0">{actions}</div>}
+        {(actions || hosted) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {actions}
+            {hosted}
+          </div>
+        )}
       </div>
-      {children && <div className="relative mt-4 border-t border-[#E3E6F2] pt-3">{children}</div>}
+      {children && <div className="pt-1">{children}</div>}
     </section>
   );
 }
 
-/** A glass button for the banner's action slot. */
+/** Outline pill button for the header's action slot. */
 export function BannerButton({ icon: Icon, children, onClick }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#E3E6F2] bg-white/90 px-4 text-sm font-semibold text-[#0A0082] shadow-sm transition hover:border-[#0A0082]/30 hover:bg-[#0A0082]/[0.03] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/20"
+      className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 text-xs font-semibold text-[#0A0082] shadow-sm transition hover:border-[#0A0082]/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/20"
     >
-      {Icon && <Icon size={16} aria-hidden="true" />}
+      {Icon && <Icon size={14} aria-hidden="true" />}
       {children}
     </button>
   );
@@ -111,7 +94,7 @@ export function QueueStats({ data, periodLabel, activeStatus = "All", onSelect }
   ];
 
   return (
-    <div className="mt-4 grid grid-cols-2 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm xl:grid-cols-4">
+    <div className="grid grid-cols-2 overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-sm xl:grid-cols-4">
       {cells.map((c, i) => {
         const clickable = typeof onSelect === "function";
         const active = clickable && activeStatus === c.key && c.key !== "All";
@@ -123,22 +106,22 @@ export function QueueStats({ data, periodLabel, activeStatus = "All", onSelect }
             onClick={clickable ? () => onSelect(active || c.key === "All" ? "All" : c.key) : undefined}
             aria-pressed={clickable ? active : undefined}
             title={clickable ? (c.key === "All" ? "Show everyone" : `Show only ${c.label.toLowerCase()}`) : undefined}
-            className={`group flex items-center gap-3 px-4 py-3.5 text-left transition ${
+            className={`group flex items-center gap-3 px-3 py-2.5 text-left transition ${
               i > 0 ? "border-l border-slate-100" : ""
             } ${i >= 2 ? "border-t border-slate-100 xl:border-t-0" : ""} ${i === 2 ? "border-l-0 xl:border-l" : ""} ${
               clickable ? "hover:bg-[#0A0082]/[0.025] focus:outline-none focus-visible:bg-[#0A0082]/[0.04]" : ""
             } ${active ? "bg-[#0A0082]/[0.04]" : ""}`}
           >
-            <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${c.tile} ${active ? `ring-2 ${c.ring}` : ""}`}>
-              <c.icon size={18} aria-hidden="true" />
+            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${c.tile} ${active ? `ring-2 ${c.ring}` : ""}`}>
+              <c.icon size={14} aria-hidden="true" />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[11px] font-bold uppercase tracking-wide text-slate-500">{c.label}</p>
+              <p className="truncate font-sans text-[10.5px] font-medium uppercase tracking-wider text-slate-500">{c.label}</p>
               <p className="mt-0.5 flex items-baseline gap-1.5">
-                <span className={`text-xl font-bold leading-none tabular-nums ${c.value ? "text-[#0a174e]" : "text-slate-300"}`}>
+                <span className={`font-heading text-[15px] font-semibold leading-none tabular-nums ${c.value ? "text-[#0a174e]" : "text-slate-300"}`}>
                   {c.value}
                 </span>
-                <span className="truncate text-xs text-slate-500">{c.unit} · {c.help}</span>
+                <span className="truncate text-[10.5px] text-slate-500">{c.unit} · {c.help}</span>
               </p>
             </div>
             {active && <span className="rounded-full bg-[#0A0082] px-2 py-0.5 text-[10px] font-bold text-white">Filtered</span>}
@@ -155,25 +138,23 @@ export function QueueStats({ data, periodLabel, activeStatus = "All", onSelect }
  */
 export function QueuePanel({ title = "Approval queue", subtitle, count, filters, children }) {
   return (
-    <section className="mt-5 overflow-visible rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0A0082]/[0.08] text-[#0A0082]">
-            <ListFilter size={15} aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <h2 className="text-sm font-bold text-[#0a174e]">{title}</h2>
-            {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
-          </div>
+    <section className="overflow-visible rounded-xl border border-slate-200/80 bg-white shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-2.5">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#0a174e]">
+            <ListFilter size={14} className="text-blue-600" aria-hidden="true" />
+            {title}
+          </h2>
+          {subtitle && <p className="mt-0.5 text-[11px] text-slate-500">{subtitle}</p>}
         </div>
         {count != null && (
-          <span className="rounded-full bg-[#0A0082]/[0.06] px-2.5 py-1 text-xs font-semibold text-[#0A0082]">
+          <span className="text-[11px] font-semibold text-slate-500">
             {count} {count === 1 ? "person" : "people"}
           </span>
         )}
       </div>
-      {filters && <div className="border-b border-slate-100 px-4 pb-4 pt-3 sm:px-5">{filters}</div>}
-      <div className="rounded-b-2xl bg-[#f8f9fc] p-4 sm:p-5">{children}</div>
+      {filters && <div className="border-b border-slate-100 px-4 py-2.5">{filters}</div>}
+      <div className="rounded-b-xl bg-slate-50/60 p-3">{children}</div>
     </section>
   );
 }
@@ -202,8 +183,11 @@ const STATUS_OPTIONS = [
   { value: "Rejected", label: "Rejected" },
 ];
 
+const LISTBOX_BTN =
+  "h-9 w-full cursor-default rounded-lg border border-slate-200 bg-white pl-3 pr-9 text-left text-xs font-medium text-slate-700 shadow-sm transition focus:border-[#0A0082] focus:outline-none focus:ring-2 focus:ring-[#0A0082]/15";
+
 const inputCls =
-  "h-10 rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-700 placeholder-slate-400 transition focus:border-[#0A0082] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0A0082]/15";
+  "h-9 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 placeholder-slate-400 transition focus:border-[#0A0082] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0A0082]/15";
 
 /** Search, date, status, user and reset — identical in every view. */
 export function ApprovalFilterBar({
@@ -225,12 +209,12 @@ export function ApprovalFilterBar({
     <div
       className={
         embedded
-          ? "flex flex-wrap items-center gap-3"
-          : "mb-5 flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm"
+          ? "flex flex-wrap items-center gap-2"
+          : "flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/80 bg-white p-2.5 shadow-sm"
       }
     >
       <div className="relative min-w-[240px] flex-1">
-        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+        <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
         <input
           type="text"
           placeholder="Search by user, description, location..."
@@ -247,20 +231,21 @@ export function ApprovalFilterBar({
         aria-label="Filter by date"
       />
       <div className="min-w-[140px] shrink-0">
-        <FilterListbox options={STATUS_OPTIONS} value={statusFilter} onChange={onStatus} />
+        <FilterListbox options={STATUS_OPTIONS} value={statusFilter} onChange={onStatus} buttonClassName={LISTBOX_BTN} />
       </div>
       <div className="min-w-[160px] shrink-0">
         <FilterListbox
           options={[{ value: "All Users", label: "All Users" }, ...userOptions.map((u) => ({ value: u, label: u }))]}
           value={userFilter}
           onChange={onUser}
+          buttonClassName={LISTBOX_BTN}
         />
       </div>
       <button
         type="button"
         onClick={onReset}
         disabled={!active}
-        className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-600 transition hover:border-[#B83280]/40 hover:bg-[#B83280]/[0.05] hover:text-[#B83280] disabled:cursor-not-allowed disabled:opacity-50"
+        className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 transition hover:border-[#B83280]/40 hover:bg-[#B83280]/[0.05] hover:text-[#B83280] disabled:cursor-not-allowed disabled:opacity-50"
       >
         <RotateCcw size={14} />
         Reset
@@ -271,18 +256,18 @@ export function ApprovalFilterBar({
 
 /** Segment button used inside the approval tables' grouped toolbars. */
 export const TOOL_BTN =
-  "inline-flex h-10 items-center gap-2 px-3.5 text-sm font-semibold text-slate-700 transition hover:bg-[#0A0082]/[0.04] hover:text-[#0A0082] focus:outline-none focus-visible:bg-[#0A0082]/[0.06]";
+  "inline-flex h-9 items-center gap-1.5 px-3 text-xs font-semibold text-slate-700 transition hover:bg-[#0A0082]/[0.04] hover:text-[#0A0082] focus:outline-none focus-visible:bg-[#0A0082]/[0.06]";
 
 /** Bordered group that holds TOOL_BTN segments. */
-export const TOOL_GROUP = "inline-flex overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm";
+export const TOOL_GROUP = "inline-flex overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm";
 
 /** Standalone outline button matching TOOL_GROUP height. */
 export const TOOL_SOLO =
-  "inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-[#0A0082]/30 hover:text-[#0A0082] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/20";
+  "inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-[#0A0082]/30 hover:text-[#0A0082] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/20";
 
 /** Select-all chip style. */
 export const SELECT_ALL =
-  "inline-flex h-10 items-center gap-2 cursor-pointer select-none rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-600 shadow-sm";
+  "inline-flex h-9 items-center gap-2 cursor-pointer select-none rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 shadow-sm";
 
 /**
  * One "Actions" dropdown for an approval table: grouped sections (e.g. Export, Settings),
@@ -294,7 +279,7 @@ export function ActionsMenu({ sections = [], label = "Actions" }) {
   if (!visible.length) return null;
   return (
     <Menu as="div" className="relative">
-      <MenuButton className="group inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-[#0A0082]/30 hover:text-[#0A0082] focus:outline-none data-[open]:border-[#0A0082] data-[open]:text-[#0A0082] data-[open]:ring-2 data-[open]:ring-[#0A0082]/15 data-[focus]:ring-2 data-[focus]:ring-[#0A0082]/20">
+      <MenuButton className="group inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-[#0A0082]/30 hover:text-[#0A0082] focus:outline-none data-[open]:border-[#0A0082] data-[open]:text-[#0A0082] data-[open]:ring-2 data-[open]:ring-[#0A0082]/15 data-[focus]:ring-2 data-[focus]:ring-[#0A0082]/20">
         <MoreHorizontal size={16} aria-hidden="true" />
         {label}
         <ChevronDown
@@ -344,12 +329,12 @@ export function ActionsMenu({ sections = [], label = "Actions" }) {
 /** "All caught up" card used by every approval table when its queue is empty. */
 export function QueueEmpty({ message }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-200 bg-white px-6 py-10 text-center">
-      <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
-        <CheckCircle2 size={24} />
+    <div className="flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-200 bg-white px-6 py-8 text-center">
+      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+        <CheckCircle2 size={20} />
       </span>
-      <p className="mt-2 text-sm font-bold text-[#0a174e]">All caught up</p>
-      <p className="max-w-sm text-sm text-slate-500">{message}</p>
+      <p className="mt-2 text-sm font-semibold text-[#0a174e]">All caught up</p>
+      <p className="max-w-sm text-xs text-slate-500">{message}</p>
     </div>
   );
 }

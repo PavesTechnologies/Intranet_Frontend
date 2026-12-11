@@ -11,7 +11,6 @@ import {
 } from "recharts";
 import {
   AlertTriangle,
-  ArrowRight,
   BarChart3,
   BellRing,
   CheckCircle2,
@@ -26,6 +25,12 @@ import {
 import LoadingSpinner from "../../components/LoadingSpinner";
 import { showStatusToast } from "../../components/toastfy/toast";
 import api from "../../api/axiosInstance";
+import { useNavigate } from "react-router-dom";
+import TimesheetHeader from "./TimesheetHeader";
+import useMonthScope from "./components/useMonthScope";
+import MonthScopeSelect from "./components/MonthScopeSelect";
+import { getManagerDashboardData } from "./api";
+import { GoalCard } from "./components/TsFigures";
 
 const DAY_ORDER = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
 const DAY_SHORT = { MONDAY: "Mon", TUESDAY: "Tue", WEDNESDAY: "Wed", THURSDAY: "Thu", FRIDAY: "Fri", SATURDAY: "Sat", SUNDAY: "Sun" };
@@ -35,69 +40,20 @@ const fmt = (n) => Number(n || 0).toLocaleString("en-US", { maximumFractionDigit
 const initials = (name = "") =>
   name.trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("") || "?";
 
-// Paves figure-card tones (same family as the Expense dashboards / monthly report).
-const TONES = {
-  navy: { tile: "bg-[#0A0082]/[0.08] text-[#0A0082]", bar: "from-[#0A0082] to-[#4f63c9]" },
-  emerald: { tile: "bg-emerald-500/10 text-emerald-700", bar: "from-emerald-600 to-teal-400" },
-  amber: { tile: "bg-amber-400/15 text-amber-700", bar: "from-amber-500 to-orange-300" },
-  magenta: { tile: "bg-[#B83280]/10 text-[#B83280]", bar: "from-[#B83280] to-[#ff7aa0]" },
-};
-
-const CHIP = {
-  good: "bg-emerald-50 text-emerald-700",
-  warn: "bg-amber-50 text-amber-700",
-  bad: "bg-rose-50 text-rose-700",
-  neutral: "bg-slate-100 text-slate-600",
-};
-
-/** One cell of the KPI strip: icon, short label, figure + unit, status chip, one line of detail, optional action. */
-function FigureCard({ icon: Icon, tone, label, value, unit, chip, children, action }) {
-  const t = TONES[tone] || TONES.navy;
-  return (
-    <div className="flex min-w-0 flex-col gap-2 px-4 py-4">
-      <div className="flex items-center gap-3">
-        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${t.tile}`}>
-          <Icon size={18} aria-hidden="true" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[11px] font-bold uppercase tracking-wide text-slate-500" title={label}>{label}</p>
-          <p className="mt-0.5 flex items-baseline gap-1">
-            <span className={`text-2xl font-bold leading-none tabular-nums tracking-tight ${Number(value) ? "text-[#0a174e]" : "text-slate-300"}`}>
-              {value}
-            </span>
-            {unit && <span className="text-xs font-semibold text-slate-500">{unit}</span>}
-          </p>
-        </div>
-        {chip && (
-          <span className={`shrink-0 self-start rounded-full px-2 py-0.5 text-[10px] font-bold ${CHIP[chip.tone]}`}>
-            {chip.text}
-          </span>
-        )}
-      </div>
-      <div className="flex min-h-[2rem] items-center justify-between gap-2">
-        <div className="min-w-0 flex-1 text-xs leading-snug text-slate-500">{children}</div>
-        {action}
-      </div>
-    </div>
-  );
-}
-
 function CardShell({ icon: Icon, title, subtitle, aside, children, className = "" }) {
   return (
-    <section className={`flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 ${className}`}>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0A0082]/[0.08] text-[#0A0082]">
-            <Icon size={15} aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <h2 className="text-sm font-bold text-[#0a174e]">{title}</h2>
-            {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
-          </div>
+    <section className={`flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-sm ${className}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-2.5">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#0a174e]">
+            <Icon size={14} className="text-blue-600" aria-hidden="true" />
+            {title}
+          </h2>
+          {subtitle && <p className="mt-0.5 text-[11px] text-slate-500">{subtitle}</p>}
         </div>
         {aside}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+      <div className="flex min-h-0 flex-1 flex-col px-4 py-3">{children}</div>
     </section>
   );
 }
@@ -130,7 +86,7 @@ const ChartTooltip = ({ active, payload }) => {
 
 // `periodLabel` names the month the summary covers. Defaulted so the other consumers
 // of this component render exactly as before.
-const ManagerDashboard = ({
+const ManagerDashboardView = ({
   data,
   loading,
   setStatusFilter,
@@ -227,7 +183,7 @@ const ManagerDashboard = ({
       type="button"
       onClick={handleRemind}
       disabled={reminding || missingCount === 0}
-      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#B83280] px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#9D286D] disabled:cursor-not-allowed disabled:opacity-50"
+      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-brand-secondary px-3 text-xs font-semibold text-white shadow-md shadow-[#B83280]/25 transition hover:bg-brand-secondary-hover disabled:cursor-not-allowed disabled:opacity-50"
     >
       {reminding ? <Loader2 size={13} className="animate-spin" /> : <BellRing size={13} />}
       {reminding ? "Sending..." : missingCount > 0 ? "Remind all" : "Remind"}
@@ -235,74 +191,53 @@ const ManagerDashboard = ({
   );
 
   return (
-    <div className="my-5 space-y-4">
-      {/* KPI row */}
-      <div className="grid grid-cols-1 divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 [&>*]:border-slate-100 sm:[&>*:nth-child(even)]:border-l sm:[&>*:nth-child(n+3)]:border-t xl:[&>*:nth-child(n+3)]:border-t-0 xl:[&>*:not(:first-child)]:border-l">
-        <FigureCard
+    <div className="space-y-3">
+      {/* KPI strip — same compact cards as the other Timesheet pages */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <GoalCard
           icon={Clock}
           tone="navy"
           label="Team hours"
-          value={fmt(stats.hoursLogged)}
-          unit="hrs"
-        >
-          <span className="font-semibold text-[#0a174e]">{fmt(billableHrs)}</span> billable ·{" "}
-          <span className="font-semibold text-[#0a174e]">{fmt(nonBillableHrs)}</span> non-billable
-        </FigureCard>
-
-        <FigureCard
+          value={`${fmt(stats.hoursLogged)}h`}
+          pct={stats.hoursLogged ? (billableHrs / stats.hoursLogged) * 100 : 0}
+          goal={`${fmt(billableHrs)}h billable · ${fmt(nonBillableHrs)}h non-billable`}
+        />
+        <GoalCard
           icon={Scale}
-          tone="emerald"
-          label="Billable"
-          value={fmt(util)}
-          unit="%"
-          chip={utilChip}
-        >
-          <div className="mb-1.5 h-1.5 w-full overflow-hidden rounded-full bg-emerald-50">
-            <div className="h-full rounded-full bg-emerald-600 transition-all duration-500" style={{ width: `${util}%` }} />
-          </div>
-          of team hours are billable
-        </FigureCard>
-
-        <FigureCard
+          tone="teal"
+          label="Billable utilisation"
+          value={`${fmt(util)}%`}
+          pct={util}
+          goal={`${utilChip.text} · billable ÷ team hours`}
+        />
+        <GoalCard
           icon={Hourglass}
           tone="amber"
-          label="Pending"
-          value={stats.pending}
-          unit={stats.pending === 1 ? "week" : "weeks"}
-          chip={stats.pending > 0 ? { text: "Action needed", tone: "warn" } : { text: "All clear", tone: "good" }}
-          action={
-            canReview && stats.pending > 0 ? (
-              <button
-                type="button"
-                onClick={() => {
+          label="Pending approval"
+          value={`${stats.pending} ${stats.pending === 1 ? "week" : "weeks"}`}
+          pct={stats.pending > 0 ? 100 : 0}
+          goal={stats.pending > 0 ? (canReview ? "Waiting for you · click to review" : "Submitted weeks waiting for you") : "All clear — nothing to review"}
+          onClick={
+            canReview && stats.pending > 0
+              ? () => {
                   setStatusFilter("Submitted");
                   handleScroll();
-                }}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#0A0082] px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#080066]"
-              >
-                Review <ArrowRight size={12} />
-              </button>
-            ) : null
+                }
+              : undefined
           }
-        >
-          Submitted weeks waiting for you
-        </FigureCard>
-
-        <FigureCard
+        />
+        <GoalCard
           icon={UserX}
-          tone="magenta"
-          label="Missing"
-          value={missingCount}
-          unit={missingCount === 1 ? "person" : "people"}
-          chip={missingCount > 0 ? { text: "Follow up", tone: "bad" } : { text: "All filled", tone: "good" }}
-          action={missingCount > 0 ? remindButton : null}
-        >
-          No timesheet · {periodLabel}
-        </FigureCard>
+          tone="pink"
+          label="Missing timesheets"
+          value={`${missingCount} ${missingCount === 1 ? "person" : "people"}`}
+          pct={missingCount > 0 ? 100 : 0}
+          goal={missingCount > 0 ? `No timesheet · ${periodLabel}` : `Everyone logged · ${periodLabel}`}
+        />
       </div>
 
       {/* Chart + missing list */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-5">
         <CardShell
           className="lg:col-span-3"
           icon={BarChart3}
@@ -317,7 +252,7 @@ const ManagerDashboard = ({
           }
         >
           {weekTotal > 0 ? (
-            <ResponsiveContainer width="100%" height={240}>
+            <ResponsiveContainer width="100%" height={200}>
               <BarChart data={weeklyData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
                 <defs>
                   <linearGradient id="mgrBar" x1="0" y1="0" x2="0" y2="1">
@@ -358,7 +293,7 @@ const ManagerDashboard = ({
         >
           {missingCount > 0 ? (
             <>
-              <ul className="-mx-1 flex-1 space-y-0.5 overflow-y-auto pr-1" style={{ maxHeight: 220 }}>
+              <ul className="-mx-1 flex-1 space-y-0.5 overflow-y-auto pr-1" style={{ maxHeight: 200 }}>
                 {stats.missingTimesheets.map((u, idx) => (
                   <li key={u.email || idx} className="flex items-center gap-3 rounded-lg px-1.5 py-2 transition hover:bg-slate-50">
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#B83280]/10 text-[11px] font-bold text-[#B83280]">
@@ -388,5 +323,62 @@ const ManagerDashboard = ({
     </div>
   );
 };
+
+/**
+ * The "Team dashboard" route (/timesheets/managerdashboard) renders this component on
+ * its own, with no props. The Approvals page embeds it and passes the summary it has
+ * already loaded. Standalone, it loads the same summary itself from
+ * GET /api/manager/summary for the chosen month, so both views show the same figures.
+ */
+const TeamDashboardPage = () => {
+  const navigate = useNavigate();
+  const { startDate, endDate, label, monthKey, setMonthKey, options } = useMonthScope();
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    getManagerDashboardData(startDate, endDate)
+      .then((d) => {
+        if (!cancelled) setData(d);
+      })
+      .catch(() => {
+        if (!cancelled) setData(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [monthKey]);
+
+  return (
+    <div className="min-h-full space-y-3 bg-slate-50/60 p-3 sm:p-4">
+      <TimesheetHeader
+        rightSlot={
+          <MonthScopeSelect options={options} value={monthKey} onChange={setMonthKey} disabled={loading} />
+        }
+      />
+      <ManagerDashboardView
+        data={data}
+        loading={loading}
+        // "Review" opens the approvals queue, where the decisions are made.
+        setStatusFilter={() => {}}
+        handleScroll={() => navigate("/managerapproval")}
+        periodLabel={monthKey === options[0]?.value ? "Last 15 days" : label}
+      />
+    </div>
+  );
+};
+
+// Embedded (Approvals page passes `data`/`loading`) or standalone (route, no props).
+const ManagerDashboard = (props) =>
+  props.data !== undefined || props.loading !== undefined ? (
+    <ManagerDashboardView {...props} />
+  ) : (
+    <TeamDashboardPage />
+  );
 
 export default ManagerDashboard;

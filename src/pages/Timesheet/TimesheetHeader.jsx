@@ -18,6 +18,10 @@ const PAGES = {
     title: "History",
     subtitle: "Every week you've logged, with its status and reviewer.",
   },
+  "/timesheets/managerdashboard": {
+    title: "Team dashboard",
+    subtitle: "Your team's hours, billable share and missing timesheets.",
+  },
   "/managerapproval": {
     title: "Approvals",
     subtitle: "Review and approve your team's timesheets.",
