@@ -1,9 +1,17 @@
 import React, { useEffect, useState, useRef } from "react";
 import ManagerApprovalTable from "./ManagerApprovalTable";
-import { Search, X } from "lucide-react";
+import Button from "../../../components/Button/Button";
 import FilterListbox from "../../../components/filter/FilterListbox";
 import ManagerDashboard from "../ManagerDashboard";
-import TimesheetHeader from "../TimesheetHeader";
+import { useNavigate } from "react-router-dom";
+import { ClipboardCheck, FileBarChart2 } from "lucide-react";
+import {
+  ApprovalBanner,
+  ApprovalFilterBar,
+  BannerButton,
+  QueuePanel,
+} from "../components/ApprovalChrome";
+import { useAuth } from "../../../contexts/AuthContext";
 import { getManagerDashboardData } from "../api";
 import { useMemo } from "react";
 import LoadingSpinner from "../../../components/LoadingSpinner";
@@ -11,7 +19,7 @@ import api from "../../../api/axiosInstance";
 import useMonthScope from "../components/useMonthScope";
 import MonthScopeSelect from "../components/MonthScopeSelect";
 
-const ManagerApprovalPage = ({ headerActions = null }) => {
+const ManagerApprovalPage = () => {
   const [groupedTimesheets, setGroupedTimesheets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [dashboardData, setDashboardData] = useState(null);
@@ -37,6 +45,9 @@ const ManagerApprovalPage = ({ headerActions = null }) => {
   } = useMonthScope();
 
   const entriesTableRef = useRef(null);
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const canViewFinance = user?.permissions?.includes("VIEW_FINANCE_REPORT");
 
   const handleScroll = () => {
     entriesTableRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -197,19 +208,23 @@ const ManagerApprovalPage = ({ headerActions = null }) => {
     );
   }
 
-  const filtersActive =
-    !!searchTerm || !!selectedDate || statusFilter !== "All" || userFilter !== "All Users";
-  const inputCls =
-    "h-9 rounded-md border border-gray-200 bg-white px-3 text-sm text-gray-800 placeholder:text-gray-400 transition focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/20";
-  const listboxBtn =
-    "relative h-9 w-full cursor-pointer rounded-md border border-gray-200 bg-white pl-3 pr-8 text-left text-sm text-gray-800 transition focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/20";
-
   return (
-    <div className="space-y-4 p-4 sm:p-6">
-      <TimesheetHeader
-        rightSlot={
+    <div className="mx-auto max-w-7xl px-6 pb-6 pt-3">
+      <ApprovalBanner
+        icon={ClipboardCheck}
+        eyebrow="Timesheets · Manager view"
+        title="Manager Approvals"
+        detail={`Review your team's timesheets, hours and productivity for ${monthLabel}.`}
+        actions={
           <>
-            {headerActions}
+            <BannerButton
+              icon={FileBarChart2}
+              onClick={() =>
+                navigate(canViewFinance ? "/timesheets/managerreport" : "/timesheets/managermonthlyreport")
+              }
+            >
+              Manager Reports
+            </BannerButton>
             <MonthScopeSelect
               options={monthOptions}
               value={monthKey}
@@ -219,6 +234,7 @@ const ManagerApprovalPage = ({ headerActions = null }) => {
           </>
         }
       />
+
       <ManagerDashboard
         data={dashboardData}
         loading={loadingDashboard}
@@ -228,77 +244,45 @@ const ManagerApprovalPage = ({ headerActions = null }) => {
           monthKey === monthOptions[0].value ? "Last 15 days" : monthLabel
         }
       />
-
-      <section className="rounded-lg border border-gray-200 bg-white">
-        <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 px-4 py-3">
-          <label className="relative block w-full sm:w-72">
-            <span className="sr-only">Search</span>
-            <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
-            <input
-              type="search"
-              placeholder="Search name, project, description…"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className={`${inputCls} w-full pl-8`}
-            />
-          </label>
-          <input
-            type="date"
-            aria-label="Filter by date"
-            value={selectedDate}
-            onChange={(e) => setSelectedDate(e.target.value)}
-            className={`${inputCls} w-40`}
-          />
-          <div className="w-36">
-            <FilterListbox
-              options={[
-                { value: "All", label: "All statuses" },
-                { value: "Submitted", label: "Submitted" },
-                { value: "Approved", label: "Approved" },
-                { value: "Rejected", label: "Rejected" },
-              ]}
-              value={statusFilter}
-              onChange={setStatusFilter}
-              buttonClassName={listboxBtn}
-            />
-          </div>
-          <div className="w-44">
-            <FilterListbox
-              options={[
-                { value: "All Users", label: "All employees" },
-                ...userOptions.map((user) => ({ value: user, label: user })),
-              ]}
-              value={userFilter}
-              onChange={setUserFilter}
-              buttonClassName={listboxBtn}
-            />
-          </div>
-          {filtersActive && (
-            <button
-              type="button"
-              onClick={handleResetFilters}
-              className="inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900"
-            >
-              <X size={14} aria-hidden="true" />
-              Clear
-            </button>
-          )}
+      {!loadingDashboard && !dashboardData && (
+        <div className="my-4 rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-center text-sm text-rose-700">
+          Failed to load dashboard summary. Please refresh the page.
         </div>
+      )}
 
-      {/* ✅ Timesheet Table */}
-      <ManagerApprovalTable
-        loading={loading}
-        groupedData={filteredTimesheets}
-        statusFilter={statusFilter}
-        ref={entriesTableRef}
-        onRefresh={handleTableRefresh}
-        emptyMessage={
-          groupedTimesheets.length === 0
-            ? `No timesheets were submitted for ${monthLabel}.`
-            : `Every timesheet for ${monthLabel} has already been approved.`
+      <QueuePanel
+        subtitle={`Weeks that still need a decision for ${monthLabel}.`}
+        count={filteredTimesheets.length}
+        filters={
+          <ApprovalFilterBar
+            embedded
+            searchTerm={searchTerm}
+            onSearch={setSearchTerm}
+            selectedDate={selectedDate}
+            onDate={setSelectedDate}
+            statusFilter={statusFilter}
+            onStatus={setStatusFilter}
+            userFilter={userFilter}
+            onUser={setUserFilter}
+            userOptions={userOptions}
+            onReset={handleResetFilters}
+          />
         }
-      />
-      </section>
+      >
+        {/* Timesheet Table */}
+        <ManagerApprovalTable
+          loading={loading}
+          groupedData={filteredTimesheets}
+          statusFilter={statusFilter}
+          ref={entriesTableRef}
+          onRefresh={handleTableRefresh}
+          emptyMessage={
+            groupedTimesheets.length === 0
+              ? `No timesheets were submitted for ${monthLabel}.`
+              : `Every timesheet for ${monthLabel} has already been approved.`
+          }
+        />
+      </QueuePanel>
     </div>
   );
 };

@@ -133,7 +133,8 @@ import { useClientPagination } from "@/pages/expense-management/components/commo
 import Pagination from "@/components/Pagination/pagination";
 import { XMS_BASE_URL } from "@/pages/expense-management/api/xmsBaseUrl";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
-import CorporateCardField, { companyCardChip, companyCardLabel, paymentMethodText } from "@/pages/expense-management/components/expense-reports/CorporateCardField";
+import PaymentMethodField, { companyCardChip, companyCardLabel, paymentMethodText } from "@/pages/expense-management/components/expense-reports/CorporateCardField";
+import { RECEIPT_ACCEPT, RECEIPT_EXTENSIONS, RECEIPT_TYPES_LABEL } from "@/pages/expense-management/components/common/receiptFileTypes";
 
 const formatDate = (value) => {
   if (!value) return "—";
@@ -2162,12 +2163,12 @@ export function LineItemDrawer({
     const newFiles = [];
     let hasDuplicate = false;
 
-    const allowedExtensions = ["pdf", "png", "jpg", "jpeg"];
+    const allowedExtensions = RECEIPT_EXTENSIONS;
 
     for (const file of Array.from(files)) {
       const ext = file.name.split(".").pop().toLowerCase();
       if (!allowedExtensions.includes(ext)) {
-        showStatusToast("Only PDF, PNG, JPG, and JPEG files are allowed.", "error");
+        showStatusToast(`Only ${RECEIPT_TYPES_LABEL} files are allowed.`, "error");
         continue;
       }
 
@@ -2582,48 +2583,22 @@ export function LineItemDrawer({
           </div>
         )}
 
-        <div className="space-y-0.5">
-          <label htmlFor="employeePaymentMethod" className="block text-xs font-semibold text-gray-600">
-            How did you pay? <span className="text-red-500">*</span>
-          </label>
-          <select
-            id="employeePaymentMethod"
-            value={formData.employeePaymentMethod || ""}
-            onChange={(e) => {
-              const method = e.target.value;
-              setFormData((prev) => ({
-                ...prev,
-                employeePaymentMethod: method,
-                // Only a company-card line carries a card.
-                corporateCardId: method === "COMPANY_CARD" ? prev.corporateCardId : "",
-              }));
-              setFormErrors((prev) => ({ ...prev, corporateCardId: "" }));
-            }}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-[#0A0082] focus:outline-none"
-          >
-            <option value="">Select how you paid</option>
-            <option value="PERSONAL_CARD">Personal card</option>
-            <option value="CASH">Cash</option>
-            <option value="UPI">UPI</option>
-            <option value="COMPANY_CARD">Company card</option>
-            <option value="OTHER">Other</option>
-          </select>
-        </div>
-
-        {formData.employeePaymentMethod === "COMPANY_CARD" && (
-          <CorporateCardField
-            reportId={reportId}
-            expenseDate={formData.expenseDate}
-            value={formData.corporateCardId}
-            keepCardId={savedLineItem?.corporateCardId || lineItem?.corporateCardId || null}
-            error={formErrors.corporateCardId}
-            disabled={submitting}
-            onChange={(cardId) => {
-              setFormData((prev) => ({ ...prev, corporateCardId: cardId }));
-              if (cardId) setFormErrors((prev) => ({ ...prev, corporateCardId: "" }));
-            }}
-          />
-        )}
+        {/* How the employee paid. Lists the company cards issued to them on the expense date. */}
+        <PaymentMethodField
+          reportId={reportId}
+          expenseDate={formData.expenseDate}
+          method={formData.employeePaymentMethod}
+          cardId={formData.corporateCardId}
+          keepCardId={savedLineItem?.corporateCardId || lineItem?.corporateCardId || null}
+          methodError={formErrors.employeePaymentMethod}
+          cardError={formErrors.corporateCardId}
+          disabled={submitting}
+          selectClassName="sm:text-sm sm:py-2"
+          onChange={({ method, cardId }) => {
+            setFormData((prev) => ({ ...prev, employeePaymentMethod: method, corporateCardId: cardId }));
+            setFormErrors((prev) => ({ ...prev, employeePaymentMethod: "", corporateCardId: "" }));
+          }}
+        />
 
         <div className="space-y-0.5">
           <label htmlFor="description" className="block text-xs font-semibold text-gray-600">
@@ -2838,12 +2813,12 @@ export function LineItemDrawer({
                   <p className="text-[11px] font-medium text-gray-600">
                     Drag &amp; drop a receipt, or <span className="text-[#0A0082] font-semibold">browse</span>
                   </p>
-                  <p className="text-[9px] text-gray-400">PDF, PNG, JPG up to 10MB</p>
+                  <p className="text-[9px] text-gray-400">{RECEIPT_TYPES_LABEL} up to 10MB</p>
                   <input
                     ref={inputRef}
                     type="file"
                     multiple
-                    name="receiptFiles" accept=".pdf,.png,.jpg,.jpeg"
+                    name="receiptFiles" accept={RECEIPT_ACCEPT}
                     className="hidden"
                     onChange={(e) => {
                       handleFileChange(e.target.files);
@@ -2932,12 +2907,12 @@ export function LineItemDrawer({
                 <p className="text-[11px] font-medium text-gray-600">
                   Drag &amp; drop a receipt, or <span className="text-[#0A0082] font-semibold">browse</span>
                 </p>
-                <p className="text-[9px] text-gray-400">PDF, PNG, JPG up to 10MB</p>
+                <p className="text-[9px] text-gray-400">{RECEIPT_TYPES_LABEL} up to 10MB</p>
                 <input
                   ref={inputRef}
                   type="file"
                   multiple
-                  name="receiptFilesAdd" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp"
+                  name="receiptFilesAdd" accept={RECEIPT_ACCEPT}
                   className="hidden"
                   onChange={(e) => {
                     handleFileChange(e.target.files);

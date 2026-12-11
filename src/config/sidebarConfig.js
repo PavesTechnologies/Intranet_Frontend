@@ -261,6 +261,17 @@ export const XMS_SUBMENU = [
     allowedRoles: XMS_EVERYONE,
   },
   {
+    label: "My Ledger",
+    to: "/expense-management/ledger/my",
+    allowedRoles: XMS_EVERYONE,
+  },
+  {
+    // Every employee's money in and out, and who processed each payment (FinanceLedgerController).
+    label: "Team Ledger",
+    to: "/expense-management/ledger/team",
+    allowedRoles: [...XMS_FINANCE_ROLES, ...ADMIN_ROLES],
+  },
+  {
     label: "Settlement",
     to: "/expense-management/cash-advance/settlement",
     allowedRoles: XMS_EVERYONE,

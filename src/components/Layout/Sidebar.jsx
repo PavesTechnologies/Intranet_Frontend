@@ -195,7 +195,11 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
   const VIEWPORT_MARGIN = 8;
 
   const computeSubmenuTop = (triggerRect, itemCount) => {
-    const menuHeight = itemCount * MENU_ITEM_HEIGHT + MENU_VERTICAL_PADDING;
+    // A menu taller than the screen is capped (max-h + scroll on the flyout), so it starts at the top margin.
+    const menuHeight = Math.min(
+      itemCount * MENU_ITEM_HEIGHT + MENU_VERTICAL_PADDING,
+      window.innerHeight - 2 * VIEWPORT_MARGIN
+    );
     const spaceBelow = window.innerHeight - triggerRect.top;
 
     if (spaceBelow >= menuHeight + VIEWPORT_MARGIN) {
@@ -619,7 +623,7 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
 
               {airsHovered && (
                 <ul
-                  className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
+                  className={`fixed w-fit min-w-[220px] max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
                     }`}
                   style={{ top: `${submenuTop}px` }}
                   onMouseEnter={handleAirsMouseEnter}
@@ -677,7 +681,7 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
               {/* SAME POPUP STYLE AS RESOURCE MANAGEMENT */}
               {eoHovered && (
                 <ul
-                  className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
+                  className={`fixed w-fit min-w-[220px] max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
                     }`}
                   style={{ top: `${submenuTop}px` }}
                   onMouseEnter={() => {
@@ -752,7 +756,7 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
               {/* User Management Submenu */}
               {userHovered && (
                 <ul
-                  className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
+                  className={`fixed w-fit min-w-[220px] max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
                     }`}
                   style={{ top: `${submenuTop}px` }}
                   onMouseEnter={handleUserMouseEnter}
@@ -829,7 +833,7 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                   {/* Show submenu only for Resource Manager or Delivery Manager */}
                   {rmHovered && (
                     <ul
-                      className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
+                      className={`fixed w-fit min-w-[220px] max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
                         }`}
                       style={{ top: `${submenuTop}px` }}
                       onMouseEnter={handleRmMouseEnter}
@@ -982,7 +986,7 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
 
                 {xmsHovered && (
                   <ul
-                    className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
+                    className={`fixed w-fit min-w-[220px] max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
                       }`}
                     style={{ top: `${submenuTop}px` }}
                     onMouseEnter={() => {
@@ -1054,7 +1058,7 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
 
                   {apHovered && (
                     <ul
-                      className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
+                      className={`fixed w-fit min-w-[220px] max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
                         }`}
                       style={{ top: `${submenuTop}px` }}
                       onMouseEnter={() => {
@@ -1137,7 +1141,7 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                       ref={arFlyoutRef}
                       role="menu"
                       aria-label="Account Receivable"
-                      className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
+                      className={`fixed w-fit min-w-[220px] max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
                         }`}
                       style={{ top: `${submenuTop}px` }}
                       onMouseEnter={() => {
@@ -1216,7 +1220,7 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
             role={childMenuOwner === "ar" ? "menu" : undefined}
             aria-label={childMenuOwner === "ar" ? childMenuLabel : undefined}
             onKeyDown={handleArChildKeyDown}
-            className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${childLeft != null ? "" : isCollapsed ? "left-[305px]" : "left-[480px]"
+            className={`fixed w-fit min-w-[220px] max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${childLeft != null ? "" : isCollapsed ? "left-[305px]" : "left-[480px]"
               }`}
             style={{ top: `${childTop - 4}px`, ...(childLeft != null ? { left: `${childLeft}px` } : {}) }}
             onMouseEnter={() => {

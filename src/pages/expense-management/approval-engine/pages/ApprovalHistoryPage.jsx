@@ -95,6 +95,17 @@ export default function ApprovalHistoryPage({ rowFilter = null, outcome: fixedOu
         {isPending && (
           <tbody><tr><td colSpan={9} className="py-10 text-center text-xs text-gray-500">Loading…</td></tr></tbody>
         )}
+        {/* No row count is reported on error, so the parent won't claim the table is empty; show why instead. */}
+        {!isPending && isError && (
+          <tbody>
+            <tr>
+              <td colSpan={9} className="py-6 text-center">
+                <p className="text-xs text-rose-700">Could not load decided expense reports.</p>
+                <Button size="small" variant="outline" className="mt-2" onClick={() => refetch()}>Retry</Button>
+              </td>
+            </tr>
+          </tbody>
+        )}
         {!isPending && !isError && filteredItems.length > 0 && (
           <tbody className="divide-y divide-gray-100">
             {windowItems.map((report, index) => (

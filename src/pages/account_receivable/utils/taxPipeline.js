@@ -66,14 +66,14 @@ export function hasGeneratedInvoice(record) {
  *
  *   1. INVOICED        — an invoice was actually generated
  *   2. TAX_CALCULATED  — tax calculated, no invoice yet
- *   3. READY_FOR_TAX   — eligible and TAX_PENDING (periodStatus/taxStatus)
+ *   3. TAXABLE         — eligible and TAX_PENDING (periodStatus/taxStatus)
  *   4. UPCOMING        — not yet eligible (e.g. periodStatus SCHEDULED)
  */
 export function getTaxPipelineStatus(record) {
   if (hasGeneratedInvoice(record)) return PIPELINE_STAGES.INVOICED;
   const statuses = recordStatuses(record);
   if (statuses.some((s) => TAX_CALCULATED_STATUSES.has(s))) return PIPELINE_STAGES.TAX_CALCULATED;
-  if (statuses.some((s) => TAX_PENDING_STATUSES.has(s))) return PIPELINE_STAGES.READY_FOR_TAX;
+  if (statuses.some((s) => TAX_PENDING_STATUSES.has(s))) return PIPELINE_STAGES.TAXABLE;
   return PIPELINE_STAGES.UPCOMING;
 }
 
@@ -224,7 +224,7 @@ export function toOccurrencePipelineRecord(occurrence) {
   };
 }
 
-// { ALL, UPCOMING, READY_FOR_TAX, TAX_CALCULATED, INVOICED } counts from the
+// { ALL, UPCOMING, TAXABLE, TAX_CALCULATED, INVOICED } counts from the
 // records' normalized stage — shared by the summary cards and stage tabs.
 export function countPipelineStages(records = []) {
   const counts = { ALL: records.length };

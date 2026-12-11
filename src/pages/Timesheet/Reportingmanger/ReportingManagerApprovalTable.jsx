@@ -11,7 +11,8 @@ import ConfirmationModal from "../../../components/confirmation_modal/Confirmati
 import CancellationModal from "../../leave_management/models/CancellationModal";
 import RejectWithSelectionModal from "../RejectWithSelectionModal";
 import BulkApprovalBar from "../components/BulkApprovalBar";
-import { ChevronDown, ChevronUp, MoreVertical, X, CheckCircle2, Plus, Minus } from "lucide-react";
+import { FileSpreadsheet, FileDown, CalendarX2, ChevronDown, ChevronUp, X, CheckCircle2, Plus, Minus } from "lucide-react";
+import { ActionsMenu, QueueEmpty, SELECT_ALL } from "../components/ApprovalChrome";
 
 const ReportingManagerApprovalTable = ({
   loading,
@@ -835,7 +836,7 @@ const ReportingManagerApprovalTable = ({
         <>
           <div className="flex items-center justify-between gap-3 mb-4">
             {enrichedGroupedData.length > 0 ? (
-            <label className="flex items-center gap-2 cursor-pointer select-none text-sm font-medium text-gray-600">
+            <label className={SELECT_ALL}>
               <input
                 type="checkbox"
                 checked={allSelected}
@@ -850,21 +851,23 @@ const ReportingManagerApprovalTable = ({
             ) : (
               <div />
             )}
-            <div className="flex justify-end gap-3">
-            <Button variant="primary" size="medium" onClick={exportCSV}>
-              Export CSV
-            </Button>
-            <Button variant="secondary" size="medium" onClick={exportPDF}>
-              Export PDF
-            </Button>
-            <Button
-              variant="secondary"
-              size="small"
-              onClick={handleShowHolidayModal}
-            >
-              <MoreVertical size={15} />
-            </Button>
-            </div>
+            <ActionsMenu
+              sections={[
+                {
+                  title: "Export",
+                  items: [
+                    { key: "csv", icon: FileSpreadsheet, tone: "bg-emerald-500/10 text-emerald-700", label: "Export CSV", help: "Spreadsheet of the current queue", onClick: exportCSV },
+                    { key: "pdf", icon: FileDown, tone: "bg-[#B83280]/10 text-[#B83280]", label: "Export PDF", help: "Printable report of the current queue", onClick: exportPDF },
+                  ],
+                },
+                {
+                  title: "Settings",
+                  items: [
+                    { key: "holiday", icon: CalendarX2, tone: "bg-amber-400/15 text-amber-700", label: "Holiday Exclusions", help: "Users who worked on holidays", onClick: handleShowHolidayModal },
+                  ],
+                },
+              ]}
+            />
           </div>
 
           <BulkApprovalBar
@@ -888,15 +891,7 @@ const ReportingManagerApprovalTable = ({
           />
 
           {enrichedGroupedData.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-green-50 text-green-500">
-                <CheckCircle2 size={30} />
-              </div>
-              <p className="text-lg font-semibold text-gray-700">All caught up</p>
-              <p className="text-sm text-gray-400">
-                {emptyMessage}
-              </p>
-            </div>
+            <QueueEmpty message={emptyMessage} />
           ) : (
             enrichedGroupedData.map((user) => {
               const isExpanded = !!expandedUsers[user.userId];

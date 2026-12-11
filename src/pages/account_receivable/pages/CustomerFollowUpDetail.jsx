@@ -71,6 +71,9 @@ export default function CustomerFollowUpDetail() {
     }
   };
 
+  // Square, icon-only header actions; the name lives in title (tooltip) + aria-label.
+  const ICON_BTN = "h-10 w-10 !px-0 !py-0";
+
   const header = (
     <ConsoleHeader
       eyebrow="Customer Follow-ups"
@@ -82,22 +85,22 @@ export default function CustomerFollowUpDetail() {
           <BackIconButton label="Back to Customer Follow-ups" onClick={() => navigate(-1)} />
           {canAct && (
             <>
-              <Button variant="primary" onClick={() => setDialog("email")}>
-                <Mail className="h-4 w-4" /> Send Email
+              <Button variant="primary" className={ICON_BTN} title="Send Email" aria-label="Send Email" onClick={() => setDialog("email")}>
+                <Mail className="h-4 w-4" aria-hidden="true" />
               </Button>
-              <Button variant="outline" onClick={() => navigate(FOLLOW_UP_PATHS.edit(f.followUpId))}>
-                <Pencil className="h-4 w-4" /> Edit / Reschedule
+              <Button variant="outline" className={ICON_BTN} title="Edit / Reschedule" aria-label="Edit / Reschedule" onClick={() => navigate(FOLLOW_UP_PATHS.edit(f.followUpId))}>
+                <Pencil className="h-4 w-4" aria-hidden="true" />
               </Button>
               {f.status === FOLLOW_UP_STATUS.PENDING && (
-                <Button variant="outline" onClick={start} loading={starting} loadingText="Starting...">
-                  <Play className="h-4 w-4" /> Start
+                <Button variant="outline" className={ICON_BTN} title="Start" aria-label="Start" onClick={start} loading={starting}>
+                  {!starting && <Play className="h-4 w-4" aria-hidden="true" />}
                 </Button>
               )}
-              <Button variant="success" onClick={() => setDialog("complete")}>
-                <CheckCircle2 className="h-4 w-4" /> Complete
+              <Button variant="success" className={ICON_BTN} title="Complete" aria-label="Complete" onClick={() => setDialog("complete")}>
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
               </Button>
-              <Button variant="danger" onClick={() => setDialog("cancel")}>
-                <XCircle className="h-4 w-4" /> Cancel
+              <Button variant="danger" className={ICON_BTN} title="Cancel" aria-label="Cancel" onClick={() => setDialog("cancel")}>
+                <XCircle className="h-4 w-4" aria-hidden="true" />
               </Button>
             </>
           )}

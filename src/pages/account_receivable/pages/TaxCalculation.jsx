@@ -310,7 +310,7 @@ export default function TaxCalculation() {
     invoiceId: existingInvoice?.invoiceId,
     status: isTaxCompleted ? "TAX_COMPLETED" : displayStatus,
   });
-  const stage = pipelineStatus === PIPELINE_STAGES.UPCOMING ? PIPELINE_STAGES.READY_FOR_TAX : pipelineStatus;
+  const stage = pipelineStatus === PIPELINE_STAGES.UPCOMING ? PIPELINE_STAGES.TAXABLE : pipelineStatus;
   const isInvoiced = stage === PIPELINE_STAGES.INVOICED;
   const statusLabel =
     stage === PIPELINE_STAGES.TAX_CALCULATED && String(displayStatus).toUpperCase() === "IN_TAX"

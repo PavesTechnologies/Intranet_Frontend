@@ -3,10 +3,11 @@ import { useAuth } from '../../../contexts/AuthContext';
 import AdminApprovalPage from './AdminApprovalPage';
 import ManagerApprovalPage from '../ManagerApproval/ManagerApprovalPage';
 import ReportingManagerApprovalPage from '../Reportingmanger/ReportingManagerApprovalPage';
-import { History } from 'lucide-react';
 import ReviewedTimesheetsModal from '../ManagerApproval/ReviewedTimesheetsModal';
 import useMonthScope from '../components/useMonthScope';
-import MonthScopeSelect from '../components/MonthScopeSelect';
+import { ClipboardCheck, History, ShieldCheck, UserCheck } from 'lucide-react';
+
+const VIEW_ICONS = { manager: ClipboardCheck, reportingManager: UserCheck, admin: ShieldCheck };
 
 const TSAdminPanel = () => {
   const { user } = useAuth();
@@ -36,9 +37,9 @@ const TSAdminPanel = () => {
   const showToggle = isAdmin || isReportingManager;
 
   const viewOptions = [
-    { value: 'manager', label: 'Manager' },
+    { value: 'manager', label: 'Manager View' },
     ...(isReportingManager ? [{ value: 'reportingManager', label: 'Reporting Manager' }] : []),
-    ...(isAdmin ? [{ value: 'admin', label: 'Admin' }] : []),
+    ...(isAdmin ? [{ value: 'admin', label: 'Admin View' }] : []),
   ];
 
   const handleViewChange = (view) => {
@@ -47,77 +48,74 @@ const TSAdminPanel = () => {
     setActiveView(view);
   };
 
-  // Page-level actions (Reviewed logs, View as). The Manager view shows them in
-  // its own header row; the other two views get this slim bar above their page.
-  const panelActions = (
-    <>
-      <button
-        type="button"
-        onClick={() => setShowReviewedModal(true)}
-        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-gray-200 bg-white px-2.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40"
-      >
-        <History size={14} className="text-gray-500" aria-hidden="true" />
-        Reviewed logs
-      </button>
-      {showToggle && (
-        <div
-          role="radiogroup"
-          aria-label="View as"
-          className="inline-flex h-8 items-center rounded-md border border-gray-200 bg-white p-0.5"
-        >
-          {viewOptions.map((o) => {
-            const on = activeView === o.value;
-            return (
-              <button
-                key={o.value}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                onClick={() => handleViewChange(o.value)}
-                className={`h-6 whitespace-nowrap rounded px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 ${
-                  on ? "bg-brand-primary text-white" : "text-gray-600 hover:bg-gray-100 hover:text-gray-900"
-                }`}
-              >
-                {o.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </>
-  );
-
   return (
-    <div className="min-h-full">
-      {activeView !== 'manager' && (
-        <div className="flex flex-wrap items-center justify-end gap-2 px-4 pt-4 sm:px-6">
-          {activeView === 'admin' && isAdmin && (
-            <MonthScopeSelect
-              options={adminMonthScope.options}
-              value={adminMonthScope.monthKey}
-              onChange={adminMonthScope.setMonthKey}
-              disabled={adminLoading}
-            />
-          )}
-          {panelActions}
-        </div>
-      )}
+    <div className="py-4 bg-[#f5f6fa] min-h-screen">
+      {/* View switcher (tabs) on the left, Reviewed Logs on the right. The month
+          picker for each view lives in that view's own banner. */}
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-6">
+        {showToggle ? (
+          <div
+            role="tablist"
+            aria-label="View as"
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm"
+          >
+            <span className="hidden px-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400 sm:inline">
+              View as
+            </span>
+            {viewOptions.map((opt) => {
+              const Icon = VIEW_ICONS[opt.value];
+              const selected = activeView === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => handleViewChange(opt.value)}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/30 ${
+                    selected
+                      ? "bg-[#0A0082] text-white shadow-sm"
+                      : "text-slate-600 hover:bg-[#0A0082]/[0.05] hover:text-[#0A0082]"
+                  }`}
+                >
+                  {Icon && <Icon size={14} aria-hidden="true" />}
+                  {opt.label.replace(" View", "")}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div />
+        )}
+
+        <button
+          type="button"
+          onClick={() => setShowReviewedModal(true)}
+          className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-[#0A0082] shadow-sm transition hover:border-[#0A0082]/40 hover:bg-[#0A0082]/[0.03] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/20"
+        >
+          <History size={15} aria-hidden="true" />
+          Reviewed Logs
+        </button>
+      </div>
 
       <ReviewedTimesheetsModal
         isOpen={showReviewedModal}
         onClose={() => setShowReviewedModal(false)}
       />
 
-      {activeView === 'manager' && <ManagerApprovalPage headerActions={panelActions} />}
-      {activeView === 'reportingManager' && isReportingManager && (
-        <ReportingManagerApprovalPage />
-      )}
-      {activeView === 'admin' && isAdmin && (
-        <AdminApprovalPage
-          monthScope={adminMonthScope}
-          onLoadingChange={setAdminLoading}
-        />
-      )}
+      {/* --- Main Content Area --- */}
+      <div>
+        {activeView === 'manager' && <ManagerApprovalPage />}
+        {activeView === 'reportingManager' && isReportingManager && (
+          <ReportingManagerApprovalPage />
+        )}
+        {activeView === 'admin' && isAdmin && (
+          <AdminApprovalPage
+            monthScope={adminMonthScope}
+            onLoadingChange={setAdminLoading}
+          />
+        )}
+      </div>
     </div>
   );
 };

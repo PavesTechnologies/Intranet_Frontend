@@ -1,15 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import {
-  Calculator,
-  CheckCircle2,
-  CalendarClock,
-  Layers,
-  FileText,
-} from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { BarChart3, ListChecks, Receipt, RefreshCw } from "lucide-react";
 
 import PageHeader from "../../../../components/ui/PageHeader";
-import ARKPICard from "../common/ARKPICard";
+import Button from "../../../../components/Button/Button";
 import { showStatusToast } from "../../../../components/toastfy/toast";
 
 import {
@@ -30,6 +24,9 @@ import {
   comparePipelineRecords,
 } from "../../utils/taxPipeline";
 import BillingTaxPipeline from "./BillingTaxPipeline";
+import PipelineOverview from "./PipelineOverview";
+import TaxInsights from "./TaxInsights";
+import ARTabs from "../common/ARTabs";
 
 /* ------------------------------------------------------------------ */
 /* Global constants                                                    */
@@ -38,16 +35,23 @@ import BillingTaxPipeline from "./BillingTaxPipeline";
 const OCCURRENCE_DETAIL_BASE = "/account-receivable/tax-calculation/occurrence";
 const ALL = "ALL";
 
-const KPI_CARDS = [
-  { key: ALL, label: "Total", icon: Layers, color: "bg-[#0A0082] text-white" },
-  { key: PIPELINE_STAGES.UPCOMING, label: "Upcoming", icon: CalendarClock, color: "bg-slate-500 text-white" },
-  { key: PIPELINE_STAGES.TAXABLE, label: "Taxable", icon: Calculator, color: "bg-amber-500 text-white" },
-  { key: PIPELINE_STAGES.TAX_CALCULATED, label: "Tax Calculated", icon: CheckCircle2, color: "bg-indigo-600 text-white" },
-  { key: PIPELINE_STAGES.INVOICED, label: "Invoiced", icon: FileText, color: "bg-emerald-600 text-white" },
-];
-
 export default function TaxCalculationConsole() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // Page sections: Billing Records (stages + table, the main work area) and
+  // Insights. Kept in the URL (?view=insights) so back/refresh keep it.
+  const view = searchParams.get("view") === "insights" ? "insights" : "records";
+  const setView = (next) =>
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        if (next === "records") params.delete("view");
+        else params.set("view", next);
+        return params;
+      },
+      { replace: true }
+    );
 
   const [snapshots, setSnapshots] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -282,11 +286,6 @@ export default function TaxCalculationConsole() {
 
   const pipelineLoading = (loading && !refreshing) || occLoading;
 
-  // KPI cards double as stage filters; clicking the active card clears it.
-  const handleKpiClick = (key) => {
-    setStage((prev) => (key === ALL || prev === key ? ALL : key));
-  };
-
   /* ---------------------------- Row actions ---------------------------- */
 
   const openSnapshotTax = (snapshot) =>
@@ -314,51 +313,87 @@ export default function TaxCalculationConsole() {
         }
         : () => openOccurrenceTax(record.original);
 
-    if (record.stage === PIPELINE_STAGES.READY_FOR_TAX) {
+    if (record.stage === PIPELINE_STAGES.TAXABLE) {
       return { label: "Calculate Tax", emphasis: true, onClick: open };
     }
     return { label: "View", onClick: open };
   };
 
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full space-y-5 sm:space-y-6">
       {/* 1. Page Header */}
       <PageHeader
+        icon={Receipt}
         title="Tax Calculation"
-        subtitle="Calculate and review tax for acquired billing snapshots and billing occurrences."
-      />
-
-      {/* 2. KPI Cards — counts come from the same records the pipeline renders */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {KPI_CARDS.map((kpi) => (
-          <button
-            key={kpi.key}
-            type="button"
-            onClick={() => handleKpiClick(kpi.key)}
-            title={`Show ${kpi.label}`}
-            className="w-full rounded-xl text-left transition-transform active:scale-[0.99] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
+        subtitle="Calculate and review tax for T&M billing snapshots, milestone and recurring billing occurrences."
+        actions={
+          <Button
+            variant="outline"
+            size="small"
+            onClick={() => {
+              loadData(true);
+              loadOccurrences();
+            }}
+            loading={refreshing}
+            loadingText="Refreshing…"
+            className="border-slate-300 focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1"
           >
-            <ARKPICard
-              label={kpi.label}
-              value={pipelineLoading ? "…" : stageCounts[kpi.key]}
-              icon={<kpi.icon className="h-5 w-5" />}
-              color={kpi.color}
-              active={stage === kpi.key}
-              className="h-full w-full"
-            />
-          </button>
-        ))}
-      </div>
-
-      {/* 3. Billing Tax Pipeline — one table for every billing type and stage */}
-      <BillingTaxPipeline
-        records={records}
-        loading={pipelineLoading}
-        stage={stage}
-        onStageChange={setStage}
-        getRowAction={getRowAction}
-        onClearFilters={handleClearFilters}
+            <RefreshCw className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+            Refresh
+          </Button>
+        }
       />
+
+      {/* 2. Page sections */}
+      <ARTabs
+        label="Tax calculation sections"
+        activeKey={view}
+        onChange={setView}
+        tabs={[
+          {
+            key: "records",
+            icon: ListChecks,
+            label: (
+              <>
+                Billing Records
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                    view === "records" ? "bg-[#0A0082] text-white" : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  {pipelineLoading ? "…" : stageCounts[ALL] || 0}
+                </span>
+              </>
+            ),
+          },
+          { key: "insights", label: "Insights", icon: BarChart3 },
+        ]}
+      />
+
+      {view === "records" ? (
+        <>
+          {/* Stages + totals — counts/values come from the same records the table renders */}
+          <PipelineOverview
+            records={records}
+            counts={stageCounts}
+            loading={pipelineLoading}
+            stage={stage}
+            onStageChange={setStage}
+          />
+
+          {/* Billing Tax Pipeline — one table for every billing type and stage */}
+          <BillingTaxPipeline
+            records={records}
+            loading={pipelineLoading}
+            stage={stage}
+            onStageChange={setStage}
+            getRowAction={getRowAction}
+            onClearFilters={handleClearFilters}
+          />
+        </>
+      ) : (
+        <TaxInsights records={records} loading={pipelineLoading} />
+      )}
     </div>
   );
 }

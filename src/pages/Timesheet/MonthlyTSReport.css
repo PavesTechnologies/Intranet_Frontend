@@ -979,3 +979,5 @@ body {
 
 /* KPI value sits tight under its label in the icon layout */
 .kpi-card .kpi-value { margin-top: 0.15rem; line-height: 1.1; }
+
+/* Paves report theme (mtr-*) lives in ./ReportTheme.css (shared with ManagerMonthlyReport). */

@@ -5,6 +5,7 @@ import { useId } from "react";
  * optional description and right-aligned actions.
  */
 export default function DashboardCard({
+  id,
   title,
   description,
   icon: Icon,
@@ -18,8 +19,9 @@ export default function DashboardCard({
 
   return (
     <section
+      id={id}
       aria-labelledby={headingId}
-      className={`flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white shadow-sm ${className}`}
+      className={`scroll-mt-24 flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white shadow-sm ${className}`}
     >
       <header className="flex flex-col gap-3 border-b border-slate-100 px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between sm:px-5">
         <div className="min-w-0">

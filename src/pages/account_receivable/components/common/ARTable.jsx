@@ -1,6 +1,6 @@
 import React from "react";
 import LoadingSpinner from "../../../../components/LoadingSpinner";
-import { Inbox } from "lucide-react";
+import { Inbox, ArrowUp, ArrowDown, ChevronsUpDown } from "lucide-react";
 
 /**
  * AR-scoped table presentation. Mirrors the shared GenericTable's
@@ -16,7 +16,13 @@ const ARTable = ({
   emptyMessage = "No records found.",
   // bare: no outer border/rounding — for a table sitting flush inside a card.
   bare = false,
+  // Optional sorting (see hooks/useTableSort). Only the column keys listed in
+  // sortableColumns get a clickable header; without onSort the table is unchanged.
+  sortableColumns = [],
+  sortConfig = null,
+  onSort,
 }) => {
+  const sortable = new Set(onSort ? sortableColumns : []);
   const hasData = rows.length > 0;
 
   const getAlignmentClass = (colOrHeader, idx) => {
@@ -49,15 +55,45 @@ const ARTable = ({
           <table className="w-full min-w-[760px] table-auto border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50">
-                {headers.map((header, idx) => (
-                  <th
-                    key={idx}
-                    scope="col"
-                    className={`whitespace-nowrap px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 ${getAlignmentClass(header, idx)}`}
-                  >
-                    {header}
-                  </th>
-                ))}
+                {headers.map((header, idx) => {
+                  const colKey = columns[idx];
+                  const align = getAlignmentClass(header, idx);
+                  if (!sortable.has(colKey)) {
+                    return (
+                      <th
+                        key={idx}
+                        scope="col"
+                        className={`whitespace-nowrap px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 ${align}`}
+                      >
+                        {header}
+                      </th>
+                    );
+                  }
+                  const active = sortConfig?.key === colKey;
+                  const direction = active ? sortConfig.direction : null;
+                  const Icon = direction === "asc" ? ArrowUp : direction === "desc" ? ArrowDown : ChevronsUpDown;
+                  return (
+                    <th
+                      key={idx}
+                      scope="col"
+                      aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"}
+                      className={`whitespace-nowrap px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide ${align}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onSort(colKey)}
+                        title={`Sort by ${typeof header === "string" ? header : colKey}`}
+                        className={`group inline-flex items-center gap-1 rounded-md px-2 py-1 uppercase tracking-wide transition-colors hover:bg-slate-200/60 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${active ? "text-[#0A0082]" : "text-slate-500"}`}
+                      >
+                        <span>{header}</span>
+                        <Icon
+                          className={`h-3.5 w-3.5 shrink-0 ${active ? "text-[#0A0082]" : "text-slate-300 group-hover:text-slate-500"}`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">

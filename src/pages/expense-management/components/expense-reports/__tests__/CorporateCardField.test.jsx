@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useState } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const myCards = vi.fn();
@@ -8,7 +9,7 @@ vi.mock("@/pages/expense-management/api/corporateCardApi", async (importOriginal
   return { ...actual, corporateCardApi: { myCards: (...args) => myCards(...args) } };
 });
 
-import CorporateCardField, { companyCardChip, paymentMethodText } from "../CorporateCardField";
+import PaymentMethodField, { companyCardChip, paymentMethodText } from "../CorporateCardField";
 
 const card = (overrides = {}) => ({
   cardId: "c1",
@@ -25,37 +26,79 @@ const card = (overrides = {}) => ({
   ...overrides,
 });
 
-describe("CorporateCardField", () => {
+/** The field with its value kept in state, like the expense forms do. `spy` sees every change. */
+function Harness({ expenseDate, initial = { method: "", cardId: "" }, spy = () => {}, keepCardId }) {
+  const [value, setValue] = useState(initial);
+  return (
+    <PaymentMethodField
+      reportId="r1"
+      expenseDate={expenseDate}
+      method={value.method}
+      cardId={value.cardId}
+      keepCardId={keepCardId}
+      onChange={(v) => { spy(v); setValue(v); }}
+    />
+  );
+}
+
+const select = () => screen.getByRole("combobox", { name: /How did you pay/ });
+
+describe("PaymentMethodField", () => {
   beforeEach(() => myCards.mockReset());
 
-  it("asks for the expense date before listing cards", () => {
-    render(<CorporateCardField reportId="r1" expenseDate="" value="" onChange={vi.fn()} />);
-    expect(screen.getByText(/Enter the expense date first/)).toBeTruthy();
+  it("waits for the expense date before looking up cards", () => {
+    render(<Harness expenseDate="" />);
+    expect(screen.getByText(/Enter the expense date to see the company cards/)).toBeTruthy();
     expect(myCards).not.toHaveBeenCalled();
   });
 
-  it("selects the only card held that day automatically", async () => {
+  it("prefills the only card issued that day on a new line", async () => {
     myCards.mockResolvedValue([card()]);
-    const onChange = vi.fn();
-    render(<CorporateCardField reportId="r1" expenseDate="2026-12-05" value="" onChange={onChange} />);
-    await waitFor(() => expect(onChange).toHaveBeenCalledWith("c1"));
+    const spy = vi.fn();
+    render(<Harness expenseDate="2026-12-05" spy={spy} />);
+    await waitFor(() => expect(spy).toHaveBeenCalledWith({ method: "COMPANY_CARD", cardId: "c1" }));
     expect(myCards).toHaveBeenCalledWith({ reportId: "r1", date: "2026-12-05" });
-    expect(screen.getByText(/Selected automatically/)).toBeTruthy();
+    expect(select().value).toBe("CARD:c1");
+    expect(screen.getByText(/Prefilled: the company card issued to you/)).toBeTruthy();
   });
 
-  it("lets the employee choose when several cards were held", async () => {
+  it("does not override a method the line already has", async () => {
+    myCards.mockResolvedValue([card()]);
+    const spy = vi.fn();
+    render(<Harness expenseDate="2026-12-05" initial={{ method: "CASH", cardId: "" }} spy={spy} />);
+    await waitFor(() => expect(screen.getByRole("option", { name: /Company card · HDFC Bank VISA/ })).toBeTruthy());
+    expect(spy).not.toHaveBeenCalled();
+    expect(select().value).toBe("CASH");
+  });
+
+  it("lists each card as its own option when several were issued, without prefilling", async () => {
     myCards.mockResolvedValue([card(), card({ cardId: "c2", assignmentId: "a2", nickname: "My card", maskedNumber: "•••• 1111" })]);
-    render(<CorporateCardField reportId="r1" expenseDate="2026-12-05" value="" onChange={vi.fn()} />);
-    await waitFor(() => expect(screen.getByRole("combobox")).toBeTruthy());
-    expect(screen.getAllByRole("option")).toHaveLength(3); // placeholder + 2 cards
+    const spy = vi.fn();
+    render(<Harness expenseDate="2026-12-05" spy={spy} />);
+    await waitFor(() => expect(screen.getAllByRole("option", { name: /^Company card ·/ })).toHaveLength(2));
+    expect(spy).not.toHaveBeenCalled();
+    expect(screen.getByText(/2 company cards were issued to you/)).toBeTruthy();
+
+    await userEvent.selectOptions(select(), "CARD:c2");
+    expect(spy).toHaveBeenLastCalledWith({ method: "COMPANY_CARD", cardId: "c2" });
   });
 
-  it("explains what to do when no card was held that day, and clears a stale choice", async () => {
+  it("lets the employee switch away from the prefilled card", async () => {
+    myCards.mockResolvedValue([card()]);
+    const spy = vi.fn();
+    render(<Harness expenseDate="2026-12-05" spy={spy} />);
+    await waitFor(() => expect(select().value).toBe("CARD:c1"));
+    await userEvent.selectOptions(select(), "UPI");
+    expect(spy).toHaveBeenLastCalledWith({ method: "UPI", cardId: "" });
+    expect(select().value).toBe("UPI");
+  });
+
+  it("explains what to do when Company card is chosen but no card was issued that day", async () => {
     myCards.mockResolvedValue([card({ selectable: false })]);
-    const onChange = vi.fn();
-    render(<CorporateCardField reportId="r1" expenseDate="2026-11-20" value="c1" onChange={onChange} />);
-    await waitFor(() => expect(screen.getByText(/No company card was assigned to you/)).toBeTruthy());
-    expect(onChange).toHaveBeenCalledWith("");
+    const spy = vi.fn();
+    render(<Harness expenseDate="2026-11-20" initial={{ method: "COMPANY_CARD", cardId: "c1" }} spy={spy} />);
+    await waitFor(() => expect(screen.getByText(/No company card was issued to you/)).toBeTruthy());
+    expect(spy).toHaveBeenCalledWith({ method: "COMPANY_CARD", cardId: "" });
   });
 });
 

@@ -1,19 +1,23 @@
 import React, { useEffect, useState, useRef } from "react";
 // import ManagerApprovalTable from "../ManagerApproval/ManagerApprovalTable";
-import Button from "../../../components/Button/Button";
 import FilterListbox from "../../../components/filter/FilterListbox";
 // import ManagerDashboard from "../ManagerDashboard";
 import AdminApprovalTable from "./AdminApprovalTable";
-import TimesheetHeader from "../TimesheetHeader";
 // import { getManagerDashboardData } from "../api";
 import { useMemo } from "react";
 import LoadingSpinner from "../../../components/LoadingSpinner";
 import api from "../../../api/axiosInstance";
 import { toast } from "react-toastify";
-import { CheckCircle, XCircle } from "lucide-react";
-import { ArrowLeft } from "lucide-react";
+import { Check, Mail, Pencil, ShieldCheck, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import useMonthScope from "../components/useMonthScope";
+import MonthScopeSelect from "../components/MonthScopeSelect";
+import {
+  ApprovalBanner,
+  ApprovalFilterBar,
+  QueuePanel,
+  QueueStats,
+} from "../components/ApprovalChrome";
 
 // `monthScope` / `onLoadingChange` are supplied by TSAdminPannel, which renders this
 // view's month control in its own toolbar (left of Reviewed Logs). The local hook is
@@ -42,7 +46,8 @@ const AdminApprovalPage = ({ monthScope, onLoadingChange }) => {
 
   // Month scope — current or previous month. Not cleared by the Reset button.
   const ownMonthScope = useMonthScope();
-  const { month, year, label: monthLabel, monthKey } = monthScope ?? ownMonthScope;
+  const scope = monthScope ?? ownMonthScope;
+  const { month, year, label: monthLabel, monthKey } = scope;
 
   const entriesTableRef = useRef(null);
 
@@ -269,185 +274,113 @@ const AdminApprovalPage = ({ monthScope, onLoadingChange }) => {
   }
 
   return (
-    <div className="max-w-7xl mx-auto p-6">
-      {/* <TimesheetHeader /> */}
-      {/* <ManagerDashboard
-        data={dashboardData}
-        loading={loadingDashboard}
-        setStatusFilter={setStatusFilter}
-        handleScroll={handleScroll}
-      /> 
-       {!loadingDashboard && !dashboardData && (
-        <div className="text-center text-red-600 my-4">
-          Failed to load dashboard summary. Please refresh the page.
-        </div>
-      )} */}
-      <div className="flex justify-between items-center">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => navigate(-1)}
-            className="p-2 bg-white border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-100 transition shadow-sm shrink-0"
-          >
-            <ArrowLeft size={18} />
-          </button>
-          <h1 className="text-3xl font-bold text-gray-900 mb-2">
-            Admin Approvals
-          </h1>
-        </div>
-        <h3 className="flex items-center text-lg text-gray-500 font-semibold">
-          Finance Report Email:&nbsp;
+    <div className="mx-auto max-w-7xl px-6 pb-6 pt-3">
+      <ApprovalBanner
+        icon={ShieldCheck}
+        eyebrow="Timesheets · Admin view"
+        title="Admin Approvals"
+        detail={`Final approval, exports and timesheet settings for ${monthLabel}.`}
+        actions={
+          <MonthScopeSelect
+            options={scope.options}
+            value={monthKey}
+            onChange={scope.setMonthKey}
+            disabled={reloading}
+          />
+        }
+      >
+        {/* Finance report recipient */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+            <Mail size={13} aria-hidden="true" /> Finance report email
+          </span>
           {!isEditing && emailData?.email ? (
             <button
-              className="text-blue-600 font-semibold text-[15px]"
+              type="button"
+              className="group inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-[#0A0082] shadow-sm transition hover:border-[#0A0082]/30"
               onClick={() => {
                 setEditValue(emailData?.email || "");
                 setIsEditing(true);
               }}
+              title="Change finance report recipient"
             >
               {emailData?.email}
+              <Pencil size={13} className="opacity-60 transition group-hover:opacity-100" aria-hidden="true" />
             </button>
           ) : (
             <div className="flex items-center gap-2">
-              {/* <input
-                type="email"
-                value={editValue}
-                onChange={(e) => setEditValue(e.target.value)}
-                className="border border-gray-300 rounded px-2 py-1 text-sm focus:outline-none focus:ring focus:ring-blue-300"
-                autoFocus
-              /> */}
-              <FilterListbox
-                options={emailOptions.map((m) => ({ value: m.email, label: m.name }))}
-                value={selectedEmail}
-                onChange={(val) => { setSelectedEmail(val); setEditValue(val); }}
-              />
-
-              <CheckCircle
-                className="text-green-600 hover:text-green-800 w-5 h-5 cursor-pointer"
-                onClick={handleSaveEmail}
-              />
-
-              {emailData?.email && (
-                <XCircle
-                  className="text-red-500 hover:text-red-800 w-5 h-5 cursor-pointer"
-                  onClick={() => setIsEditing(false)}
+              <div className="min-w-[220px] text-slate-800">
+                <FilterListbox
+                  options={emailOptions.map((m) => ({ value: m.email, label: m.name }))}
+                  value={selectedEmail}
+                  onChange={(val) => { setSelectedEmail(val); setEditValue(val); }}
                 />
+              </div>
+              <button
+                type="button"
+                onClick={handleSaveEmail}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-600 transition hover:bg-emerald-100"
+                aria-label="Save finance report email"
+                title="Save"
+              >
+                <Check size={16} />
+              </button>
+              {emailData?.email && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditing(false)}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50"
+                  aria-label="Cancel"
+                  title="Cancel"
+                >
+                  <X size={16} />
+                </button>
               )}
             </div>
           )}
-        </h3>
-      </div>
-
-      {/* ✅ Filter Header */}
-      {/* <div className="bg-white border border-gray-200 p-4 rounded-xl shadow-sm flex flex-wrap items-center gap-3 mb-6">
-        <input
-          type="text"
-          placeholder="Search by user,description,location..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="flex-1 min-w-[220px] px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700 placeholder-gray-400"
-        />
-
-        <input
-          type="date"
-          value={selectedDate}
-          onChange={(e) => setSelectedDate(e.target.value)}
-          className="px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700"
-        />
-
-        <FilterListbox
-          options={[
-            { value: "All", label: "All" },
-            { value: "Submitted", label: "Submitted" },
-            { value: "Approved", label: "Approved" },
-            { value: "Rejected", label: "Rejected" },
-          ]}
-          value={statusFilter}
-          onChange={setStatusFilter}
-        />
-
-        <FilterListbox
-          options={[
-            { value: "All Users", label: "All Users" },
-            ...[...new Set(groupedTimesheets.map((item) => item.userName?.trim()))].filter(Boolean).map((user) => ({ value: user, label: user })),
-          ]}
-          value={userFilter}
-          onChange={setUserFilter}
-        />
-
-        <Button
-          variant="destructive"
-          size="medium"
-          onClick={handleResetFilters}
-        // className="bg-red-500 hover:bg-red-600 text-white font-medium px-5 py-2.5 rounded-full transition-colors"
-        >
-          Reset
-        </Button>
-      </div> */}
-      <div className="bg-white border border-gray-200 p-4 rounded-xl shadow-sm flex flex-row items-center gap-3 mb-6">
-        <input
-          type="text"
-          placeholder="Search by user, description, location..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="flex-1 min-w-[100px] px-2 py-2 bg-gray-50 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700 placeholder-gray-400"
-        />
-
-        <input
-          type="date"
-          value={selectedDate}
-          onChange={(e) => setSelectedDate(e.target.value)}
-          className="shrink-0 px-2 py-2 bg-gray-50 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700"
-        />
-
-        {/* Status Dropdown - Set a fixed or minimum width */}
-        <div className="shrink-0 min-w-[120px]">
-          <FilterListbox
-            options={[
-              { value: "All", label: "All Statuses" },
-              { value: "Submitted", label: "Submitted" },
-              { value: "Approved", label: "Approved" },
-              { value: "Rejected", label: "Rejected" },
-            ]}
-            value={statusFilter}
-            onChange={setStatusFilter}
-          />
         </div>
+      </ApprovalBanner>
 
-        {/* User Dropdown - Set a larger minimum width for names */}
-        <div className="shrink-0 min-w-[150px]">
-          <FilterListbox
-            options={[
-              { value: "All Users", label: "All Users" },
-              ...userOptions.map((user) => ({ value: user, label: user })),
-            ]}
-            value={userFilter}
-            onChange={setUserFilter}
-          />
-        </div>
-
-        <Button
-          variant="destructive"
-          size="medium"
-          onClick={handleResetFilters}
-          className="shrink-0"
-        >
-          Reset
-        </Button>
-      </div>
-
-      {/* ✅ Timesheet Table */}
-      <AdminApprovalTable
-        loading={loading || reloading}
-        groupedData={filteredTimesheets}
-        statusFilter={statusFilter}
-        ref={entriesTableRef}
-        onRefresh={handleTableRefresh}
-        emptyMessage={
-          groupedTimesheets.length === 0
-            ? `No timesheets were submitted for ${monthLabel}.`
-            : `Every timesheet for ${monthLabel} has already been approved.`
-        }
+      <QueueStats
+        data={groupedTimesheets}
+        periodLabel={monthLabel}
+        activeStatus={statusFilter}
+        onSelect={setStatusFilter}
       />
+
+      <QueuePanel
+        subtitle={`Weeks that still need a final decision for ${monthLabel}.`}
+        count={filteredTimesheets.length}
+        filters={
+          <ApprovalFilterBar
+            embedded
+            searchTerm={searchTerm}
+            onSearch={setSearchTerm}
+            selectedDate={selectedDate}
+            onDate={setSelectedDate}
+            statusFilter={statusFilter}
+            onStatus={setStatusFilter}
+            userFilter={userFilter}
+            onUser={setUserFilter}
+            userOptions={userOptions}
+            onReset={handleResetFilters}
+          />
+        }
+      >
+        {/* Timesheet Table */}
+        <AdminApprovalTable
+          loading={loading || reloading}
+          groupedData={filteredTimesheets}
+          statusFilter={statusFilter}
+          ref={entriesTableRef}
+          onRefresh={handleTableRefresh}
+          emptyMessage={
+            groupedTimesheets.length === 0
+              ? `No timesheets were submitted for ${monthLabel}.`
+              : `Every timesheet for ${monthLabel} has already been approved.`
+          }
+        />
+      </QueuePanel>
     </div>
   );
 };

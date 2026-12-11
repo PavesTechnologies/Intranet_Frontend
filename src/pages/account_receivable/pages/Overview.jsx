@@ -12,15 +12,23 @@ import {
   Ban,
   Trash2,
   AlertTriangle,
+  Plus,
+  Layers,
+  Building2,
+  Wrench,
+  ShieldCheck,
+  ChevronRight,
+  ChevronDown,
+  BarChart3,
+  CalendarClock,
 } from "lucide-react";
 
-import PageHeader from "../../../components/ui/PageHeader";
 import { PageCard, PageCardContent } from "../../../components/Cards/PageCard";
-import ARKPICard from "../components/common/ARKPICard";
 import ARKPIStatusTabs from "../components/common/ARKPIStatusTabs";
-import Button from "../../../components/Button/Button";
 import SearchInput from "../../../components/filter/Searchbar";
 import ARClearFiltersButton from "../components/common/ARClearFiltersButton";
+import ARFilterSelect, { buildFilterOptions } from "../components/common/ARFilterSelect";
+import useTableSort, { toSortTime } from "../hooks/useTableSort";
 import ARTable from "../components/common/ARTable";
 import Pagination from "../../../components/Pagination/pagination";
 import StatusBadge from "../../../components/status/statusbadge";
@@ -33,88 +41,283 @@ import {
   deactivateBillingConfiguration,
   deleteBillingConfiguration,
   getApiErrorMessage,
-  getBillingConfigurationStats,
 } from "../services/billingConfigService";
 import { getBillingTypeDisplayName } from "../utils/billingType";
 
 const INITIAL_FILTERS = { search: "" };
 const PAGE_SIZE = 6;
+const CREATE_PATH = "/account-receivable/project-billing-setup/workspace";
 
-const TABLE_HEADERS = ["Client", "Project", "Billing Type", "Approval Status", "Configuration Status", "Actions"];
-const TABLE_COLUMNS = ["client", "project", "billingType", "approvalStatus", "configurationStatus", "actions"];
+const TABLE_HEADERS = ["Client / Project", "Billing", "Source", "Approval", "Configuration", "Last Updated", "Actions"];
+const TABLE_COLUMNS = ["clientProject", "billing", "source", "approvalStatus", "configurationStatus", "lastUpdated", "actions"];
+
+// Column key → raw value to sort on (the table cells themselves are JSX).
+const SORT_ACCESSORS = {
+  clientProject: (c) => c.projectName || c.client,
+  billing: (c) => getBillingTypeDisplayName(c.billingType),
+  source: (c) => c.source,
+  approvalStatus: (c) => c.approvalStatus,
+  configurationStatus: (c) => c.billingStatus,
+  lastUpdated: (c) => toSortTime(c.lastUpdatedAt),
+};
 
 const TABLE_ALIGNMENTS = {
-  client: "left",
-  project: "left",
-  billingType: "left",
+  clientProject: "left",
+  billing: "left",
+  source: "left",
   approvalStatus: "center",
   configurationStatus: "center",
+  lastUpdated: "left",
   actions: "center",
 };
 
 const TABLE_HEADER_ALIGNMENTS = {
-  client: "center",
-  project: "center",
-  billingType: "center",
+  clientProject: "left",
+  billing: "left",
+  source: "left",
   approvalStatus: "center",
   configurationStatus: "center",
+  lastUpdated: "left",
   actions: "center",
+};
+
+// Paves palette — navy (#0A0082) and magenta (#B83280) brand accents, with
+// semantic colours for each status so a segment reads the same everywhere.
+const APPROVAL_SEGMENTS = [
+  { key: "DRAFT", label: "Draft", icon: FileText, bar: "bg-slate-300", dot: "bg-slate-300", tint: "bg-slate-100 text-slate-600" },
+  { key: "PENDING_APPROVAL", label: "Pending Approval", icon: Clock, bar: "bg-amber-400", dot: "bg-amber-400", tint: "bg-amber-50 text-amber-600" },
+  { key: "APPROVED", label: "Approved", icon: CheckCircle2, bar: "bg-teal-500", dot: "bg-teal-500", tint: "bg-teal-50 text-teal-700" },
+  { key: "REJECTED", label: "Rejected", icon: XCircle, bar: "bg-[#B83280]", dot: "bg-[#B83280]", tint: "bg-rose-50 text-rose-600" },
+];
+
+const CONFIG_SEGMENTS = [
+  { key: "ACTIVE", label: "Active", icon: CheckCircle2, bar: "bg-emerald-500", dot: "bg-emerald-500", tint: "bg-emerald-50 text-emerald-700" },
+  { key: "INACTIVE", label: "Inactive", icon: Ban, bar: "bg-slate-300", dot: "bg-slate-300", tint: "bg-slate-100 text-slate-600" },
+  { key: "EXPIRED", label: "Expired", icon: AlertTriangle, bar: "bg-orange-400", dot: "bg-orange-400", tint: "bg-orange-50 text-orange-600" },
+];
+
+const INSIGHTS_PREF_KEY = "ar.billingOverview.showInsights";
+
+// Collapsible-section state that survives reloads; collapsed by default.
+function usePersistentToggle(storageKey, defaultValue = false) {
+  const [open, setOpen] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem(storageKey);
+      return saved === null ? defaultValue : saved === "true";
+    } catch {
+      return defaultValue;
+    }
+  });
+  const toggle = () =>
+    setOpen((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(storageKey, String(next));
+      } catch {
+        /* storage unavailable — keep in-memory state only */
+      }
+      return next;
+    });
+  return [open, toggle];
 }
 
+const pct = (part, whole) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
+
+const getInitials = (name = "") =>
+  String(name)
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0]?.toUpperCase())
+    .join("") || "—";
+
+/* ----------------------------- Small building blocks ----------------------------- */
+
+function SegmentedBar({ segments, total, loading }) {
+  if (loading) {
+    return <div className="h-1.5 w-full animate-pulse rounded-full bg-slate-100" />;
+  }
+  return (
+    <div className="flex h-1.5 w-full gap-px overflow-hidden rounded-full bg-slate-100" role="img" aria-label="Distribution">
+      {total > 0 &&
+        segments
+          .filter((s) => s.value > 0)
+          .map((s) => (
+            <div
+              key={s.key}
+              className={`${s.bar} h-full transition-all duration-500 first:rounded-l-full last:rounded-r-full`}
+              style={{ width: `${(s.value / total) * 100}%` }}
+              title={`${s.label}: ${s.value} (${pct(s.value, total)}%)`}
+            />
+          ))}
+    </div>
+  );
+}
+
+function StatusRow({ segment, total, active, loading, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      title={`Filter by ${segment.label}`}
+      className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/30 ${
+        active ? "bg-white text-[#0A0082] shadow-sm" : "text-slate-600 hover:bg-white"
+      }`}
+    >
+      <span className={`h-2 w-2 shrink-0 rounded-full ${segment.dot}`} />
+      <span className="min-w-0 flex-1 truncate">{segment.label}</span>
+      <span className="tabular-nums text-slate-400">{loading ? "" : `${pct(segment.value, total)}%`}</span>
+      <span className="w-6 text-right font-semibold tabular-nums text-slate-800">{loading ? "…" : segment.value}</span>
+    </button>
+  );
+}
+
+function InsightCard({ title, children, className = "" }) {
+  return (
+    <div className={`rounded-lg border border-slate-200 bg-slate-50/70 p-3 ${className}`}>
+      <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{title}</h3>
+      {children}
+    </div>
+  );
+}
+
+// Neutral-first tones: a tinted icon tile plus a thin left accent.
+const TILE_TONES = {
+  navy: { icon: "bg-[#0A0082]/10 text-[#0A0082]", accent: "bg-[#0A0082]" },
+  amber: { icon: "bg-amber-100 text-amber-700", accent: "bg-amber-400" },
+  emerald: { icon: "bg-emerald-100 text-emerald-700", accent: "bg-emerald-500" },
+  magenta: { icon: "bg-[#B83280]/10 text-[#B83280]", accent: "bg-[#B83280]" },
+};
+
+function SummaryTile({ label, value, hint, icon: Icon, tone = "navy", active, loading, onClick }) {
+  const t = TILE_TONES[tone] || TILE_TONES.navy;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      title={hint}
+      className={`relative flex w-full items-center gap-3 overflow-hidden rounded-lg border bg-white py-2.5 pl-4 pr-3 text-left transition-all hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/30 ${
+        active ? "border-[#0A0082]/50 ring-1 ring-[#0A0082]/15" : "border-slate-200 hover:border-slate-300"
+      }`}
+    >
+      <span className={`absolute inset-y-0 left-0 w-[3px] ${t.accent}`} />
+      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${t.icon}`}>
+        <Icon className="h-4 w-4" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline justify-between gap-2">
+          <span className="truncate text-xs font-semibold text-slate-600">{label}</span>
+          <span className="text-lg font-bold leading-none tabular-nums text-slate-900">
+            {loading ? <span className="inline-block h-4 w-6 animate-pulse rounded bg-slate-100 align-middle" /> : value}
+          </span>
+        </span>
+        <span className="mt-0.5 block truncate text-[11px] text-slate-400">{loading ? " " : hint}</span>
+      </span>
+    </button>
+  );
+}
+
+function SourceChip({ setupMode, source }) {
+  const standalone = setupMode === "STANDALONE";
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+        standalone ? "bg-[#B83280]/10 text-[#B83280]" : "bg-[#0A0082]/[0.07] text-[#0A0082]"
+      }`}
+    >
+      {standalone ? <Layers className="h-3 w-3" /> : <Building2 className="h-3 w-3" />}
+      {source || (standalone ? "Standalone" : "Enterprise")}
+    </span>
+  );
+}
+
+/* ----------------------------------- Page ----------------------------------- */
 
 export default function Overview() {
   const navigate = useNavigate();
 
-  // Overview Stats State
-  const [stats, setStats] = useState(null);
-  const [loadingStats, setLoadingStats] = useState(true);
-
-  // Billing Configurations State
   const [configs, setConfigs] = useState([]);
-  const [loadingConfigs, setLoadingConfigs] = useState(true);
+  const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState(INITIAL_FILTERS);
   const [approvalStatusFilter, setApprovalStatusFilter] = useState("ALL");
   const [configStatusFilter, setConfigStatusFilter] = useState("ALL");
+  const [clientFilter, setClientFilter] = useState("ALL");
+  const [billingTypeFilter, setBillingTypeFilter] = useState("ALL");
   const [currentPage, setCurrentPage] = useState(1);
   const [deactivateTarget, setDeactivateTarget] = useState(null);
   const [deactivateLoading, setDeactivateLoading] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [showInsights, toggleInsights] = usePersistentToggle(INSIGHTS_PREF_KEY);
 
-  // load configurations helper available to handlers
+  // Stats are derived from the same list, so one request feeds the whole page.
   const loadConfigurations = async () => {
-    setLoadingStats(true);
-    setLoadingConfigs(true);
+    setLoading(true);
     try {
       const configsResult = await fetchBillingConfigurations();
-      setConfigs(configsResult);
-
-      // derive stats from configurations
-      const statsResult = await getBillingConfigurationStats();
-      setStats(statsResult);
+      setConfigs(Array.isArray(configsResult) ? configsResult : []);
     } catch (error) {
       showStatusToast(getApiErrorMessage(error, "Failed to load billing configuration overview."), "error");
-      setStats(null);
     } finally {
-      setLoadingStats(false);
-      setLoadingConfigs(false);
+      setLoading(false);
     }
   };
 
   useEffect(() => {
-    let isMounted = true;
     loadConfigurations();
-    return () => {
-      isMounted = false;
-    };
   }, []);
+
+  /* ------------------------------- Derived stats ------------------------------- */
+
+  const stats = useMemo(() => {
+    const countBy = (field, value) => configs.filter((c) => c[field] === value).length;
+
+    const billingTypeCounts = configs.reduce((acc, c) => {
+      const name = getBillingTypeDisplayName(c.billingType) || "Not set";
+      acc[name] = (acc[name] || 0) + 1;
+      return acc;
+    }, {});
+    const billingTypes = Object.entries(billingTypeCounts)
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count);
+
+    return {
+      total: configs.length,
+      DRAFT: countBy("approvalStatus", "DRAFT"),
+      PENDING_APPROVAL: countBy("approvalStatus", "PENDING_APPROVAL"),
+      APPROVED: countBy("approvalStatus", "APPROVED"),
+      REJECTED: countBy("approvalStatus", "REJECTED"),
+      ACTIVE: countBy("billingStatus", "ACTIVE"),
+      INACTIVE: countBy("billingStatus", "INACTIVE"),
+      EXPIRED: countBy("billingStatus", "EXPIRED"),
+      enterprise: configs.filter((c) => c.setupMode !== "STANDALONE").length,
+      standalone: countBy("setupMode", "STANDALONE"),
+      toolBilling: configs.filter((c) => c.toolBillingEnabled).length,
+      expenseBilling: configs.filter((c) => c.expenseBillingEligible).length,
+      clients: new Set(configs.map((c) => c.clientId || c.client).filter(Boolean)).size,
+      billingTypes,
+    };
+  }, [configs]);
+
+  const approvalSegments = APPROVAL_SEGMENTS.map((s) => ({ ...s, value: stats[s.key] }));
+  const configSegments = CONFIG_SEGMENTS.map((s) => ({ ...s, value: stats[s.key] }));
+  const awaitingCount = stats.DRAFT + stats.PENDING_APPROVAL;
+  const attentionCount = stats.REJECTED + stats.EXPIRED;
+  const hasFilters =
+    approvalStatusFilter !== "ALL" ||
+    configStatusFilter !== "ALL" ||
+    clientFilter !== "ALL" ||
+    billingTypeFilter !== "ALL" ||
+    Boolean(filters.search);
+
+  /* --------------------------------- Filtering --------------------------------- */
 
   const handleSearchInputChange = (event) => {
     const nextSearch = event.target.value;
-    setFilters((prev) => {
-      if (prev.search === nextSearch) return prev;
-      return { ...prev, search: nextSearch };
-    });
+    setFilters((prev) => (prev.search === nextSearch ? prev : { ...prev, search: nextSearch }));
     setCurrentPage(1);
   };
 
@@ -122,14 +325,8 @@ export default function Overview() {
     if (key === "TOTAL") {
       setApprovalStatusFilter("ALL");
       setConfigStatusFilter("ALL");
-    } else if (key === "ACTIVE") {
-      setConfigStatusFilter((prev) => (prev === "ACTIVE" ? "ALL" : "ACTIVE"));
-      setApprovalStatusFilter("ALL");
-    } else if (key === "INACTIVE") {
-      setConfigStatusFilter((prev) => (prev === "INACTIVE" ? "ALL" : "INACTIVE"));
-      setApprovalStatusFilter("ALL");
-    } else if (key === "EXPIRED") {
-      setConfigStatusFilter((prev) => (prev === "EXPIRED" ? "ALL" : "EXPIRED"));
+    } else if (key === "ACTIVE" || key === "INACTIVE" || key === "EXPIRED") {
+      setConfigStatusFilter((prev) => (prev === key ? "ALL" : key));
       setApprovalStatusFilter("ALL");
     } else {
       setApprovalStatusFilter((prev) => (prev === key ? "ALL" : key));
@@ -142,8 +339,16 @@ export default function Overview() {
     setFilters(INITIAL_FILTERS);
     setApprovalStatusFilter("ALL");
     setConfigStatusFilter("ALL");
+    setClientFilter("ALL");
+    setBillingTypeFilter("ALL");
     setCurrentPage(1);
   };
+
+  const clientOptions = useMemo(() => buildFilterOptions(configs, (c) => c.client), [configs]);
+  const billingTypeOptions = useMemo(
+    () => buildFilterOptions(configs, (c) => c.billingType, (c) => getBillingTypeDisplayName(c.billingType)),
+    [configs]
+  );
 
   const filteredConfigs = useMemo(() => {
     const search = filters.search.trim().toLowerCase();
@@ -156,31 +361,35 @@ export default function Overview() {
         String(config.client || "").toLowerCase().includes(search);
 
       if (!matchesSearch) return false;
-
-      if (approvalStatusFilter !== "ALL" && config.approvalStatus !== approvalStatusFilter) {
-        return false;
-      }
-
-      if (configStatusFilter !== "ALL" && config.billingStatus !== configStatusFilter) {
-        return false;
-      }
-
+      if (approvalStatusFilter !== "ALL" && config.approvalStatus !== approvalStatusFilter) return false;
+      if (configStatusFilter !== "ALL" && config.billingStatus !== configStatusFilter) return false;
+      if (clientFilter !== "ALL" && config.client !== clientFilter) return false;
+      if (billingTypeFilter !== "ALL" && config.billingType !== billingTypeFilter) return false;
       return true;
     });
-  }, [configs, filters.search, approvalStatusFilter, configStatusFilter]);
+  }, [configs, filters.search, approvalStatusFilter, configStatusFilter, clientFilter, billingTypeFilter]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredConfigs.length / PAGE_SIZE));
+  const { sortedItems: sortedConfigs, sortConfig, requestSort, sortableColumns } = useTableSort(
+    filteredConfigs,
+    SORT_ACCESSORS
+  );
 
   useEffect(() => {
-    if (currentPage > totalPages) {
-      setCurrentPage(totalPages);
-    }
+    setCurrentPage(1);
+  }, [clientFilter, billingTypeFilter, sortConfig]);
+
+  const totalPages = Math.max(1, Math.ceil(sortedConfigs.length / PAGE_SIZE));
+
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages);
   }, [currentPage, totalPages]);
 
   const paginatedConfigs = useMemo(() => {
     const startIndex = (currentPage - 1) * PAGE_SIZE;
-    return filteredConfigs.slice(startIndex, startIndex + PAGE_SIZE);
-  }, [filteredConfigs, currentPage]);
+    return sortedConfigs.slice(startIndex, startIndex + PAGE_SIZE);
+  }, [sortedConfigs, currentPage]);
+
+  /* ---------------------------------- Actions ---------------------------------- */
 
   const handleView = (config) => {
     navigate(`/account-receivable/project-billing-setup/configurations/${config.id}?mode=view`);
@@ -223,90 +432,113 @@ export default function Overview() {
   };
 
   const closeDeleteModal = () => {
-    if (!deleteLoading) {
-      setDeleteTarget(null);
-    }
+    if (!deleteLoading) setDeleteTarget(null);
   };
 
   const closeDeactivateModal = () => {
-    if (!deactivateLoading) {
-      setDeactivateTarget(null);
-    }
+    if (!deactivateLoading) setDeactivateTarget(null);
   };
+
+  const buildActionItems = (config) => [
+    { label: "View", icon: <Eye className="h-4 w-4" />, onClick: () => handleView(config) },
+    {
+      label: "Continue Draft",
+      icon: <ArrowRightCircle className="h-4 w-4" />,
+      hidden: config.approvalStatus !== "DRAFT",
+      onClick: () => handleContinueDraft(config),
+    },
+    {
+      label: "Edit",
+      icon: <Pencil className="h-4 w-4 text-gray-600" />,
+      // Hidden for three cases, each for its own reason:
+      //  - DRAFT: "Continue Draft" above is the edit path for those.
+      //  - REJECTED (active or inactive): a rejected configuration is a
+      //    closed decision, not a work-in-progress to amend.
+      //  - APPROVED + INACTIVE: deactivated billing is history; editing
+      //    it would silently change a configuration no longer in use.
+      hidden:
+        config.approvalStatus === "DRAFT" ||
+        config.approvalStatus === "REJECTED" ||
+        (config.approvalStatus === "APPROVED" && config.billingStatus === "INACTIVE"),
+      onClick: () => handleEdit(config),
+    },
+    {
+      label: "Deactivate",
+      icon: <Ban className="h-4 w-4" />,
+      hidden: !(config.approvalStatus === "APPROVED" && config.billingStatus === "ACTIVE"),
+      danger: true,
+      onClick: () => setDeactivateTarget(config),
+    },
+    {
+      label: "Delete",
+      icon: <Trash2 className="h-4 w-4" />,
+      hidden: config.approvalStatus !== "DRAFT",
+      danger: true,
+      onClick: () => setDeleteTarget(config),
+    },
+  ];
 
   const tableRows = useMemo(
     () =>
       paginatedConfigs.map((config) => ({
-        client: <div className="text-left font-medium text-slate-800">{config.client}</div>,
-        project: (
-          <div className="text-left">
-            <div className="font-semibold text-slate-900">{config.projectName}</div>
-            <div className="text-xs text-slate-400">{config.projectCode}</div>
+        clientProject: (
+          <div className="flex min-w-[220px] items-center gap-3 text-left">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0A0082]/[0.07] text-xs font-bold text-[#0A0082]">
+              {getInitials(config.client)}
+            </span>
+            <div className="min-w-0">
+              <div className="truncate font-semibold text-slate-900" title={config.projectName}>
+                {config.projectName || "—"}
+              </div>
+              <div className="truncate text-xs text-slate-500">
+                {config.client || "—"}
+                {config.projectCode && <span className="text-slate-400"> · {config.projectCode}</span>}
+              </div>
+            </div>
           </div>
         ),
-        billingType: (
+        billing: (
+          <div className="min-w-[140px] text-left">
+            <div className="font-medium text-slate-800">{getBillingTypeDisplayName(config.billingType) || "—"}</div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+              {config.billingFrequency && (
+                <span className="inline-flex items-center gap-1">
+                  <CalendarClock className="h-3 w-3" />
+                  {config.billingFrequency}
+                </span>
+              )}
+              {config.toolBillingEnabled && (
+                <span className="inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                  <Wrench className="h-3 w-3" /> Tools
+                </span>
+              )}
+            </div>
+          </div>
+        ),
+        source: (
           <div className="text-left">
-            {getBillingTypeDisplayName(config.billingType)}
+            <SourceChip setupMode={config.setupMode} source={config.source} />
           </div>
         ),
         approvalStatus: (
           <div className="flex items-center justify-center">
-            <StatusBadge
-              label={config.approvalStatusLabel || config.approvalStatus || "Draft"}
-              size="sm"
-            />
+            <StatusBadge label={config.approvalStatusLabel || config.approvalStatus || "Draft"} size="sm" />
           </div>
         ),
         configurationStatus: (
           <div className="flex items-center justify-center">
-            <StatusBadge
-              label={config.billingStatusLabel || config.billingStatus || "Inactive"}
-              size="sm"
-            />
+            <StatusBadge label={config.billingStatusLabel || config.billingStatus || "Inactive"} size="sm" />
+          </div>
+        ),
+        lastUpdated: (
+          <div className="min-w-[110px] text-left">
+            <div className="text-sm text-slate-700">{config.lastUpdated || "—"}</div>
+            {config.updatedBy && <div className="truncate text-xs text-slate-400">by {config.updatedBy}</div>}
           </div>
         ),
         actions: (
           <div className="flex items-center justify-center">
-            <ActionMenu
-              items={[
-                { label: "View", icon: <Eye className="h-4 w-4" />, onClick: () => handleView(config) },
-                {
-                  label: "Continue Draft",
-                  icon: <ArrowRightCircle className="h-4 w-4" />,
-                  hidden: config.approvalStatus !== "DRAFT",
-                  onClick: () => handleContinueDraft(config),
-                },
-                {
-                  label: "Edit",
-                  icon: <Pencil className="h-4 w-4 text-gray-600" />,
-                  // Hidden for three cases, each for its own reason:
-                  //  - DRAFT: "Continue Draft" above is the edit path for those.
-                  //  - REJECTED (active or inactive): a rejected configuration is a
-                  //    closed decision, not a work-in-progress to amend.
-                  //  - APPROVED + INACTIVE: deactivated billing is history; editing
-                  //    it would silently change a configuration no longer in use.
-                  hidden:
-                    config.approvalStatus === "DRAFT" ||
-                    config.approvalStatus === "REJECTED" ||
-                    (config.approvalStatus === "APPROVED" && config.billingStatus === "INACTIVE"),
-                  onClick: () => handleEdit(config),
-                },
-                {
-                  label: "Deactivate",
-                  icon: <Ban className="h-4 w-4" />,
-                  hidden: !(config.approvalStatus === "APPROVED" && config.billingStatus === "ACTIVE"),
-                  danger: true,
-                  onClick: () => setDeactivateTarget(config),
-                },
-                {
-                  label: "Delete",
-                  icon: <Trash2 className="h-4 w-4" />,
-                  hidden: config.approvalStatus !== "DRAFT",
-                  danger: true,
-                  onClick: () => setDeleteTarget(config),
-                },
-              ]}
-            />
+            <ActionMenu items={buildActionItems(config)} />
           </div>
         ),
       })),
@@ -314,229 +546,364 @@ export default function Overview() {
     [paginatedConfigs]
   );
 
-  const approvalKpis = [
+  const statusTabs = [
     {
       key: "TOTAL",
-      label: "Total Billing",
-      subLabel: null,
-      value: stats?.total ?? configs.length,
-      icon: FolderKanban,
-      color: "bg-[#0A0082] text-white",
-      active: approvalStatusFilter === "ALL" && configStatusFilter === "ALL" && !filters.search,
-      isTotal: true,
+      label: "All",
+      value: stats.total,
+      active: approvalStatusFilter === "ALL" && configStatusFilter === "ALL",
+      onClick: () => handleKpiClick("TOTAL"),
     },
-    {
-      key: "DRAFT",
-      label: "Draft",
-      subLabel: null,
-      value: stats?.draft ?? configs.filter((c) => c.approvalStatus === "DRAFT").length,
-      icon: FileText,
-      color: "bg-slate-400 text-white",
-      active: approvalStatusFilter === "DRAFT" && configStatusFilter === "ALL",
-    },
-    {
-      key: "PENDING_APPROVAL",
-      label: "Pending Approval",
-      subLabel: null,
-      value: stats?.pending ?? configs.filter((c) => c.approvalStatus === "PENDING_APPROVAL").length,
-      icon: Clock,
-      color: "bg-amber-500 text-white",
-      active: approvalStatusFilter === "PENDING_APPROVAL" && configStatusFilter === "ALL",
-    },
-    {
-      key: "APPROVED",
-      label: "Approved",
-      subLabel: null,
-      value: stats?.approved ?? configs.filter((c) => c.approvalStatus === "APPROVED").length,
-      icon: CheckCircle2,
-      color: "bg-teal-600 text-white",
-      active: approvalStatusFilter === "APPROVED" && configStatusFilter === "ALL",
-    },
-    {
-      key: "REJECTED",
-      label: "Rejected",
-      subLabel: null,
-      value: stats?.rejected ?? configs.filter((c) => c.approvalStatus === "REJECTED").length,
-      icon: XCircle,
-      color: "bg-rose-600 text-white",
-      active: approvalStatusFilter === "REJECTED" && configStatusFilter === "ALL",
-    },
+    ...[...approvalSegments, ...configSegments].map((s) => ({
+      key: s.key,
+      label: s.label,
+      value: s.value,
+      active: approvalStatusFilter === s.key || configStatusFilter === s.key,
+      onClick: () => handleKpiClick(s.key),
+    })),
   ];
 
-  const configurationKpis = [
-    {
-      key: "ACTIVE",
-      label: "Active",
-      subLabel: null,
-      value: stats?.active ?? configs.filter((c) => c.billingStatus === "ACTIVE").length,
-      icon: CheckCircle2,
-      color: "bg-emerald-600 text-white",
-      active: configStatusFilter === "ACTIVE" && approvalStatusFilter === "ALL",
-    },
-    {
-      key: "INACTIVE",
-      label: "Inactive",
-      subLabel: null,
-      value: stats?.inactive ?? configs.filter((c) => c.billingStatus === "INACTIVE").length,
-      icon: Ban,
-      color: "bg-slate-500 text-white",
-      active: configStatusFilter === "INACTIVE" && approvalStatusFilter === "ALL",
-    },
-    {
-      key: "EXPIRED",
-      label: "Expired",
-      subLabel: null,
-      value: stats?.expired ?? configs.filter((c) => c.billingStatus === "EXPIRED").length,
-      icon: AlertTriangle,
-      color: "bg-orange-600 text-white",
-      active: configStatusFilter === "EXPIRED" && approvalStatusFilter === "ALL",
-    },
-  ];
+  const maxTypeCount = stats.billingTypes[0]?.count || 1;
 
   return (
-    <div className="w-full space-y-6">
-      {/* 1. Page Header */}
-      <PageHeader
-        title="Project Billing Setup — Overview"
-        subtitle="A snapshot of billing configuration coverage across enterprise and standalone projects."
-        actions={
-          <Button
-            variant="primary"
-            onClick={() => navigate("/account-receivable/project-billing-setup/workspace")}
+    <div className="w-full space-y-5 sm:space-y-6">
+      {/* 1. Page header — light, Paves navy accents */}
+      <section className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white px-4 py-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#0A0082] text-white shadow-sm sm:flex">
+            <FolderKanban className="h-5 w-5" />
+          </span>
+          <div className="min-w-0">
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">Project Billing Setup</h1>
+          <p className="mt-0.5 text-sm text-slate-500">
+            Billing configuration across enterprise and standalone projects
+            {!loading && stats.clients > 0 && (
+              <span className="text-slate-400"> · {stats.clients} client{stats.clients === 1 ? "" : "s"}</span>
+            )}
+          </p>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => navigate(CREATE_PATH)}
+            className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#0A0082] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#080066]"
           >
-            + Create Billing Setup
-          </Button>
-        }
-      />
-
-      {/* 2. KPIs Sections — divided into Approval Status and Configuration Status */}
-      <div className="space-y-3">
-        {/* Section 1: Approval Status */}
-        <div className="space-y-1.5">
-          <h3 className="text-sm font-bold text-slate-800 px-0.5 select-none">
-            Approval Status
-          </h3>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {approvalKpis.map((kpi) => (
-              <button
-                key={kpi.key}
-                type="button"
-                onClick={() => handleKpiClick(kpi.key)}
-                className="w-full rounded-xl text-left transition-transform active:scale-[0.99] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
-              >
-                <ARKPICard
-                  label={kpi.label}
-                  subLabel={kpi.subLabel}
-                  value={loadingStats ? "…" : kpi.value}
-                  icon={<kpi.icon className="h-5 w-5" />}
-                  color={kpi.color}
-                  active={kpi.active}
-                  className="h-full w-full"
-                />
-              </button>
-            ))}
-          </div>
+            <Plus className="h-4 w-4" /> Create Billing Setup
+          </button>
         </div>
+      </section>
 
-        {/* Section 2: Configuration Status */}
-        <div className="space-y-1.5">
-          <h3 className="text-sm font-bold text-slate-800 px-0.5 select-none">
-            Configuration Status
-          </h3>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {configurationKpis.map((kpi) => (
-              <button
-                key={kpi.key}
-                type="button"
-                onClick={() => handleKpiClick(kpi.key)}
-                className="w-full rounded-xl text-left transition-transform active:scale-[0.99] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
-              >
-                <ARKPICard
-                  label={kpi.label}
-                  subLabel={kpi.subLabel}
-                  value={loadingStats ? "…" : kpi.value}
-                  icon={<kpi.icon className="h-5 w-5" />}
-                  color={kpi.color}
-                  active={kpi.active}
-                  className="h-full w-full"
-                />
-              </button>
-            ))}
-          </div>
+      {/* 2. Headline KPIs */}
+      <section className="grid grid-cols-1 gap-2.5 min-[480px]:grid-cols-2 lg:grid-cols-4">
+        <SummaryTile
+          label="Total Configurations"
+          value={stats.total}
+          hint={`${stats.enterprise} enterprise · ${stats.standalone} standalone`}
+          icon={FolderKanban}
+          active={!hasFilters}
+          loading={loading}
+          onClick={() => handleKpiClick("TOTAL")}
+        />
+        <SummaryTile
+          label="Awaiting Action"
+          value={awaitingCount}
+          hint={`${stats.DRAFT} draft · ${stats.PENDING_APPROVAL} pending approval`}
+          icon={Clock}
+          tone="amber"
+          active={approvalStatusFilter === "PENDING_APPROVAL"}
+          loading={loading}
+          onClick={() => handleKpiClick("PENDING_APPROVAL")}
+        />
+        <SummaryTile
+          label="Live Billing"
+          value={stats.ACTIVE}
+          hint={`${pct(stats.ACTIVE, stats.APPROVED)}% of approved setups are active`}
+          icon={ShieldCheck}
+          tone="emerald"
+          active={configStatusFilter === "ACTIVE"}
+          loading={loading}
+          onClick={() => handleKpiClick("ACTIVE")}
+        />
+        <SummaryTile
+          label="Needs Attention"
+          value={attentionCount}
+          hint={`${stats.REJECTED} rejected · ${stats.EXPIRED} expired`}
+          icon={AlertTriangle}
+          tone="magenta"
+          active={approvalStatusFilter === "REJECTED" || configStatusFilter === "EXPIRED"}
+          loading={loading}
+          onClick={() => handleKpiClick(stats.REJECTED > 0 || stats.EXPIRED === 0 ? "REJECTED" : "EXPIRED")}
+        />
+      </section>
+
+      {/* 3. Draft notice — subtle, only when there's something to act on */}
+      {!loading && stats.DRAFT > 0 && (
+        <div className="relative flex flex-col gap-2 overflow-hidden rounded-xl border border-slate-200 bg-white py-3 pl-5 pr-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <span className="absolute inset-y-0 left-0 w-1 bg-amber-400" />
+          <p className="flex items-center gap-2.5 text-sm text-slate-600">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
+              <FileText className="h-4 w-4" />
+            </span>
+            <span>
+              <span className="font-semibold text-slate-800">
+                {stats.DRAFT} billing {stats.DRAFT === 1 ? "setup is" : "setups are"} still in draft
+              </span>
+              <span className="hidden text-slate-500 md:inline"> — they won't be invoiced until submitted and approved.</span>
+            </span>
+          </p>
+          <button
+            type="button"
+            onClick={() => handleKpiClick("DRAFT")}
+            className="inline-flex shrink-0 items-center gap-1 self-start rounded-lg border border-[#0A0082]/20 px-3 py-1.5 text-xs font-semibold text-[#0A0082] transition hover:bg-[#0A0082] hover:text-white sm:self-auto"
+          >
+            Review drafts <ChevronRight className="h-3.5 w-3.5" />
+          </button>
         </div>
-      </div>
+      )}
 
-      {/* 3. Billing Configurations */}
+      {/* 4. Insights — compact, collapsible, secondary */}
+      <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
+        <button
+          type="button"
+          onClick={toggleInsights}
+          aria-expanded={showInsights}
+          className="flex w-full items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-left transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/30"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#0A0082]/10 text-[#0A0082]">
+              <BarChart3 className="h-4 w-4" />
+            </span>
+            <span className="text-sm font-semibold text-slate-800">Insights</span>
+            {!showInsights && !loading && stats.total > 0 && (
+              <span className="hidden truncate text-xs text-slate-400 sm:inline">
+                · {pct(stats.APPROVED, stats.total)}% approved · {stats.ACTIVE} live
+                {stats.billingTypes[0] && ` · mostly ${stats.billingTypes[0].name}`}
+              </span>
+            )}
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-slate-500">
+            {showInsights ? "Hide" : "Show"}
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showInsights ? "rotate-180" : ""}`} />
+          </span>
+        </button>
+
+        {showInsights && (
+          <div className="grid grid-cols-1 gap-3 border-t border-slate-100 p-3 sm:grid-cols-2 lg:grid-cols-3">
+            <InsightCard title="Approval pipeline">
+              <SegmentedBar segments={approvalSegments} total={stats.total} loading={loading} />
+              <div className="mt-2 space-y-0.5">
+                {approvalSegments.map((s) => (
+                  <StatusRow
+                    key={s.key}
+                    segment={s}
+                    total={stats.total}
+                    loading={loading}
+                    active={approvalStatusFilter === s.key}
+                    onClick={() => handleKpiClick(s.key)}
+                  />
+                ))}
+              </div>
+            </InsightCard>
+
+            <InsightCard title="Configuration health">
+              <SegmentedBar segments={configSegments} total={stats.total} loading={loading} />
+              <div className="mt-2 space-y-0.5">
+                {configSegments.map((s) => (
+                  <StatusRow
+                    key={s.key}
+                    segment={s}
+                    total={stats.total}
+                    loading={loading}
+                    active={configStatusFilter === s.key}
+                    onClick={() => handleKpiClick(s.key)}
+                  />
+                ))}
+              </div>
+            </InsightCard>
+
+            <InsightCard title="Billing mix" className="sm:col-span-2 lg:col-span-1">
+              {loading ? (
+                <div className="space-y-2">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="h-4 animate-pulse rounded bg-slate-100" />
+                  ))}
+                </div>
+              ) : stats.billingTypes.length === 0 ? (
+                <p className="text-xs text-slate-500">No billing types configured yet.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {stats.billingTypes.slice(0, 4).map((t) => (
+                    <li key={t.name}>
+                      <div className="mb-0.5 flex items-center justify-between gap-2 text-xs">
+                        <span className="truncate text-slate-600" title={t.name}>
+                          {t.name}
+                        </span>
+                        <span className="shrink-0 tabular-nums text-slate-500">
+                          <span className="font-semibold text-slate-800">{t.count}</span> · {pct(t.count, stats.total)}%
+                        </span>
+                      </div>
+                      <div className="h-1 w-full overflow-hidden rounded-full bg-slate-100">
+                        <div
+                          className="h-full rounded-full bg-[#0A0082]/70 transition-all duration-500"
+                          style={{ width: `${(t.count / maxTypeCount) * 100}%` }}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                  {stats.billingTypes.length > 4 && (
+                    <li className="text-[11px] text-slate-400">+{stats.billingTypes.length - 4} more</li>
+                  )}
+                </ul>
+              )}
+              <p className="mt-3 border-t border-slate-100 pt-2 text-[11px] text-slate-500">
+                <span className="font-semibold text-slate-700">{stats.enterprise}</span> enterprise ·{" "}
+                <span className="font-semibold text-slate-700">{stats.standalone}</span> standalone ·{" "}
+                <span className="font-semibold text-slate-700">{stats.toolBilling}</span> tool billing ·{" "}
+                <span className="font-semibold text-slate-700">{stats.expenseBilling}</span> expense billing
+              </p>
+            </InsightCard>
+          </div>
+        )}
+      </section>
+
+      {/* 5. Billing configurations */}
       <PageCard>
-        <PageCardContent className="p-4 sm:p-5 space-y-4">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <PageCardContent className="space-y-4 p-4 sm:p-5">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div>
               <h2 className="text-base font-semibold text-slate-900">Billing configurations</h2>
-              <p className="mt-0.5 text-xs text-slate-500">Filter projects by approval and configuration status.</p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {loading
+                  ? "Loading configurations…"
+                  : `Showing ${filteredConfigs.length} of ${stats.total} configuration${stats.total === 1 ? "" : "s"}`}
+              </p>
             </div>
 
-            <div className="flex w-full max-w-xl items-center justify-end gap-2 lg:w-[420px]">
-              <div className="flex-1 min-w-0">
+            <div className="flex w-full flex-wrap items-center justify-end gap-2 lg:w-auto lg:flex-nowrap">
+              <ARFilterSelect label="Client" value={clientFilter} onChange={setClientFilter} options={clientOptions} />
+              <ARFilterSelect
+                label="Billing type"
+                value={billingTypeFilter}
+                onChange={setBillingTypeFilter}
+                options={billingTypeOptions}
+              />
+              <div className="min-w-[220px] flex-1 lg:w-[300px] lg:flex-none">
                 <SearchInput
                   value={filters.search}
                   onChange={handleSearchInputChange}
                   placeholder="Search by project, code or client..."
                 />
               </div>
-
-              {(approvalStatusFilter !== "ALL" || configStatusFilter !== "ALL" || filters.search) && (
-                <ARClearFiltersButton onClick={handleResetFilters} title="Clear all search and status filters" />
+              {hasFilters && (
+                <ARClearFiltersButton onClick={handleResetFilters} title="Clear all search, client, billing type and status filters" />
               )}
             </div>
           </div>
 
-          <div className="space-y-1">
-            <h3 className="px-2 text-xs font-semibold text-slate-600">Approval status</h3>
+          <ARKPIStatusTabs label="Filter billing configurations by status" loading={loading} items={statusTabs} />
 
-            <ARKPIStatusTabs
-              label="Billing approval status"
-              loading={loadingStats}
-              items={[
-                ...approvalKpis.map((kpi) => ({
-                  key: kpi.key,
-                  label: kpi.label,
-                  value: kpi.value,
-                  active: kpi.active,
-                  onClick: () => handleKpiClick(kpi.key),
-                })),
-                ...configurationKpis.map((kpi) => ({
-                  key: kpi.key,
-                  label: kpi.label,
-                  value: kpi.value,
-                  active: kpi.active,
-                  onClick: () => handleKpiClick(kpi.key),
-                })),
-              ]}
-            />
-          </div>
-
-          {!loadingConfigs && filteredConfigs.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-10 text-center">
-              <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100">
-                <FileText className="h-6 w-6 text-slate-400" />
+          {!loading && filteredConfigs.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 py-12 text-center">
+              <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#0A0082]/[0.06]">
+                <FileText className="h-6 w-6 text-[#0A0082]" />
               </div>
-              <h3 className="mb-1 text-sm font-semibold text-slate-900">No Billing Configurations Found</h3>
-              <p className="text-xs text-slate-500">
-                {approvalStatusFilter !== "ALL" || configStatusFilter !== "ALL" || filters.search
-                  ? "Try adjusting your search or filter, or create a new billing setup."
-                  : "Try adjusting your search query, or create a new billing setup."}
+              <h3 className="mb-1 text-sm font-semibold text-slate-900">No billing configurations found</h3>
+              <p className="mb-4 max-w-sm text-xs text-slate-500">
+                {hasFilters
+                  ? "Nothing matches the current search or filters."
+                  : "Set up billing for a project to start generating invoices."}
               </p>
+              {hasFilters ? (
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Clear filters
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => navigate(CREATE_PATH)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0A0082] px-3 py-2 text-xs font-semibold text-white hover:bg-[#080066]"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Create Billing Setup
+                </button>
+              )}
             </div>
           ) : (
             <>
-              <ARTable
-                headers={TABLE_HEADERS}
-                columns={TABLE_COLUMNS}
-                rows={tableRows}
-                alignments={TABLE_ALIGNMENTS}
-                headerAlignments={TABLE_HEADER_ALIGNMENTS}
-                loading={loadingConfigs}
-              />
+              {/* Desktop / tablet: table */}
+              <div className="hidden md:block">
+                <ARTable
+                  headers={TABLE_HEADERS}
+                  columns={TABLE_COLUMNS}
+                  rows={tableRows}
+                  alignments={TABLE_ALIGNMENTS}
+                  headerAlignments={TABLE_HEADER_ALIGNMENTS}
+                  sortableColumns={sortableColumns}
+                  sortConfig={sortConfig}
+                  onSort={requestSort}
+                  loading={loading}
+                />
+              </div>
+
+              {/* Mobile: cards */}
+              <ul className="space-y-3 md:hidden">
+                {loading
+                  ? [0, 1, 2].map((i) => <li key={i} className="h-32 animate-pulse rounded-xl bg-slate-100" />)
+                  : paginatedConfigs.map((config) => (
+                      <li key={config.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                        <div className="flex items-start gap-3">
+                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0A0082]/[0.07] text-xs font-bold text-[#0A0082]">
+                            {getInitials(config.client)}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-semibold text-slate-900">{config.projectName || "—"}</p>
+                            <p className="truncate text-xs text-slate-500">
+                              {config.client || "—"}
+                              {config.projectCode && ` · ${config.projectCode}`}
+                            </p>
+                          </div>
+                          <ActionMenu items={buildActionItems(config)} />
+                        </div>
+
+                        <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                          <div>
+                            <p className="text-slate-400">Billing type</p>
+                            <p className="font-medium text-slate-800">
+                              {getBillingTypeDisplayName(config.billingType) || "—"}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-slate-400">Frequency</p>
+                            <p className="font-medium text-slate-800">{config.billingFrequency || "—"}</p>
+                          </div>
+                          <div>
+                            <p className="text-slate-400">Last updated</p>
+                            <p className="font-medium text-slate-800">{config.lastUpdated || "—"}</p>
+                          </div>
+                          <div>
+                            <p className="mb-0.5 text-slate-400">Source</p>
+                            <SourceChip setupMode={config.setupMode} source={config.source} />
+                          </div>
+                        </div>
+
+                        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                          <StatusBadge label={config.approvalStatusLabel || config.approvalStatus || "Draft"} size="sm" />
+                          <StatusBadge label={config.billingStatusLabel || config.billingStatus || "Inactive"} size="sm" />
+                          {config.toolBillingEnabled && (
+                            <span className="inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                              <Wrench className="h-3 w-3" /> Tools
+                            </span>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+              </ul>
+
               <Pagination
                 currentPage={currentPage}
                 totalPages={totalPages}
