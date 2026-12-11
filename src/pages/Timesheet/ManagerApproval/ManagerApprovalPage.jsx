@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from "react";
 import ManagerApprovalTable from "./ManagerApprovalTable";
-import Button from "../../../components/Button/Button";
+import { Search, X } from "lucide-react";
 import FilterListbox from "../../../components/filter/FilterListbox";
 import ManagerDashboard from "../ManagerDashboard";
 import TimesheetHeader from "../TimesheetHeader";
@@ -11,7 +11,7 @@ import api from "../../../api/axiosInstance";
 import useMonthScope from "../components/useMonthScope";
 import MonthScopeSelect from "../components/MonthScopeSelect";
 
-const ManagerApprovalPage = () => {
+const ManagerApprovalPage = ({ headerActions = null }) => {
   const [groupedTimesheets, setGroupedTimesheets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [dashboardData, setDashboardData] = useState(null);
@@ -197,16 +197,26 @@ const ManagerApprovalPage = () => {
     );
   }
 
+  const filtersActive =
+    !!searchTerm || !!selectedDate || statusFilter !== "All" || userFilter !== "All Users";
+  const inputCls =
+    "h-9 rounded-md border border-gray-200 bg-white px-3 text-sm text-gray-800 placeholder:text-gray-400 transition focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/20";
+  const listboxBtn =
+    "relative h-9 w-full cursor-pointer rounded-md border border-gray-200 bg-white pl-3 pr-8 text-left text-sm text-gray-800 transition focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/20";
+
   return (
-    <div className="max-w-7xl mx-auto p-6">
+    <div className="space-y-4 p-4 sm:p-6">
       <TimesheetHeader
         rightSlot={
-          <MonthScopeSelect
-            options={monthOptions}
-            value={monthKey}
-            onChange={setMonthKey}
-            disabled={loading}
-          />
+          <>
+            {headerActions}
+            <MonthScopeSelect
+              options={monthOptions}
+              value={monthKey}
+              onChange={setMonthKey}
+              disabled={loading}
+            />
+          </>
         }
       />
       <ManagerDashboard
@@ -218,116 +228,62 @@ const ManagerApprovalPage = () => {
           monthKey === monthOptions[0].value ? "Last 15 days" : monthLabel
         }
       />
-      {!loadingDashboard && !dashboardData && (
-        <div className="text-center text-red-600 my-4">
-          Failed to load dashboard summary. Please refresh the page.
-        </div>
-      )}
 
-      {/* ✅ Filter Header */}
-      {/* <div className="bg-white border border-gray-200 p-4 rounded-xl shadow-sm flex flex-wrap items-center gap-3 mb-6">
-        <input
-          type="text"
-          placeholder="Search by user,description,location..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="flex-1 min-w-[220px] px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700 placeholder-gray-400"
-        />
-
-        <input
-          type="date"
-          value={selectedDate}
-          onChange={(e) => setSelectedDate(e.target.value)}
-          className="px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700"
-        />
-
-        <FilterListbox
-          options={[
-            { value: "All", label: "All" },
-            { value: "Submitted", label: "Submitted" },
-            { value: "Approved", label: "Approved" },
-            { value: "Rejected", label: "Rejected" },
-          ]}
-          value={statusFilter}
-          onChange={setStatusFilter}
-        />
-
-        <FilterListbox
-          options={[
-            { value: "All Users", label: "All Users" },
-            ...[...new Set(groupedTimesheets.map((item) => item.userName?.trim()))].filter(Boolean).map((user) => ({ value: user, label: user })),
-          ]}
-          value={userFilter}
-          onChange={setUserFilter}
-        />
-
-        <Button
-          variant="destructive"
-          size="medium"
-          onClick={handleResetFilters}
-        // className="bg-red-500 hover:bg-red-600 text-white font-medium px-5 py-2.5 rounded-full transition-colors"
-        >
-          Reset
-        </Button>
-      </div> */}
-      <div className="bg-white border border-gray-200 p-4 rounded-xl shadow-sm flex flex-row flex-nowrap items-center gap-3 mb-6">
-        {/* Search - Flexible but with a healthy minimum */}
-        <input
-          type="text"
-          placeholder="Search by user, description, location..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="flex-1 min-w-[280px] px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700 placeholder-gray-400"
-        />
-
-        {/* Date - Fixed width to prevent squishing */}
-        <div className="shrink-0">
+      <section className="rounded-lg border border-gray-200 bg-white">
+        <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 px-4 py-3">
+          <label className="relative block w-full sm:w-72">
+            <span className="sr-only">Search</span>
+            <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
+            <input
+              type="search"
+              placeholder="Search name, project, description…"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className={`${inputCls} w-full pl-8`}
+            />
+          </label>
           <input
             type="date"
+            aria-label="Filter by date"
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value)}
-            className="px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700"
+            className={`${inputCls} w-40`}
           />
+          <div className="w-36">
+            <FilterListbox
+              options={[
+                { value: "All", label: "All statuses" },
+                { value: "Submitted", label: "Submitted" },
+                { value: "Approved", label: "Approved" },
+                { value: "Rejected", label: "Rejected" },
+              ]}
+              value={statusFilter}
+              onChange={setStatusFilter}
+              buttonClassName={listboxBtn}
+            />
+          </div>
+          <div className="w-44">
+            <FilterListbox
+              options={[
+                { value: "All Users", label: "All employees" },
+                ...userOptions.map((user) => ({ value: user, label: user })),
+              ]}
+              value={userFilter}
+              onChange={setUserFilter}
+              buttonClassName={listboxBtn}
+            />
+          </div>
+          {filtersActive && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="inline-flex h-9 items-center gap-1 rounded-md px-2 text-sm font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+            >
+              <X size={14} aria-hidden="true" />
+              Clear
+            </button>
+          )}
         </div>
-
-        {/* Status Dropdown - Wider for clarity */}
-        <div className="shrink-0 min-w-[120px]">
-          <FilterListbox
-            options={[
-              { value: "All", label: "All Statuses" },
-              { value: "Submitted", label: "Submitted" },
-              { value: "Approved", label: "Approved" },
-              { value: "Rejected", label: "Rejected" },
-            ]}
-            value={statusFilter}
-            onChange={setStatusFilter}
-          />
-        </div>
-
-        {/* User Dropdown - Even wider for long names */}
-        <div className="shrink-0 min-w-[150px]">
-          <FilterListbox
-            options={[
-              { value: "All Users", label: "All Users" },
-              ...userOptions.map((user) => ({ value: user, label: user })),
-            ]}
-            value={userFilter}
-            onChange={setUserFilter}
-          />
-        </div>
-
-        {/* Reset Button */}
-        <div className="shrink-0">
-          <Button
-            variant="destructive"
-            size="medium"
-            onClick={handleResetFilters}
-            className="whitespace-nowrap"
-          >
-            Reset
-          </Button>
-        </div>
-      </div>
 
       {/* ✅ Timesheet Table */}
       <ManagerApprovalTable
@@ -342,6 +298,7 @@ const ManagerApprovalPage = () => {
             : `Every timesheet for ${monthLabel} has already been approved.`
         }
       />
+      </section>
     </div>
   );
 };

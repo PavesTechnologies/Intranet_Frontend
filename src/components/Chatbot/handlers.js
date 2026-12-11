@@ -58,6 +58,15 @@ export async function runIntent(intent, ctx) {
     case "help":
       return HELP_REPLY;
 
+    // Questions about another employee's leave, hours, projects, tasks or profile. The assistant
+    // only ever reads the signed-in user's own data (from their login token), so it says so
+    // instead of answering with the user's own numbers.
+    case "otherPerson":
+      return {
+        text: "I can only show your own information, like your leave balance, hours, projects and tasks. For someone else's details, please use the module page if you have access.",
+        chips: ["What's my leave balance?", "How many hours this month?", "How many projects am I on?"],
+      };
+
     case "tour":
       return { text: "Sure! The guided tour walks you through the main parts of the intranet.", actions: [{ label: "Start the tour", tour: true }] };
 

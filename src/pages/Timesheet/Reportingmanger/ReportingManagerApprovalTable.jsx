@@ -26,8 +26,10 @@ const ReportingManagerApprovalTable = ({
   const [showCommentBox, setShowCommentBox] = useState({});
   const [projectInfo, setProjectInfo] = useState([]);
   const [actionLoading, setActionLoading] = useState(false);
+  // Remembers WHICH employee the dialog is for (was a shared boolean, so
+  // one click opened every employee's dialog and the top one won).
   const [rejectAllCancellationModal, setRejectAllCancellationModal] =
-    useState(false);
+    useState(null); // userId
 
   const [userLevelLoading, setUserLevelLoading] = useState(null);
   const [weekLevelLoading, setWeekLevelLoading] = useState({});
@@ -76,9 +78,7 @@ const ReportingManagerApprovalTable = ({
     fetchProjectInfo();
   }, []);
 
-  const handleCancelModal = () => {
-    setRejectAllCancellationModal(!rejectAllCancellationModal);
-  };
+  const handleCancelModal = () => setRejectAllCancellationModal(null);
 
   // -----------------------------
   // Holiday Excluded Users (Add / Update / Remove)
@@ -1006,7 +1006,9 @@ const ReportingManagerApprovalTable = ({
                               userLevelLoading !== null || disableButton(user)
                             }
                             className={`disabled:opacity-50 disabled:cursor-not-allowed`}
-                            onClick={handleCancelModal}
+                            onClick={() =>
+                              setRejectAllCancellationModal(user.userId)
+                            }
                           >
                             Reject All Weeks
                           </Button>
@@ -1046,7 +1048,7 @@ const ReportingManagerApprovalTable = ({
                   <CancellationModal
                     title="Reject All Weeks"
                     subtitle="Are you sure you want to Reject All Weeks Timesheets?"
-                    isOpen={rejectAllCancellationModal}
+                    isOpen={rejectAllCancellationModal === user.userId}
                     onCancel={handleCancelModal}
                     onConfirm={async (reason) => {
                       setUserLevelLoading(user.userId);

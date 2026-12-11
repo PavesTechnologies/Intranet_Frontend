@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "../../contexts/AuthContext";
-import { EO_SUBMENU, XMS_SUBMENU, AP_SUBMENU, ROLES } from "../../config/sidebarConfig";
+import { EO_SUBMENU, XMS_SUBMENU, AP_SUBMENU, TS_SUBMENU, ROLES } from "../../config/sidebarConfig";
 import {
   userManagementSubmenu,
   getArSubmenu,
@@ -47,7 +47,7 @@ const navigation = [
     allowedRoles: ["Project_Manager", "General", "Tester"],
   },
   { name: "Leave Management", href: "/leave-management", icon: PlaneTakeoff, tourId: "nav-leave" },
-  { name: "Timesheets", href: "/timesheets", icon: Clock, tourId: "nav-timesheets" },
+  // Timesheets is rendered separately as a flyout (TS_SUBMENU), like Expense Management.
   // { name: "Calendar", href: "/calendar", icon: Calendar },
   // { name: "Employee Exit", href: "/employee-exit", icon: AlertCircle },
 ];
@@ -91,6 +91,9 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
 
   // Role-filtered Expense Management (XMS) submenu
   const filteredXmsSubmenu = filterMenuByRole(XMS_SUBMENU, hasRole);
+
+  // Timesheets submenu: team rows need APPROVE_TIMESHEET / VIEW_FINANCE_REPORT.
+  const filteredTsSubmenu = filterMenuByRole(TS_SUBMENU, hasRole, hasAnyPermission);
 
   // Role- and permission-filtered Accounts Payable (AP) submenu — Invoice Management/Payments
   // additionally require INVOICE_VIEW (see sidebarConfig.js), the rest are role-only.
@@ -137,6 +140,9 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
   const [xmsHovered, setXmsHovered] = useState(false);
   const xmsRef = useRef(null);
 
+  const [tsHovered, setTsHovered] = useState(false);
+  const tsRef = useRef(null);
+
   // State for Resource Management Hover (NEW)
   const [rmHovered, setRmHovered] = useState(false);
   const rmRef = useRef(null);
@@ -175,6 +181,7 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
     setAirsHovered(false);
     setArHovered(false);
     setXmsHovered(false);
+    setTsHovered(false);
     setApHovered(false);
     setChildMenu(null);
     setChildMenuOwner(null);
@@ -267,6 +274,7 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
         setEoHovered(false);
         setArHovered(false);
         setXmsHovered(false);
+        setTsHovered(false);
         setApHovered(false);
       }
     }, 260); // slightly higher = smoother
@@ -318,6 +326,27 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
     parentHoverRef.current = false;
     scheduleClose();
   };
+
+  const tsRowCount = filteredTsSubmenu.length;
+
+  const handleTsMouseEnter = () => {
+    if (hoverTimeout.current) clearTimeout(hoverTimeout.current);
+    closeAllSubmenus();
+    if (tsRef.current) {
+      const rect = tsRef.current.getBoundingClientRect();
+      setSubmenuTop(computeSubmenuTop(rect, tsRowCount));
+    }
+    parentHoverRef.current = true;
+    setTsHovered(true);
+  };
+
+  const handleTsMouseLeave = () => {
+    parentHoverRef.current = false;
+    scheduleClose();
+  };
+
+  const isTimesheetPath =
+    location.pathname.startsWith("/timesheet") || location.pathname === "/managerapproval";
 
   // --- Handlers for AI Screening ---
   const handleAirsMouseEnter = () => {
@@ -482,6 +511,7 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
     setAirsHovered(false);
     setArHovered(false);
     setXmsHovered(false);
+    setTsHovered(false);
     setApHovered(false);
     // a second-level menu must close with its parent, or it is left floating over the new page
     setChildMenu(null);
@@ -852,6 +882,73 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
               </li>
             );
           })}
+
+          {/* Timesheets flyout: My time + Team pages (TS_SUBMENU). Clicking the row opens My timesheets. */}
+          {isIntranet && (
+            <li
+              data-tour="nav-timesheets"
+              ref={tsRef}
+              className="relative"
+              onMouseEnter={handleTsMouseEnter}
+              onMouseLeave={handleTsMouseLeave}
+            >
+              <Link
+                to="/timesheets"
+                onFocus={handleTsMouseEnter}
+                aria-haspopup="menu"
+                aria-expanded={tsHovered}
+                className={`flex items-center gap-3 px-4 py-3 rounded-md text-xs font-medium transition-all duration-200 ${isTimesheetPath
+                  ? "bg-[#263383] text-white border-l-4 border-[#ff3d72]"
+                  : "text-gray-300 hover:bg-[#0f1536] hover:text-white"
+                  }`}
+                title={isCollapsed ? "Timesheets" : ""}
+              >
+                <Clock className="h-5 w-5 shrink-0" />
+                {!isCollapsed && (
+                  <>
+                    <span className="flex-1">Timesheets</span>
+                    <ChevronRight
+                      className={`h-4 w-4 transition-all duration-300 ${tsHovered ? "translate-x-1" : ""}`}
+                    />
+                  </>
+                )}
+              </Link>
+
+              {tsHovered && (
+                <ul
+                  role="menu"
+                  aria-label="Timesheets"
+                  className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
+                    }`}
+                  style={{ top: `${submenuTop}px` }}
+                  onMouseEnter={() => {
+                    parentHoverRef.current = true;
+                    cancelClose();
+                  }}
+                  onMouseLeave={handleTsMouseLeave}
+                >
+                  {filteredTsSubmenu.map((item) => (
+                    <li key={item.to} role="none">
+                      <NavLink
+                        role="menuitem"
+                        to={item.to}
+                        end={Boolean(item.end)}
+                        onClick={() => setTsHovered(false)}
+                        className={({ isActive }) =>
+                          `flex items-center justify-between px-4 py-2 text-xs transition-colors ${isActive
+                            ? "bg-blue-100 text-[#0a174e] font-semibold"
+                            : "hover:bg-[#263383] hover:text-white"
+                          }`
+                        }
+                      >
+                        <span>{item.label}</span>
+                      </NavLink>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          )}
 
           {isFinance && (
             <>

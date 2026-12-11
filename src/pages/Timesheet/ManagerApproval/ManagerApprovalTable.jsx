@@ -7,7 +7,15 @@ import { TimesheetGroup } from "../TimesheetGroup";
 import { showStatusToast } from "../../../components/toastfy/toast";
 import Button from "../../../components/Button/Button";
 import FilterListbox from "../../../components/filter/FilterListbox";
-import { MoreVertical, X, ChevronDown, ChevronUp, CheckCircle2, Plus, Minus } from "lucide-react";
+import { MoreVertical, X, ChevronDown, ChevronRight, CheckCircle2, Plus, Minus, Check, Download } from "lucide-react";
+
+// Compact, consistent action styles for this table.
+const toolBtn =
+  "inline-flex h-7 items-center gap-1 rounded-md border border-gray-200 bg-white px-2 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40";
+const approveBtn =
+  "inline-flex h-7 items-center gap-1 rounded-md bg-emerald-600 px-2.5 text-xs font-medium text-white transition-colors hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 disabled:cursor-not-allowed disabled:opacity-40";
+const rejectBtn =
+  "inline-flex h-7 items-center gap-1 rounded-md border border-red-200 bg-white px-2.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 disabled:cursor-not-allowed disabled:opacity-40";
 import CancellationModal from "../../leave_management/models/CancellationModal";
 import ConfirmationModal from "../../leave_management/models/ConfirmationModal";
 import RejectWithSelectionModal from "../RejectWithSelectionModal";
@@ -30,11 +38,15 @@ const ManagerApprovalTable = ({
   const [holidayData, setHolidayData] = useState([]);
   const [holidayLoading, setHolidayLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
-  const [cancellationModal, setCancellationModal] = useState(false);
+  // Each confirm dialog remembers WHICH employee / week it was opened for.
+  // They used to be plain booleans shared by every card on the page, so one
+  // click opened every employee's dialog at once and "Confirm" acted on
+  // whichever was on top (the last employee), not the one clicked.
+  const [cancellationModal, setCancellationModal] = useState(null); // "userId-weekId"
   const [rejectAllCancellationModal, setRejectAllCancellationModal] =
-    useState(false);
-  const [approveAll, setApproveAll] = useState(false);
-  const [approveAllWeeks, setApproveAllWeeks] = useState(false);
+    useState(null); // userId
+  const [approveAll, setApproveAll] = useState(null); // "userId-weekId"
+  const [approveAllWeeks, setApproveAllWeeks] = useState(null); // userId
 
   // 🆕 Remove-confirmation modal (replaces native window.confirm)
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
@@ -118,18 +130,10 @@ const ManagerApprovalTable = ({
     fetchHolidayExcludedUsers();
   };
 
-  const handleRejectAllCancelModal = () => {
-    setCancellationModal(!cancellationModal);
-  };
-  const handleCancelModal = () => {
-    setRejectAllCancellationModal(!rejectAllCancellationModal);
-  };
-  const handleApproveAll = () => {
-    setApproveAll(!approveAll);
-  };
-  const handleApproveAllWeeks = () => {
-    setApproveAllWeeks(!approveAllWeeks);
-  };
+  const handleRejectAllCancelModal = () => setCancellationModal(null);
+  const handleCancelModal = () => setRejectAllCancellationModal(null);
+  const handleApproveAll = () => setApproveAll(null);
+  const handleApproveAllWeeks = () => setApproveAllWeeks(null);
 
   // -----------------------------
   // Lookup maps for fast access
@@ -512,44 +516,41 @@ const ManagerApprovalTable = ({
         return (
         <div
           key={week.weekId}
-          className="mb-5"
+          className="mb-2"
         >
           {/* Manager actions */}
           {(week.weeklyStatus === "SUBMITTED" ||
             week.weeklyStatus === "PARTIALLY_APPROVED") && (
-              <div className="px-1 pb-3 flex gap-3 justify-end items-center">
+              <div className="flex items-center justify-end gap-1.5 pb-1.5 pt-2">
                 {weekLevelLoading?.[`${user.userId}-${week.weekId}`] ? (
                   <LoadingSpinner text="Processing..." />
                 ) : (
                   <>
-                    <Button
-                      variant="success"
-                      size="medium"
+                    <button
+                      type="button"
+                      className={approveBtn}
                       disabled={Object.values(weekLevelLoading || {}).some(
                         Boolean,
                       )}
-                      onClick={handleApproveAll}
+                      onClick={() =>
+                        setApproveAll(`${user.userId}-${week.weekId}`)
+                      }
                     >
-                      Approve All
-                    </Button>
+                      <Check size={13} aria-hidden="true" /> Approve week
+                    </button>
 
-                    <Button
-                      variant="danger"
-                      size="medium"
+                    <button
+                      type="button"
+                      className={rejectBtn}
                       disabled={Object.values(weekLevelLoading || {}).some(
                         Boolean,
                       )}
-                      onClick={handleRejectAllCancelModal}
-                    //   async() => {
-                    //   setShowCommentBox({ [user.userId]: week.weekId });
-                    //   setRejectionComments((prev) => ({
-                    //     ...prev,
-                    //     [week.weekId]: "",
-                    //   }));
-                    // }
+                      onClick={() =>
+                        setCancellationModal(`${user.userId}-${week.weekId}`)
+                      }
                     >
-                      Reject All
-                    </Button>
+                      <X size={13} aria-hidden="true" /> Reject…
+                    </button>
                   </>
                 )}
               </div>
@@ -623,7 +624,7 @@ const ManagerApprovalTable = ({
             </div>
           )} */}
           <RejectWithSelectionModal
-            isOpen={cancellationModal}
+            isOpen={cancellationModal === `${user.userId}-${week.weekId}`}
             week={{
               startDate: week.startDate,
               endDate: week.endDate,
@@ -657,9 +658,9 @@ const ManagerApprovalTable = ({
             }}
           />
           <ConfirmationModal
-            title="Approve All"
-            message="Are you sure you want to Approve all Timesheets?"
-            isOpen={approveAll}
+            title={`Approve this week for ${user.userName}?`}
+            message={`All pending days in ${new Date(week.startDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} – ${new Date(week.endDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} will be approved.`}
+            isOpen={approveAll === `${user.userId}-${week.weekId}`}
             onCancel={handleApproveAll}
             isLoading={actionLoading}
             onConfirm={async () => {
@@ -685,15 +686,15 @@ const ManagerApprovalTable = ({
                   ...prev,
                   [`${user.userId}-${week.weekId}`]: false,
                 }));
-                setApproveAll(false);
+                setApproveAll(null);
               }
             }}
           />
           {week.weeklyStatus?.toUpperCase() === "REJECTED" && (
-            <div className="px-1 pb-3 flex gap-3 justify-end items-center">
+            <div className="flex items-center justify-end gap-1.5 pb-1.5 pt-2">
               <Button
                 variant="success"
-                size="medium"
+                size="small"
                 disabled={overturnBusy}
                 title="Re-approve this rejected week"
                 onClick={() =>
@@ -716,11 +717,7 @@ const ManagerApprovalTable = ({
               weekStart: week.startDate,
               weekEnd: week.endDate,
               timesheets: pendingTimesheets,
-              weekRange: `${new Date(
-                week.startDate,
-              ).toLocaleDateString()} - ${new Date(
-                week.endDate,
-              ).toLocaleDateString()}`,
+              weekRange: `${new Date(week.startDate).toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${new Date(week.endDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`,
               totalHours: week.totalHours,
               status: week.weeklyStatus,
               weekNumber: week.weekId,
@@ -937,42 +934,44 @@ const ManagerApprovalTable = ({
   // Main Render
   // -----------------------------
   return (
-    <div className="space-y-6">
+    <div>
       {loading ? (
-        <LoadingSpinner text="Loading Approval Table..." />
+        <LoadingSpinner text="Loading approvals..." />
       ) : (
         <>
-          <div className="flex items-center justify-between gap-3 mb-4">
+          <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-4 py-2">
             {enrichedGroupedData.length > 0 ? (
-            <label className="flex items-center gap-2 cursor-pointer select-none text-sm font-medium text-gray-600">
-              <input
-                type="checkbox"
-                checked={allSelected}
-                ref={(el) => {
-                  if (el) el.indeterminate = someSelected;
-                }}
-                onChange={toggleSelectAll}
-                className="h-4 w-4 cursor-pointer accent-[#263383]"
-              />
-              Select all
-            </label>
+              <label className="flex cursor-pointer select-none items-center gap-2 text-xs font-medium text-gray-600">
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  ref={(el) => {
+                    if (el) el.indeterminate = someSelected;
+                  }}
+                  onChange={toggleSelectAll}
+                  className="h-4 w-4 cursor-pointer accent-[#263383]"
+                />
+                Select all · {enrichedGroupedData.length}{" "}
+                {enrichedGroupedData.length === 1 ? "employee" : "employees"}
+              </label>
             ) : (
               <div />
             )}
-            <div className="flex justify-end gap-3">
-            <Button variant="primary" size="medium" onClick={exportCSV}>
-              Export CSV
-            </Button>
-            <Button variant="secondary" size="medium" onClick={exportPDF}>
-              Export PDF
-            </Button>
-            <Button
-              variant="secondary"
-              size="small"
-              onClick={handleShowHolidayModal}
-            >
-              <MoreVertical size={15} />
-            </Button>
+            <div className="flex items-center gap-1.5">
+              <button type="button" onClick={exportCSV} className={toolBtn}>
+                <Download size={13} aria-hidden="true" /> CSV
+              </button>
+              <button type="button" onClick={exportPDF} className={toolBtn}>
+                <Download size={13} aria-hidden="true" /> PDF
+              </button>
+              <button
+                type="button"
+                onClick={handleShowHolidayModal}
+                aria-label="More options"
+                className={`${toolBtn} w-7 justify-center px-0`}
+              >
+                <MoreVertical size={14} aria-hidden="true" />
+              </button>
             </div>
           </div>
 
@@ -997,12 +996,10 @@ const ManagerApprovalTable = ({
           />
 
           {enrichedGroupedData.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-green-50 text-green-500">
-                <CheckCircle2 size={30} />
-              </div>
-              <p className="text-lg font-semibold text-gray-700">All caught up</p>
-              <p className="text-sm text-gray-400">
+            <div className="flex flex-col items-center justify-center gap-1.5 py-14 text-center">
+              <CheckCircle2 size={22} className="text-emerald-500" aria-hidden="true" />
+              <p className="text-sm font-medium text-gray-800">All caught up</p>
+              <p className="text-xs text-gray-500">
                 {emptyMessage}
               </p>
             </div>
@@ -1035,10 +1032,10 @@ const ManagerApprovalTable = ({
               return (
                 <div
                   key={user.userId}
-                  className="bg-white rounded-2xl shadow-sm border border-gray-100 border-l-4 border-l-[#263383] p-4 transition-shadow hover:shadow-md"
+                  className="border-b border-gray-100 last:border-b-0"
                 >
-                  {/* ✅ Collapsible user header */}
-                  <div className="flex items-center justify-between">
+                  {/* Employee row */}
+                  <div className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-gray-50/70">
                     <input
                       type="checkbox"
                       checked={selectedEmployeeIds.includes(user.userId)}
@@ -1047,21 +1044,21 @@ const ManagerApprovalTable = ({
                         e.stopPropagation();
                         toggleEmployeeSelect(user.userId);
                       }}
-                      className="mr-3 h-4 w-4 shrink-0 cursor-pointer accent-[#263383]"
-                      title="Select employee"
+                      className="h-4 w-4 shrink-0 cursor-pointer accent-[#263383]"
+                      aria-label={`Select ${user.userName}`}
                     />
                     <button
                       type="button"
                       onClick={() => toggleUser(user.userId)}
-                      className="flex items-center gap-3 text-left flex-1 min-w-0 py-1 hover:bg-gray-50 rounded-md px-2 -mx-2 transition-colors"
+                      className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40"
                       aria-expanded={isExpanded}
                     >
                       {isExpanded ? (
-                        <ChevronUp size={20} className="text-gray-500 shrink-0" />
+                        <ChevronDown size={16} className="shrink-0 text-gray-400" aria-hidden="true" />
                       ) : (
-                        <ChevronDown size={20} className="text-gray-500 shrink-0" />
+                        <ChevronRight size={16} className="shrink-0 text-gray-400" aria-hidden="true" />
                       )}
-                      <span className="hidden sm:flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#263383] to-[#4f46e5] text-white text-sm font-bold">
+                      <span className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-xs font-semibold text-brand-primary sm:flex">
                         {(user.userName || "")
                           .trim()
                           .split(/\s+/)
@@ -1069,55 +1066,53 @@ const ManagerApprovalTable = ({
                           .map((w) => w.charAt(0).toUpperCase())
                           .join("") || "U"}
                       </span>
-                      <h2 className="text-lg font-bold text-gray-800 truncate">
-                        {user.userName}{" "}
-                        <span className="text-sm font-medium text-gray-400">
-                          (ID: {user.userId})
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold text-gray-900">
+                          {user.userName}
+                          <span className="ml-1.5 text-xs font-normal text-gray-400">#{user.userId}</span>
                         </span>
-                      </h2>
-                      <span className="hidden md:inline-flex items-center text-xs font-medium px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 shrink-0">
-                        {totalWeeks} {totalWeeks === 1 ? "week" : "weeks"}
+                        <span className="block truncate text-xs text-gray-500">
+                          {totalWeeks} {totalWeeks === 1 ? "week" : "weeks"}
+                          {pendingHours > 0 && ` · ${pendingHours.toFixed(1)}h to review`}
+                        </span>
                       </span>
                       {pendingWeeks > 0 && (
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 shrink-0">
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 ring-1 ring-inset ring-blue-200">
+                          <span className="h-1.5 w-1.5 rounded-full bg-blue-500" aria-hidden="true" />
                           {pendingWeeks} pending
-                        </span>
-                      )}
-                      {pendingWeeks > 0 && pendingHours > 0 && (
-                        <span className="hidden lg:inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100 shrink-0">
-                          {pendingHours.toFixed(1)} hrs
                         </span>
                       )}
                     </button>
 
-                    <div className="flex gap-3 shrink-0">
+                    <div className="flex shrink-0 items-center gap-1.5">
                       {userLevelLoading === user.userId ? (
                         <LoadingSpinner text="Processing..." />
                       ) : (
                         <>
-                          <Button
-                            variant="success"
-                            size="small"
+                          <button
+                            type="button"
                             disabled={
                               userLevelLoading !== null || disableButton(user)
                             }
-                            onClick={handleApproveAllWeeks}
-                            className={`disabled:opacity-50 disabled:cursor-not-allowed`}
+                            onClick={() => setApproveAllWeeks(user.userId)}
+                            className={approveBtn}
+                            title={`Approve every pending week for ${user.userName}`}
                           >
-                            Approve All Weeks
-                          </Button>
-
-                          <Button
-                            variant="danger"
-                            size="small"
+                            <Check size={13} aria-hidden="true" /> Approve all
+                          </button>
+                          <button
+                            type="button"
                             disabled={
                               userLevelLoading !== null || disableButton(user)
                             }
-                            className={`disabled:opacity-50 disabled:cursor-not-allowed`}
-                            onClick={handleCancelModal}
+                            onClick={() =>
+                              setRejectAllCancellationModal(user.userId)
+                            }
+                            className={rejectBtn}
+                            title={`Reject every pending week for ${user.userName}`}
                           >
-                            Reject All Weeks
-                          </Button>
+                            <X size={13} aria-hidden="true" /> Reject all
+                          </button>
                           {isExpanded && (
                             <button
                               type="button"
@@ -1134,11 +1129,7 @@ const ManagerApprovalTable = ({
                                   ? "Collapse all weeks"
                                   : "Expand all weeks"
                               }
-                              className={`inline-flex items-center justify-center h-8 w-8 rounded-lg border shadow-sm transition-all duration-200 hover:shadow-md hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-offset-1 ${
-                                anyWeekExpanded
-                                  ? "bg-amber-50 border-amber-200 text-amber-600 hover:bg-amber-100 focus:ring-amber-300"
-                                  : "bg-indigo-50 border-indigo-200 text-[#4f46e5] hover:bg-indigo-100 focus:ring-indigo-300"
-                              }`}
+                              className={`${toolBtn} w-7 justify-center px-0`}
                             >
                               {anyWeekExpanded ? (
                                 <Minus size={16} />
@@ -1153,9 +1144,9 @@ const ManagerApprovalTable = ({
                   </div>
 
                   <CancellationModal
-                    title="Reject All Weeks"
-                    subtitle="Are you sure you want to Reject All Weeks Timesheets?"
-                    isOpen={rejectAllCancellationModal}
+                    title={`Reject all weeks for ${user.userName}?`}
+                    subtitle="Every pending week will be sent back. Add a reason so they know what to fix."
+                    isOpen={rejectAllCancellationModal === user.userId}
                     onCancel={handleCancelModal}
                     onConfirm={async (reason) => {
                       setUserLevelLoading(user.userId);
@@ -1172,9 +1163,9 @@ const ManagerApprovalTable = ({
                     confirmText="Confirm"
                   />
                   <ConfirmationModal
-                    title="Approve All Weeks"
-                    message="Are you sure you want to Approve All Weeks Timesheets?"
-                    isOpen={approveAllWeeks}
+                    title={`Approve all weeks for ${user.userName}?`}
+                    message={`Every pending week for ${user.userName} will be approved.`}
+                    isOpen={approveAllWeeks === user.userId}
                     onCancel={handleApproveAllWeeks}
                     onConfirm={async () => {
                       setUserLevelLoading(user.userId);
@@ -1190,8 +1181,7 @@ const ManagerApprovalTable = ({
                   />
 
                   {isExpanded && (
-                    <div className="ts-reveal">
-                      <hr className="my-4 border-gray-100" />
+                    <div className="ts-reveal bg-gray-50/60 px-4 pb-3 pt-1">
                       {renderUserWeeks(user)}
                     </div>
                   )}

@@ -32,8 +32,10 @@ const AdminApprovalTable = ({
   const [holidayData, setHolidayData] = useState([]);
   const [holidayLoading, setHolidayLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  // Remembers WHICH employee the dialog is for (was a shared boolean, so
+  // one click opened every employee's dialog and the top one won).
   const [rejectAllCancellationModal, setRejectAllCancellationModal] =
-    useState(false);
+    useState(null); // userId
 
   // 🆕 Remove-confirmation modal (replaces native window.confirm)
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
@@ -120,9 +122,7 @@ const AdminApprovalTable = ({
     fetchHolidayExcludedUsers();
   };
 
-  const handleCancelModal = () => {
-    setRejectAllCancellationModal(!rejectAllCancellationModal);
-  };
+  const handleCancelModal = () => setRejectAllCancellationModal(null);
 
   // -----------------------------
   // Lookup maps for fast access
@@ -1054,7 +1054,9 @@ const AdminApprovalTable = ({
                               userLevelLoading !== null || disableButton(user)
                             }
                             className={`disabled:opacity-50 disabled:cursor-not-allowed`}
-                            onClick={handleCancelModal}
+                            onClick={() =>
+                              setRejectAllCancellationModal(user.userId)
+                            }
                           >
                             Reject All Weeks
                           </Button>
@@ -1094,7 +1096,7 @@ const AdminApprovalTable = ({
                   <CancellationModal
                     title="Reject All Weeks"
                     subtitle="Are you sure you want to Reject All Weeks Timesheets?"
-                    isOpen={rejectAllCancellationModal}
+                    isOpen={rejectAllCancellationModal === user.userId}
                     onCancel={handleCancelModal}
                     onConfirm={async (reason) => {
                       setUserLevelLoading(user.userId);

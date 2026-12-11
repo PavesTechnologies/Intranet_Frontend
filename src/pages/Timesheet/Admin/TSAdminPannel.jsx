@@ -3,8 +3,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import AdminApprovalPage from './AdminApprovalPage';
 import ManagerApprovalPage from '../ManagerApproval/ManagerApprovalPage';
 import ReportingManagerApprovalPage from '../Reportingmanger/ReportingManagerApprovalPage';
-import FormSelect from '../../../components/forms/FormSelect';
-import Button from '../../../components/Button/Button';
+import { History } from 'lucide-react';
 import ReviewedTimesheetsModal from '../ManagerApproval/ReviewedTimesheetsModal';
 import useMonthScope from '../components/useMonthScope';
 import MonthScopeSelect from '../components/MonthScopeSelect';
@@ -37,9 +36,9 @@ const TSAdminPanel = () => {
   const showToggle = isAdmin || isReportingManager;
 
   const viewOptions = [
-    { value: 'manager', label: 'Manager View' },
+    { value: 'manager', label: 'Manager' },
     ...(isReportingManager ? [{ value: 'reportingManager', label: 'Reporting Manager' }] : []),
-    ...(isAdmin ? [{ value: 'admin', label: 'Admin View' }] : []),
+    ...(isAdmin ? [{ value: 'admin', label: 'Admin' }] : []),
   ];
 
   const handleViewChange = (view) => {
@@ -48,65 +47,77 @@ const TSAdminPanel = () => {
     setActiveView(view);
   };
 
-  return (
-    <div className="p-6 bg-gray-100 min-h-screen">
-      {/* Reviewed Logs sits to the left of "View as"; when the role toggle
-          isn't available it falls back to the far right on its own. */}
-      <div className="mb-0 flex justify-end items-center gap-4">
-        {activeView === 'admin' && isAdmin && (
-          <MonthScopeSelect
-            options={adminMonthScope.options}
-            value={adminMonthScope.monthKey}
-            onChange={adminMonthScope.setMonthKey}
-            disabled={adminLoading}
-          />
-        )}
-
-        <Button
-          variant="primary"
-          size="medium"
-          className="h-8"
-          onClick={() => setShowReviewedModal(true)}
+  // Page-level actions (Reviewed logs, View as). The Manager view shows them in
+  // its own header row; the other two views get this slim bar above their page.
+  const panelActions = (
+    <>
+      <button
+        type="button"
+        onClick={() => setShowReviewedModal(true)}
+        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-gray-200 bg-white px-2.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40"
+      >
+        <History size={14} className="text-gray-500" aria-hidden="true" />
+        Reviewed logs
+      </button>
+      {showToggle && (
+        <div
+          role="radiogroup"
+          aria-label="View as"
+          className="inline-flex h-8 items-center rounded-md border border-gray-200 bg-white p-0.5"
         >
-          Reviewed Logs
-        </Button>
+          {viewOptions.map((o) => {
+            const on = activeView === o.value;
+            return (
+              <button
+                key={o.value}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => handleViewChange(o.value)}
+                className={`h-6 whitespace-nowrap rounded px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 ${
+                  on ? "bg-brand-primary text-white" : "text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+                }`}
+              >
+                {o.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
 
-        {showToggle && (
-          <div className="flex items-center gap-2">
-            <span className="text-lg font-medium text-gray-700">View as:</span>
-            {/* Sized to the widest option ("Reporting Manager") rather than to
-                content, so the control does not resize as you switch views. */}
-            <div className="w-48">
-              <FormSelect
-                name="adminView"
-                value={activeView}
-                options={viewOptions}
-                onChange={(e) => handleViewChange(e.target.value)}
-                optionRowClassName="min-w-0"
-              />
-            </div>
-          </div>
-        )}
-      </div>
+  return (
+    <div className="min-h-full">
+      {activeView !== 'manager' && (
+        <div className="flex flex-wrap items-center justify-end gap-2 px-4 pt-4 sm:px-6">
+          {activeView === 'admin' && isAdmin && (
+            <MonthScopeSelect
+              options={adminMonthScope.options}
+              value={adminMonthScope.monthKey}
+              onChange={adminMonthScope.setMonthKey}
+              disabled={adminLoading}
+            />
+          )}
+          {panelActions}
+        </div>
+      )}
 
       <ReviewedTimesheetsModal
         isOpen={showReviewedModal}
         onClose={() => setShowReviewedModal(false)}
       />
 
-      {/* --- Main Content Area --- */}
-      <div>
-        {activeView === 'manager' && <ManagerApprovalPage />}
-        {activeView === 'reportingManager' && isReportingManager && (
-          <ReportingManagerApprovalPage />
-        )}
-        {activeView === 'admin' && isAdmin && (
-          <AdminApprovalPage
-            monthScope={adminMonthScope}
-            onLoadingChange={setAdminLoading}
-          />
-        )}
-      </div>
+      {activeView === 'manager' && <ManagerApprovalPage headerActions={panelActions} />}
+      {activeView === 'reportingManager' && isReportingManager && (
+        <ReportingManagerApprovalPage />
+      )}
+      {activeView === 'admin' && isAdmin && (
+        <AdminApprovalPage
+          monthScope={adminMonthScope}
+          onLoadingChange={setAdminLoading}
+        />
+      )}
     </div>
   );
 };
