@@ -3,7 +3,15 @@ import ManagerApprovalTable from "./ManagerApprovalTable";
 import Button from "../../../components/Button/Button";
 import FilterListbox from "../../../components/filter/FilterListbox";
 import ManagerDashboard from "../ManagerDashboard";
-import TimesheetHeader from "../TimesheetHeader";
+import { useNavigate } from "react-router-dom";
+import { ClipboardCheck, FileBarChart2 } from "lucide-react";
+import {
+  ApprovalBanner,
+  ApprovalFilterBar,
+  BannerButton,
+  QueuePanel,
+} from "../components/ApprovalChrome";
+import { useAuth } from "../../../contexts/AuthContext";
 import { getManagerDashboardData } from "../api";
 import { useMemo } from "react";
 import LoadingSpinner from "../../../components/LoadingSpinner";
@@ -37,6 +45,9 @@ const ManagerApprovalPage = () => {
   } = useMonthScope();
 
   const entriesTableRef = useRef(null);
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const canViewFinance = user?.permissions?.includes("VIEW_FINANCE_REPORT");
 
   const handleScroll = () => {
     entriesTableRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -198,17 +209,32 @@ const ManagerApprovalPage = () => {
   }
 
   return (
-    <div className="max-w-7xl mx-auto p-6">
-      <TimesheetHeader
-        rightSlot={
-          <MonthScopeSelect
-            options={monthOptions}
-            value={monthKey}
-            onChange={setMonthKey}
-            disabled={loading}
-          />
+    <div className="mx-auto max-w-7xl px-6 pb-6 pt-3">
+      <ApprovalBanner
+        icon={ClipboardCheck}
+        eyebrow="Timesheets · Manager view"
+        title="Manager Approvals"
+        detail={`Review your team's timesheets, hours and productivity for ${monthLabel}.`}
+        actions={
+          <>
+            <BannerButton
+              icon={FileBarChart2}
+              onClick={() =>
+                navigate(canViewFinance ? "/timesheets/managerreport" : "/timesheets/managermonthlyreport")
+              }
+            >
+              Manager Reports
+            </BannerButton>
+            <MonthScopeSelect
+              options={monthOptions}
+              value={monthKey}
+              onChange={setMonthKey}
+              disabled={loading}
+            />
+          </>
         }
       />
+
       <ManagerDashboard
         data={dashboardData}
         loading={loadingDashboard}
@@ -219,129 +245,44 @@ const ManagerApprovalPage = () => {
         }
       />
       {!loadingDashboard && !dashboardData && (
-        <div className="text-center text-red-600 my-4">
+        <div className="my-4 rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-center text-sm text-rose-700">
           Failed to load dashboard summary. Please refresh the page.
         </div>
       )}
 
-      {/* ✅ Filter Header */}
-      {/* <div className="bg-white border border-gray-200 p-4 rounded-xl shadow-sm flex flex-wrap items-center gap-3 mb-6">
-        <input
-          type="text"
-          placeholder="Search by user,description,location..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="flex-1 min-w-[220px] px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700 placeholder-gray-400"
-        />
-
-        <input
-          type="date"
-          value={selectedDate}
-          onChange={(e) => setSelectedDate(e.target.value)}
-          className="px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700"
-        />
-
-        <FilterListbox
-          options={[
-            { value: "All", label: "All" },
-            { value: "Submitted", label: "Submitted" },
-            { value: "Approved", label: "Approved" },
-            { value: "Rejected", label: "Rejected" },
-          ]}
-          value={statusFilter}
-          onChange={setStatusFilter}
-        />
-
-        <FilterListbox
-          options={[
-            { value: "All Users", label: "All Users" },
-            ...[...new Set(groupedTimesheets.map((item) => item.userName?.trim()))].filter(Boolean).map((user) => ({ value: user, label: user })),
-          ]}
-          value={userFilter}
-          onChange={setUserFilter}
-        />
-
-        <Button
-          variant="destructive"
-          size="medium"
-          onClick={handleResetFilters}
-        // className="bg-red-500 hover:bg-red-600 text-white font-medium px-5 py-2.5 rounded-full transition-colors"
-        >
-          Reset
-        </Button>
-      </div> */}
-      <div className="bg-white border border-gray-200 p-4 rounded-xl shadow-sm flex flex-row flex-nowrap items-center gap-3 mb-6">
-        {/* Search - Flexible but with a healthy minimum */}
-        <input
-          type="text"
-          placeholder="Search by user, description, location..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="flex-1 min-w-[280px] px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700 placeholder-gray-400"
-        />
-
-        {/* Date - Fixed width to prevent squishing */}
-        <div className="shrink-0">
-          <input
-            type="date"
-            value={selectedDate}
-            onChange={(e) => setSelectedDate(e.target.value)}
-            className="px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700"
+      <QueuePanel
+        subtitle={`Weeks that still need a decision for ${monthLabel}.`}
+        count={filteredTimesheets.length}
+        filters={
+          <ApprovalFilterBar
+            embedded
+            searchTerm={searchTerm}
+            onSearch={setSearchTerm}
+            selectedDate={selectedDate}
+            onDate={setSelectedDate}
+            statusFilter={statusFilter}
+            onStatus={setStatusFilter}
+            userFilter={userFilter}
+            onUser={setUserFilter}
+            userOptions={userOptions}
+            onReset={handleResetFilters}
           />
-        </div>
-
-        {/* Status Dropdown - Wider for clarity */}
-        <div className="shrink-0 min-w-[120px]">
-          <FilterListbox
-            options={[
-              { value: "All", label: "All Statuses" },
-              { value: "Submitted", label: "Submitted" },
-              { value: "Approved", label: "Approved" },
-              { value: "Rejected", label: "Rejected" },
-            ]}
-            value={statusFilter}
-            onChange={setStatusFilter}
-          />
-        </div>
-
-        {/* User Dropdown - Even wider for long names */}
-        <div className="shrink-0 min-w-[150px]">
-          <FilterListbox
-            options={[
-              { value: "All Users", label: "All Users" },
-              ...userOptions.map((user) => ({ value: user, label: user })),
-            ]}
-            value={userFilter}
-            onChange={setUserFilter}
-          />
-        </div>
-
-        {/* Reset Button */}
-        <div className="shrink-0">
-          <Button
-            variant="destructive"
-            size="medium"
-            onClick={handleResetFilters}
-            className="whitespace-nowrap"
-          >
-            Reset
-          </Button>
-        </div>
-      </div>
-
-      {/* ✅ Timesheet Table */}
-      <ManagerApprovalTable
-        loading={loading}
-        groupedData={filteredTimesheets}
-        statusFilter={statusFilter}
-        ref={entriesTableRef}
-        onRefresh={handleTableRefresh}
-        emptyMessage={
-          groupedTimesheets.length === 0
-            ? `No timesheets were submitted for ${monthLabel}.`
-            : `Every timesheet for ${monthLabel} has already been approved.`
         }
-      />
+      >
+        {/* Timesheet Table */}
+        <ManagerApprovalTable
+          loading={loading}
+          groupedData={filteredTimesheets}
+          statusFilter={statusFilter}
+          ref={entriesTableRef}
+          onRefresh={handleTableRefresh}
+          emptyMessage={
+            groupedTimesheets.length === 0
+              ? `No timesheets were submitted for ${monthLabel}.`
+              : `Every timesheet for ${monthLabel} has already been approved.`
+          }
+        />
+      </QueuePanel>
     </div>
   );
 };
