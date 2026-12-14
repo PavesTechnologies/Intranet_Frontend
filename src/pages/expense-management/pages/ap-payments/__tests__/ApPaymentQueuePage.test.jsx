@@ -31,11 +31,12 @@ vi.mock("../../../approval-engine/hooks/useEmployeeDirectory", () => ({
 }));
 vi.mock("../components/ApPaymentReviewPanel", () => ({ default: () => null }));
 
-function renderPage() {
+// The page opens on "How it works"; these tests are about the payments list, so they open the data view.
+function renderPage(entry = "/expense-management/ap-payments/queue?view=data") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><ApPaymentQueuePage /></MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}><ApPaymentQueuePage /></MemoryRouter>
     </QueryClientProvider>
   );
 }
@@ -45,6 +46,21 @@ const rowNumbers = () =>
   screen.getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell")[1].querySelector("span").textContent);
 
 describe("ApPaymentQueuePage", () => {
+  it("opens on How it works, and switches to the payments", async () => {
+    renderPage("/expense-management/ap-payments/queue");
+    expect(screen.getByRole("heading", { name: "Get started with AP Payments" })).toBeInTheDocument();
+    expect(screen.queryByText("Delhi visit")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: /Payments/ }));
+    expect(await screen.findByText("Delhi visit")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Get started with AP Payments" })).toBeNull();
+  });
+
+  it("opens the payments straight from a link to a tab", async () => {
+    renderPage("/expense-management/ap-payments/queue?tab=PAID");
+    expect(screen.queryByRole("heading", { name: "Get started with AP Payments" })).toBeNull();
+    expect(screen.getByRole("tab", { name: /^Paid/ })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("lists reports and supplementary claims together, longest waiting first, with the amount owed and overdue count", async () => {
     renderPage();
     expect(await screen.findByText("Delhi visit")).toBeInTheDocument();

@@ -7,6 +7,8 @@ import TableFilterBar, { applyTableFilters, distinctOptions, emptyFilterValues, 
 import { formatMoney, formatDate } from "@/pages/expense-management/approval-engine/constants/approvalLabels";
 import { ledgerApi } from "@/pages/expense-management/api/ledgerApi";
 import { useAuth } from "@/contexts/AuthContext";
+import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
+import MyLedgerGuide from "@/pages/expense-management/pages/ledger/MyLedgerGuide";
 
 // Money ledger, in two modes:
 //   "employee": My Ledger, the signed-in employee's own money (GET /xms/employee/ledger/me)
@@ -550,6 +552,9 @@ export default function MyLedgerPage({ mode = "employee" }) {
   const [ledger, setLedger] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // "How it works" (the default) or the ledger itself (kept in the URL as ?view=data).
+  const [view, setView] = usePageView();
+  const showGuide = view === PAGE_VIEWS.GUIDE;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -621,15 +626,19 @@ export default function MyLedgerPage({ mode = "employee" }) {
   ];
 
   return (
-    <div className="space-y-4 p-4 sm:p-6">
+    <div className="space-y-3">
       <Breadcrumb items={breadcrumbs} />
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#0a174e]">{cfg.title}</h1>
-          <p className="mt-1 text-sm text-gray-500">{cfg.subtitle}</p>
+      {/* Header: the same frame as My Expenses. The period picker belongs to the ledger, so it shows only there. */}
+      <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold text-[#0a174e]">{cfg.title}</h1>
+          <p className="mt-0.5 text-xs text-gray-500">{cfg.subtitle}</p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
+          <PageViewToggle view={view} onChange={setView} dataLabel={cfg.title} />
+          {!showGuide && (
+          <>
           <span className="mb-2.5 hidden text-xs font-semibold uppercase tracking-wide text-slate-400 md:block">Period</span>
           <label className="flex flex-col text-xs font-medium text-slate-500">
             From
@@ -647,9 +656,15 @@ export default function MyLedgerPage({ mode = "employee" }) {
           >
             <RefreshCw size={16} />
           </button>
+          </>
+          )}
         </div>
       </div>
 
+      {showGuide ? (
+        <MyLedgerGuide mode={mode} onShowLedger={() => setView(PAGE_VIEWS.DATA)} />
+      ) : (
+      <>
       {error && (
         <p role="alert" className="flex items-start gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
           <AlertTriangle size={15} className="mt-0.5 shrink-0" />
@@ -949,6 +964,8 @@ export default function MyLedgerPage({ mode = "employee" }) {
             </div>
           </div>
         )
+      )}
+      </>
       )}
     </div>
   );

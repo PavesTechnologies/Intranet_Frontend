@@ -49,11 +49,12 @@ const fillDisbursementConfirmation = () => {
   fireEvent.change(screen.getByLabelText(/transfer details/i), { target: { value: 'HDFC, acc ending 4321' } });
 };
 
-function renderWithProviders(ui) {
+// The page opens on "How it works"; these tests are about the list, so they open the data view.
+function renderWithProviders(ui, entry = '/expense-management/cash-advance/settlement?view=data') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}>{ui}</MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -86,6 +87,29 @@ describe('SettlementPage - EP04-S3: Finance Disbursement', () => {
     authContext.useAuth.mockReturnValue({
       user: { id: 'fin-1' },
       hasRole: vi.fn(() => true),
+    });
+  });
+
+  describe('How it works view', () => {
+    it('opens on the guide with the Finance steps, and switches to the settlement list', async () => {
+      renderWithProviders(<SettlementPage />, '/expense-management/cash-advance/settlement');
+
+      expect(screen.getByRole('heading', { name: 'Settling a cash advance' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'What Finance does here' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'How It Works' })).toBeInTheDocument();
+      expect(screen.queryByRole('table')).toBeNull();
+
+      fireEvent.click(screen.getByRole('tab', { name: /Settlement list/ }));
+      await waitFor(() => expect(screen.getByText(/business trip/i)).toBeInTheDocument());
+      expect(screen.queryByRole('heading', { name: 'Settling a cash advance' })).toBeNull();
+    });
+
+    it('shows the employee steps to an employee', () => {
+      authContext.useAuth.mockReturnValue({ user: { id: 'emp-1' }, hasRole: vi.fn(() => false) });
+      renderWithProviders(<SettlementPage />, '/expense-management/cash-advance/settlement');
+
+      expect(screen.getByRole('heading', { name: 'What you do here' })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /Account for the advance/ })).toBeInTheDocument();
     });
   });
 

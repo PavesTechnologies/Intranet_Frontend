@@ -19,7 +19,7 @@ function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/expense-management/cash-advance/request?view=data"]}>
         <RequestAdvancePage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -121,7 +121,7 @@ describe('RequestAdvancePage: reason for a separate advance', { timeout: 20000 }
 
     expect(await screen.findByText(/INR 500\.00 is carried forward into this request/)).toBeInTheDocument();
     expect(screen.getByText('Week 1 client trip')).toBeInTheDocument();
-    expect(await screen.findByLabelText(/^Additional Amount Required/)).toBeInTheDocument();
+    expect(await screen.findByLabelText(/^Total Amount Needed for This Trip/)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Cash Advance \+ Carry Forward/ })).toBeChecked();
     expect(screen.queryByLabelText(/Reason for Separate Advance/)).not.toBeInTheDocument();
   });
@@ -190,7 +190,7 @@ describe('RequestAdvancePage: reason for a separate advance', { timeout: 20000 }
     expect(screen.getByText(/Choose INR as the currency to include it/)).toBeInTheDocument();
   });
 
-  it('sends the carry-forward type with the new cash as the additional amount', async () => {
+  it('asks for the total, shows the breakdown, and sends only the new cash (total less carry forward)', async () => {
     cashAdvanceApi.getMyAdvances.mockResolvedValue({
       data: { data: [{
         advanceId: 'a-1', status: 'SETTLEMENT_PENDING', outstandingBalance: 0, carryForwardReadyAmount: 500,
@@ -203,13 +203,18 @@ describe('RequestAdvancePage: reason for a separate advance', { timeout: 20000 }
     });
     renderPage();
     await screen.findByText(/is carried forward into this request/);
-    fireEvent.change(await screen.findByLabelText(/^Additional Amount Required/), { target: { value: '2000' } });
+    // The employee needs 2,500 in total; 500 is carried forward, so 2,000 is new cash.
+    fireEvent.change(await screen.findByLabelText(/^Total Amount Needed for This Trip/), { target: { value: '2500' } });
     fireEvent.change(screen.getByLabelText(/title/i), { target: { value: 'Pune trip' } });
     fireEvent.change(screen.getByLabelText(/purpose/i), { target: { value: 'Client visit' } });
     fireEvent.change(screen.getByLabelText(/needed by date/i), { target: { value: daysFromToday(10) } });
     fireEvent.change(screen.getByLabelText(/settlement expected date/i), { target: { value: daysFromToday(20) } });
     // No currency to pick: the form starts in INR, the carried-forward balance's currency.
     await screen.findByRole('button', { name: /INR - Rupee/ });
+    const breakdown = document.querySelector('[data-total-breakdown]');
+    expect(breakdown).toHaveTextContent(/Total amount needed\s*INR 2,500\.00/);
+    expect(breakdown).toHaveTextContent(/Carry forward applied\s*INR 500\.00/);
+    expect(breakdown).toHaveTextContent(/New cash to be paid to you\s*INR 2,000\.00/);
 
     fireEvent.click(screen.getByRole('button', { name: /Submit Request/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Submit for approval/ }));
@@ -219,7 +224,33 @@ describe('RequestAdvancePage: reason for a separate advance', { timeout: 20000 }
     expect(payload.currencyId).toBe('cur-1');
     expect(payload.requestType).toBe('ADVANCE_PLUS_CARRY_FORWARD');
     expect(payload.additionalAmount).toBe(2000);
+    expect(payload.amount).toBe(2000);
+    expect(cashAdvanceApi.preview).toHaveBeenCalledWith(expect.objectContaining({ amount: 2000 }));
     expect(payload.employeeJustification).toBeNull();
+  });
+
+  it('says no new advance is needed when the carry forward already covers the total', async () => {
+    cashAdvanceApi.getMyAdvances.mockResolvedValue({
+      data: { data: [{
+        advanceId: 'a-1', status: 'SETTLEMENT_PENDING', outstandingBalance: 0, carryForwardReadyAmount: 1200,
+        title: 'Week 1 client trip', currencyCode: 'INR',
+      }] },
+    });
+    renderPage();
+    await screen.findByText(/is carried forward into this request/);
+    await screen.findByRole('button', { name: /INR - Rupee/ });
+    fireEvent.change(await screen.findByLabelText(/^Total Amount Needed for This Trip/), { target: { value: '1000' } });
+    fireEvent.change(screen.getByLabelText(/title/i), { target: { value: 'Pune trip' } });
+    fireEvent.change(screen.getByLabelText(/purpose/i), { target: { value: 'Client visit' } });
+    fireEvent.change(screen.getByLabelText(/needed by date/i), { target: { value: daysFromToday(10) } });
+    fireEvent.change(screen.getByLabelText(/settlement expected date/i), { target: { value: daysFromToday(20) } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Submit Request/ }));
+
+    expect(await screen.findByText(/INR 1,200\.00 already covers this/)).toBeInTheDocument();
+    expect(document.querySelector('[data-total-breakdown]')).toBeNull();
+    expect(cashAdvanceApi.preview).not.toHaveBeenCalled();
+    expect(cashAdvanceApi.create).not.toHaveBeenCalled();
   });
 
   it('drops the reason when the list shows a balance but the server finds nothing owed', async () => {

@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, Eye, FilePlus2 } from "lucide-react";
+import { Eye, FilePlus2 } from "lucide-react";
 import { showStatusToast } from "@/components/toastfy/toast";
 import Button from "@/components/Button/Button";
+import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
+import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
+import SupplementaryQueueGuide from "@/pages/expense-management/pages/supplementary/SupplementaryQueueGuide";
 import {
   SUPP_STATUS_LABEL,
   errorMessage,
@@ -14,12 +17,14 @@ import {
 const QUEUE = {
   manager: {
     title: "Supplementary claims to review",
+    crumb: "Supplementary review",
     intro: "Claims from your team waiting for your review. Approving passes a claim to Finance.",
     load: () => managerClaimService.queue(),
     detailBase: "/expense-management/manager/supplementary-claims",
   },
   finance: {
     title: "Supplementary claims for Finance",
+    crumb: "Supplementary claims",
     intro: "Claims approved by the manager and waiting for Finance review. Approving sends the claim for AP payment.",
     load: () => financeClaimService.queue(),
     detailBase: "/expense-management/finance/supplementary-claims",
@@ -36,6 +41,10 @@ export default function SupplementaryQueuePage({ variant = "manager" }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // "How it works" (the default) or "Claims to review" (the data, ?view=data).
+  const [view, setView] = usePageView();
+  const showGuide = view === PAGE_VIEWS.GUIDE;
+  const createForEmployee = () => navigate("/expense-management/finance/supplementary-claims/new");
 
   useEffect(() => {
     let cancelled = false;
@@ -55,29 +64,35 @@ export default function SupplementaryQueuePage({ variant = "manager" }) {
     };
   }, [config]);
 
-  const goBack = () => {
-    if (window.history.length > 1) window.history.back();
-    else window.location.assign("/expense-management/dashboard");
-  };
-
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <button type="button" onClick={goBack} className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-700 hover:underline">
-          <ArrowLeft size={16} aria-hidden="true" /> Back
-        </button>
-        {variant === "finance" && (
-          <Button variant="primary" size="small" onClick={() => navigate("/expense-management/finance/supplementary-claims/new")}>
-            <FilePlus2 size={14} aria-hidden="true" /> Create for an employee
-          </Button>
-        )}
+    <div className="space-y-3">
+      <Breadcrumb
+        items={[
+          { label: "Expense Management", to: "/expense-management/dashboard" },
+          { label: "Approvals", to: "/expense-management/approvals" },
+          { label: config.crumb },
+        ]}
+      />
+
+      {/* Page header: the same frame as My Expenses. */}
+      <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold text-[#0a174e]">{config.title}</h1>
+          <p className="mt-0.5 text-xs text-gray-500">{config.intro}</p>
+        </div>
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          <PageViewToggle view={view} onChange={setView} dataLabel="Claims to review" />
+          {variant === "finance" && (
+            <Button variant="primary" size="small" onClick={createForEmployee} className="w-full whitespace-nowrap shadow-sm !py-1.5 !text-xs sm:w-auto">
+              <FilePlus2 size={14} aria-hidden="true" /> Create for an employee
+            </Button>
+          )}
+        </div>
       </div>
 
-      <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
-        <h1 className="text-xl font-bold text-[#0a174e]">{config.title}</h1>
-        <p className="mt-0.5 text-sm text-gray-500">{config.intro}</p>
-      </div>
-
+      {showGuide ? (
+        <SupplementaryQueueGuide variant={variant === "finance" ? "finance" : "manager"} onCreateForEmployee={variant === "finance" ? createForEmployee : undefined} />
+      ) : (
       <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
         {loading ? (
           <p className="text-sm text-gray-500">Loading…</p>
@@ -127,6 +142,7 @@ export default function SupplementaryQueuePage({ variant = "manager" }) {
           </div>
         )}
       </section>
+      )}
     </div>
   );
 }
