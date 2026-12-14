@@ -620,3 +620,17 @@
    legibility floor, so nudged down modestly rather than by the full 20%. */
 .xms-density .text-\[11px\] { font-size: var(--xms-fs-xs); }
 .xms-density .text-\[10px\] { font-size: 9px; }
+
+/* Light brand header used by the Timesheet pages, matching the main dashboard's welcome strip. */
+.paves-hero-bg {
+  background: linear-gradient(120deg, #ffffff 0%, #f1f0ff 40%, #fdebf2 100%);
+  background-size: 200% 200%;
+  animation: pavesHeroGrad 18s ease-in-out infinite;
+}
+@keyframes pavesHeroGrad {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .paves-hero-bg { animation: none; }
+}

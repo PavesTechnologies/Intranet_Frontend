@@ -1,13 +1,26 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import FilterListbox from "../../components/filter/FilterListbox";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
-import { XCircle, ArrowLeft } from "lucide-react";
+import {
+  ArrowLeft,
+  CalendarDays,
+  ChevronDown,
+  Download,
+  Hash,
+  Info,
+  ListChecks,
+  Loader2,
+  Mail,
+  X,
+  AlertTriangle,
+} from "lucide-react";
 import KPICards from "./KPICards";
 import ProjectDonutChart from "./ProjectDonutChart";
 import DayOfWeekBarChart from "./DayOfWeekBarChart";
 import WeeklySummaryCard from "./WeeklySummaryCard";
 import "./MonthlyTSReport.css";
+import "./ReportTheme.css";
 import LoadingSpinner from "../../components/LoadingSpinner.jsx";
 import api from "../../api/axiosInstance";
 import { toast } from "react-toastify";
@@ -15,6 +28,27 @@ import Button from "../../components/Button/Button.jsx";
 import { useNavigate } from "react-router-dom";
 
 const TS_BASE_URL = window.__APP_CONFIG__.TIMESHEET_API_ENDPOINT;
+
+const REPORT_NOTES = [
+  ["Billable Hours", "Total hours spent on tasks classified as billable across all projects."],
+  ["Standard Holiday Hours", "Mon–Fri holidays are calculated at 8 hrs per holiday."],
+  ["Non-Billable Hours", "Sum of all task hours marked as non-billable across all projects + standard holiday hours."],
+  ["Total Hours", "Billable Hours + Non-Billable Hours."],
+  ["Billable Utilization %", "Billable Hours ÷ Total Hours × 100."],
+  ["Minimum Monthly Hours", "176."],
+  ["Leaves / Holidays", "Sum of approved leave days and company-declared holidays during the selected month."],
+  ["Current Active Projects", "Number of projects in which the employee logged hours during the month."],
+  ["Project-wise Hour Distribution", "Proportion of total hours dedicated to each project relative to all projects combined."],
+  ["Daily Hours Breakdown", "How the employee distributed their work hours across each day of the week throughout the month."],
+  ["Weekly Timesheet Summary", "Each week block displays hours logged, approval status, and detailed daily tasks submitted by the employee."],
+  ["Draft / Submitted / Approved / Rejected", "Draft = saved but not submitted. Submitted = pending manager approval. Approved = reviewed and confirmed. Rejected = reviewed and declined; corrections required before resubmission."],
+  ["Monthly Minimum Hours Requirement", "Expected monthly working hours are 176 hours (22 working days × 8 hours/day)."],
+  ["Missing Timesheets", "Weeks with zero entries indicate timesheets were not filled or submitted."],
+  ["Hour Accuracy", "Hours displayed are based on submitted timesheets; incomplete or delayed entries may affect totals."],
+];
+
+const fmtHours = (n) =>
+  Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 1 });
 
 const MonthlyTSReport = () => {
   const [apiData, setApiData] = useState(null);
@@ -38,6 +72,24 @@ const MonthlyTSReport = () => {
   const [month, setMonth] = useState(new Date().getMonth());
   const [year, setYear] = useState(new Date().getFullYear());
   const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const filterRef = useRef(null);
+
+  // Close the period picker on outside click / Escape.
+  useEffect(() => {
+    if (!isFilterOpen) return;
+    const onDown = (e) => {
+      if (filterRef.current && !filterRef.current.contains(e.target)) {
+        setIsFilterOpen(false);
+      }
+    };
+    const onKey = (e) => e.key === "Escape" && setIsFilterOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [isFilterOpen]);
   const monthOptions = [
     { name: "January", value: 1 },
     { name: "February", value: 2 },
@@ -644,17 +696,35 @@ const MonthlyTSReport = () => {
 
   if (loading) {
     return (
-      <div className="timesheet-container">
-        <div className="timesheet-wrapper">
-          <LoadingSpinner text="Loading..." />
+      <div className="mtr-shell">
+        <div className="mtr-page">
+          <div className="mtr-card">
+            <LoadingSpinner text="Loading report..." />
+          </div>
         </div>
       </div>
     );
   }
   if (error) {
     return (
-      <div className="timesheet-container">
-        <div className="timesheet-wrapper">Error: {error}</div>
+      <div className="mtr-shell">
+        <div className="mtr-page">
+          <button className="mtr-back" onClick={() => navigate(-1)}>
+            <ArrowLeft size={16} /> Back
+          </button>
+          <div className="mtr-card">
+            <div className="mtr-empty">
+              <span className="mtr-empty-icon !bg-red-50 !text-red-600">
+                <AlertTriangle size={20} />
+              </span>
+              <strong>Couldn&apos;t load the monthly report</strong>
+              {typeof error === "string" ? error : "Something went wrong."}
+              <Button variant="primary" size="small" className="mt-2" onClick={fetchData}>
+                Try again
+              </Button>
+            </div>
+          </div>
+        </div>
       </div>
     );
   }
@@ -668,202 +738,201 @@ const MonthlyTSReport = () => {
       .map((w) => w.charAt(0).toUpperCase())
       .join("") || "U";
 
+  const monthName = monthOptions.find((m) => m.value === month)?.name;
+  const weeks = apiData.weeklySummaryHistory || [];
+
   return (
-    <div className="timesheet-container">
-      <div className="timesheet-wrapper">
-        <div>
-          <button
-            className="inline-flex items-center gap-1.5 mb-2 rounded-lg px-3 py-1.5 text-sm font-semibold text-[#263383] bg-[#f4f6fc] hover:bg-[#e8ebf8] transition-colors"
-            onClick={() => navigate(-1)}
-          >
-            <ArrowLeft size={18} /> Back
-          </button>
-        </div>
-        <header className="timesheet-header">
-          <div className="header-content">
-            <div className="flex items-center gap-4">
-              <div className="hidden sm:flex h-14 w-14 rounded-2xl bg-[#263383] text-white items-center justify-center text-lg font-bold shrink-0">
-                {employeeInitials}
-              </div>
-              <div>
-              <h1 className="timesheet-title">
-                Monthly Timesheet :
-                <button
-                  className="filter-toggle-btn"
-                  onClick={() => setIsFilterOpen(!isFilterOpen)}
-                >
-                  {isFilterOpen ? (
-                    <div
-                      className="ml-15 report-filters"
-                      onClick={(e) => e.stopPropagation()}
+    <div className="mtr-shell">
+      <div className="mtr-page">
+        <button className="mtr-back" onClick={() => navigate(-1)}>
+          <ArrowLeft size={16} /> Back
+        </button>
+
+        {/* ---------- Hero ---------- */}
+        <header className="mtr-hero">
+          <div className="mtr-hero-bg" aria-hidden="true" />
+          <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="mtr-avatar">{employeeInitials}</div>
+              <div className="min-w-0">
+                <p className="mtr-eyebrow">Monthly Timesheet Report</p>
+                <h1 className="mtr-hero-title">{apiData.employeeName || "—"}</h1>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <span className="mtr-chip">
+                    <Hash size={12} /> Employee ID {apiData.employeeId}
+                  </span>
+
+                  <div className="relative" ref={filterRef}>
+                    <button
+                      type="button"
+                      className="mtr-chip mtr-chip-btn"
+                      onClick={() => {
+                        if (!isFilterOpen) {
+                          setSelectedMonth(month);
+                          setSelectedYear(year);
+                        }
+                        setIsFilterOpen(!isFilterOpen);
+                      }}
+                      aria-expanded={isFilterOpen}
+                      aria-haspopup="dialog"
+                      title="Change period"
                     >
-                      <FilterListbox
-                        options={filteredMonths.map((m) => ({ value: m.value, label: m.name }))}
-                        value={selectedMonth}
-                        onChange={setSelectedMonth}
+                      <CalendarDays size={13} className="opacity-80" />
+                      {monthName} {year}
+                      <ChevronDown
+                        size={14}
+                        className={`transition-transform ${isFilterOpen ? "rotate-180" : ""}`}
                       />
+                    </button>
 
-                      <FilterListbox
-                        options={yearOptions.map((y) => ({ value: y, label: String(y) }))}
-                        value={selectedYear}
-                        onChange={setSelectedYear}
-                      />
-
-                      <Button variant="primary" size="small" onClick={handleFilterApply}>
-                        Apply
-                      </Button>
-                      <XCircle
-                        className="text-red-600"
-                        onClick={() => setIsFilterOpen(false)}
-                      />
-                    </div>
-                  ) : (
-                    <div className="text-teal-500 font-semibold">
-                      {monthOptions.find((m) => m.value === month)?.name} {year}
-                    </div>
-                  )}
-                </button>
-              </h1>
-              <p className="employee-details">
-                Employee ID: {apiData.employeeId}
-              </p>
-              <p className="employee-name">Employee: {apiData.employeeName}</p>
+                    {isFilterOpen && (
+                      <div className="mtr-popover" role="dialog" aria-label="Select period">
+                        <div className="mb-3 flex items-center justify-between">
+                          <p className="text-sm font-bold text-slate-900">Select period</p>
+                          <button
+                            type="button"
+                            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                            onClick={() => setIsFilterOpen(false)}
+                            aria-label="Close"
+                          >
+                            <X size={16} />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <p className="mb-1 text-xs font-semibold text-slate-500">Month</p>
+                            <FilterListbox
+                              options={filteredMonths.map((m) => ({ value: m.value, label: m.name }))}
+                              value={selectedMonth}
+                              onChange={setSelectedMonth}
+                            />
+                          </div>
+                          <div>
+                            <p className="mb-1 text-xs font-semibold text-slate-500">Year</p>
+                            <FilterListbox
+                              options={yearOptions.map((y) => ({ value: y, label: String(y) }))}
+                              value={selectedYear}
+                              onChange={setSelectedYear}
+                            />
+                          </div>
+                        </div>
+                        <div className="mt-4 flex justify-end gap-2">
+                          <Button variant="outline" size="small" onClick={() => setIsFilterOpen(false)}>
+                            Cancel
+                          </Button>
+                          <Button variant="primary" size="small" onClick={handleFilterApply}>
+                            Apply
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
-            <div className="flex gap-2">
-              <Button
-                // className={`download-btn ${
-                //   pdfLoading ? "opacity-50 cursor-not-allowed" : ""
-                // }`}
-                onClick={handleDownloadPDF}
-                variant="primary"
-                size="medium"
-                disabled={pdfLoading}
-                loading={pdfLoading}
-                loadingText={pdfLoading ? "Downloading..." : ""}
-              >
-                Download PDF Report
-              </Button>
-              <Button
-                variant="secondary"
-                size="medium"
-                // className={`ml-3 ${mailLoading ? "is-sending" : ""}`}
+
+            <div className="flex flex-wrap gap-2 lg:shrink-0">
+              <button
+                type="button"
+                className="mtr-btn mtr-btn-accent"
                 onClick={sendMailPDF}
                 disabled={mailLoading}
-                loading={mailLoading}
-                loadingText={mailLoading ? "Sending..." : ""}
               >
-                Send Report via Email
-              </Button>
+                {mailLoading ? <Loader2 size={16} className="animate-spin" /> : <Mail size={15} />}
+                {mailLoading ? "Sending..." : "Email Report"}
+              </button>
+              <button
+                type="button"
+                className="mtr-btn mtr-btn-light"
+                onClick={handleDownloadPDF}
+                disabled={pdfLoading}
+              >
+                {pdfLoading ? <Loader2 size={16} className="animate-spin" /> : <Download size={15} />}
+                {pdfLoading ? "Downloading..." : "Download PDF"}
+              </button>
             </div>
           </div>
         </header>
 
-        <KPICards kpis={kpis} />
+        <KPICards kpis={kpis} projects={apiData.projectSummaries?.projects || []} />
 
-        {/* Donut from per-entry aggregation; alternatively you can render from projectSummaries */}
-        <ProjectDonutChart entries={apiData.projectSummaries.projects} />
+        <div className="mtr-charts">
+          <ProjectDonutChart entries={apiData.projectSummaries?.projects || []} />
+          <DayOfWeekBarChart
+            entries={allEntries}
+            dataOverride={dayOfWeekData || undefined}
+          />
+        </div>
 
-        <DayOfWeekBarChart
-          entries={allEntries}
-          dataOverride={dayOfWeekData || undefined}
-        />
-
-        <section className="timesheet-section">
-          <div className="section-title">Month (Week-wise)</div>
-          <div className="space-y-4">
-            {apiData.weeklySummaryHistory.length === 0 ? (
-              <p className="text-gray-500 text-sm font-semibold italic">
-                No timesheet data available.
+        {/* ---------- Weekly breakdown ---------- */}
+        <section className="mtr-card">
+          <div className="mtr-card-head">
+            <div>
+              <h2 className="mtr-card-title">
+                <span className="mtr-card-title-icon">
+                  <ListChecks />
+                </span>
+                Week-wise Breakdown
+              </h2>
+              <p className="mtr-card-sub">
+                {weeks.length > 0
+                  ? `${weeks.length} ${weeks.length === 1 ? "week" : "weeks"} · select a week to see daily entries and approval status.`
+                  : "Select a week to see the daily entries and approval status."}
               </p>
-            ) : (
-              (apiData.weeklySummaryHistory || []).map((week, idx) => (
-                <WeeklySummaryCard
-                  key={idx}
-                  week={week}
-                  projectInfo={projectInfo}
-                />
-              ))
-            )}
+            </div>
+            <div className="mtr-total-inline">
+              <div>
+                <p className="mtr-total-label">Monthly total</p>
+                <p className="mtr-total-value">
+                  {fmtHours(kpis.monthlyTotalAdjusted)}
+                  <span>hrs</span>
+                </p>
+              </div>
+              <div className="h-8 w-px bg-[#0A0082]/10" aria-hidden="true" />
+              <p className="mtr-total-sub leading-5">
+                <b>{fmtHours(kpis.monthlyBillableHours)}</b> billable
+                <br />
+                <b>{fmtHours(kpis.monthlyNonBillableHours)}</b> non-billable
+              </p>
+            </div>
           </div>
+          {weeks.length === 0 ? (
+            <div className="mtr-empty">
+              <span className="mtr-empty-icon">
+                <ListChecks size={18} />
+              </span>
+              <strong>No timesheet data</strong>
+              No timesheets were found for {monthName} {year}.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {weeks.map((week, idx) => (
+                <WeeklySummaryCard key={idx} week={week} projectInfo={projectInfo} />
+              ))}
+            </div>
+          )}
         </section>
 
-        <div className="footer-summary">
-          <span className="footer-label">MONTHLY TOTAL LOGGED :</span>
-          <span className="footer-value">
-            {kpis.monthlyTotalAdjusted.toFixed(1)} hrs
-          </span>
-        </div>
-        <div className="notes-card mt-5">
-          <h4>Report Notes</h4>
-          <ul>
-            <li>
-              <strong>Billable Hours</strong> = Total hours spent on tasks
-              classified as billable across all projects.
-            </li>
-            <li>
-              <strong>Standard Holiday Hours</strong> = (Mon-Fri calculated 8
-              hrs/holiday).
-            </li>
-            <li>
-              <strong>Non-Billable Hours</strong> = Sum of all task hours marked
-              as non-billable across all projects + Standard holiday hours.
-            </li>
-            <li>
-              <strong>Total Hours</strong> = Billable Hours + Non-Billable Hours
-            </li>
-            <li>
-              <strong>Billable Utilization%</strong> = Billable Hours ÷ Total
-              Hours × 100
-            </li>
-            <li>
-              <strong>Minimum Monthly hours</strong> = 176
-            </li>
-            <li>
-              <strong>Leaves / Holidays:</strong> Sum of approved leave days and
-              company-declared holidays during the selected month.
-            </li>
-            <li>
-              <strong>Current Active Projects:</strong> Number of projects in
-              which the employee logged hours during the month.
-            </li>
-            <li>
-              <strong>Project-wise Hour Distribution:</strong> Represents the
-              proportion of total hours dedicated to each project relative to
-              all projects combined.
-            </li>
-            <li>
-              <strong>Daily Hours Breakdown:</strong> Shows how the employee
-              distributed their work hours across each day of the week
-              throughout the month.
-            </li>
-            <li>
-              <strong>Weekly Timesheet Summary:</strong> Each week block
-              displays hours logged, approval status, and detailed daily tasks
-              submitted by the employee.
-            </li>
-            <li>
-              <strong>Draft / Submitted / Approved / Rejected Status:</strong>
-              Draft = Saved but not submitted. Submitted = Pending manager
-              approval. Approved = Reviewed and confirmed. Rejected = Timesheet
-              reviewed and declined; corrections required before resubmission.
-            </li>
-            <li>
-              <strong>Monthly Minimum Hours Requirement:</strong> Expected
-              monthly working hours are 176 hours (22 working days × 8
-              hours/day).
-            </li>
-            <li>
-              <strong>Missing Timesheets:</strong> Weeks with zero entries
-              indicate timesheets were not filled or submitted.
-            </li>
-            <li>
-              <strong>Hour Accuracy:</strong> Hours displayed are based on
-              submitted timesheets; incomplete or delayed entries may affect
-              totals.
-            </li>
-          </ul>
-        </div>
+        {/* ---------- Notes ---------- */}
+        <details className="mtr-card mtr-notes">
+          <summary>
+            <span className="mtr-card-title">
+              <span className="mtr-card-title-icon">
+                <Info />
+              </span>
+              Report notes &amp; definitions
+            </span>
+            <ChevronDown size={18} className="mtr-notes-chevron" />
+          </summary>
+          <dl className="mt-4 border-t border-slate-100 pt-4 grid gap-x-8 gap-y-3 md:grid-cols-2 xl:grid-cols-3">
+            {REPORT_NOTES.map(([term, desc]) => (
+              <div key={term} className="border-l-2 border-[#0A0082]/15 pl-3">
+                <dt>{term}</dt>
+                <dd>{desc}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
       </div>
     </div>
   );

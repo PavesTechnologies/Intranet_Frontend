@@ -3,11 +3,11 @@ import { useAuth } from '../../../contexts/AuthContext';
 import AdminApprovalPage from './AdminApprovalPage';
 import ManagerApprovalPage from '../ManagerApproval/ManagerApprovalPage';
 import ReportingManagerApprovalPage from '../Reportingmanger/ReportingManagerApprovalPage';
-import FormSelect from '../../../components/forms/FormSelect';
-import Button from '../../../components/Button/Button';
 import ReviewedTimesheetsModal from '../ManagerApproval/ReviewedTimesheetsModal';
 import useMonthScope from '../components/useMonthScope';
-import MonthScopeSelect from '../components/MonthScopeSelect';
+import { ClipboardCheck, History, ShieldCheck, UserCheck } from 'lucide-react';
+
+const VIEW_ICONS = { manager: ClipboardCheck, reportingManager: UserCheck, admin: ShieldCheck };
 
 const TSAdminPanel = () => {
   const { user } = useAuth();
@@ -49,44 +49,53 @@ const TSAdminPanel = () => {
   };
 
   return (
-    <div className="p-6 bg-gray-100 min-h-screen">
-      {/* Reviewed Logs sits to the left of "View as"; when the role toggle
-          isn't available it falls back to the far right on its own. */}
-      <div className="mb-0 flex justify-end items-center gap-4">
-        {activeView === 'admin' && isAdmin && (
-          <MonthScopeSelect
-            options={adminMonthScope.options}
-            value={adminMonthScope.monthKey}
-            onChange={adminMonthScope.setMonthKey}
-            disabled={adminLoading}
-          />
-        )}
-
-        <Button
-          variant="primary"
-          size="medium"
-          className="h-8"
-          onClick={() => setShowReviewedModal(true)}
-        >
-          Reviewed Logs
-        </Button>
-
-        {showToggle && (
-          <div className="flex items-center gap-2">
-            <span className="text-lg font-medium text-gray-700">View as:</span>
-            {/* Sized to the widest option ("Reporting Manager") rather than to
-                content, so the control does not resize as you switch views. */}
-            <div className="w-48">
-              <FormSelect
-                name="adminView"
-                value={activeView}
-                options={viewOptions}
-                onChange={(e) => handleViewChange(e.target.value)}
-                optionRowClassName="min-w-0"
-              />
-            </div>
+    <div className="py-4 bg-[#f5f6fa] min-h-screen">
+      {/* View switcher (tabs) on the left, Reviewed Logs on the right. The month
+          picker for each view lives in that view's own banner. */}
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-6">
+        {showToggle ? (
+          <div
+            role="tablist"
+            aria-label="View as"
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm"
+          >
+            <span className="hidden px-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400 sm:inline">
+              View as
+            </span>
+            {viewOptions.map((opt) => {
+              const Icon = VIEW_ICONS[opt.value];
+              const selected = activeView === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => handleViewChange(opt.value)}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/30 ${
+                    selected
+                      ? "bg-[#0A0082] text-white shadow-sm"
+                      : "text-slate-600 hover:bg-[#0A0082]/[0.05] hover:text-[#0A0082]"
+                  }`}
+                >
+                  {Icon && <Icon size={14} aria-hidden="true" />}
+                  {opt.label.replace(" View", "")}
+                </button>
+              );
+            })}
           </div>
+        ) : (
+          <div />
         )}
+
+        <button
+          type="button"
+          onClick={() => setShowReviewedModal(true)}
+          className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-[#0A0082] shadow-sm transition hover:border-[#0A0082]/40 hover:bg-[#0A0082]/[0.03] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/20"
+        >
+          <History size={15} aria-hidden="true" />
+          Reviewed Logs
+        </button>
       </div>
 
       <ReviewedTimesheetsModal

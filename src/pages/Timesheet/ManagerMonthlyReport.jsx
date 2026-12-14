@@ -25,7 +25,30 @@ import LoadingSpinner from "../../components/LoadingSpinner";
 import Button from "../../components/Button/Button.jsx";
 import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  BarChart3,
+  CalendarDays,
+  ChevronDown,
+  Clock3,
+  Download,
+  FolderKanban,
+  Gauge,
+  Hourglass,
+  Info,
+  Lightbulb,
+  Mail,
+  Percent,
+  PieChart,
+  Scale,
+  TrendingDown,
+  TrendingUp,
+  Users,
+  X,
+} from "lucide-react";
+import "./ReportTheme.css";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 
 ChartJS.register(
@@ -40,19 +63,20 @@ ChartJS.register(
   Title,
 );
 
+// Paves palette: navy + magenta lead, then restrained supporting tones.
 const EMPLOYEE_PALETTE = [
-  "#3B82F6", // Blue
-  "#EF4444", // Red
-  "#10B981", // Emerald
-  "#F59E0B", // Amber
-  "#8B5CF6", // Violet
-  "#EC4899", // Pink
-  "#06B6D4", // Cyan
-  "#84CC16", // Lime
-  "#F97316", // Orange
-  "#6366F1", // Indigo
-  "#14B8A6", // Teal
-  "#D946EF", // Fuchsia
+  "#0A0082",
+  "#4f63c9",
+  "#B83280",
+  "#0f766e",
+  "#b45309",
+  "#6d28d9",
+  "#8b9bd6",
+  "#64748b",
+  "#be7aa3",
+  "#5eaaa0",
+  "#d4a35c",
+  "#a3a8c9",
 ];
 
 // reducer + initialState for modal / selected employee state
@@ -97,16 +121,34 @@ function reducer(state, action) {
 
 // Helper for project colors
 const projectColors = [
-  "#2563eb",
-  "#10b981",
-  "#f59e0b",
-  "#8b5cf6",
-  "#ec4899",
-  "#ef4444",
-  "#14b8a6",
+  "#0A0082",
+  "#4f63c9",
+  "#B83280",
+  "#0f766e",
+  "#b45309",
+  "#6d28d9",
+  "#8b9bd6",
+  "#64748b",
 ];
 const getProjectColor = (index) => projectColors[index % projectColors.length];
 const TS_BASE_URL = window.__APP_CONFIG__.TIMESHEET_API_ENDPOINT;
+
+const MANAGER_REPORT_NOTES = [
+  ["Billable Hours", "Total hours spent by team members on tasks classified as billable across all assigned projects."],
+  ["Non-Billable Hours", "Total hours logged on tasks marked as non-billable across all projects."],
+  ["Total Hours", "Sum of Billable Hours + Non-Billable Hours."],
+  ["Billable Utilization (%)", "(Billable Hours ÷ Total Hours) × 100."],
+  ["Minimum Monthly Hours Requirement", "176 hours per employee (22 working days × 8 hours/day)."],
+  ["Active Projects", "Count of all projects that had at least one time entry in the selected month."],
+  ["Project Allocation Hours", "Total number of hours contributed to each project by all assigned team members."],
+  ["Daily Contribution", "Distribution of total hours logged by the team for each day of the selected month."],
+  ["Billable vs Non-Billable (Overall)", "Normalized ratio showing how the team's total hours split across billable and non-billable work."],
+  ["Underutilized Employees", "Team members whose logged hours are below the expected minimum monthly threshold."],
+  ["Overworked Employees", "Team members whose hours exceed acceptable capacity (e.g., > 176 hours/month)."],
+  ["Pending Timesheets", "Number of employees who have not submitted timesheets for last 15 days within the selected month."],
+  ["Billing Data Accuracy", "Hours in this report are based on submitted timesheets only."],
+  ["Average Billable Percentage", "Average of the billable percentage values of all projects for the selected month."],
+];
 
 const ManagerMonthlyReport = () => {
   // --- STATE FOR API DATA ---
@@ -948,7 +990,8 @@ const ManagerMonthlyReport = () => {
           label: "Total Hours",
           data: projectsWithTotals.map((p) => p.totalHours),
           backgroundColor: projectsWithTotals.map((p) => p.color),
-          borderRadius: 8,
+          borderRadius: 4,
+          maxBarThickness: 44,
         },
       ],
     }),
@@ -977,8 +1020,10 @@ const ManagerMonthlyReport = () => {
       scales: {
         y: {
           beginAtZero: true,
-          ticks: { maxTicksLimit: 10 },
-          title: { display: true, text: "Hours" },
+          ticks: { maxTicksLimit: 8, color: "#64748b", font: { size: 11 } },
+          grid: { color: "#eef0f5" },
+          border: { display: false },
+          title: { display: true, text: "Hours", color: "#64748b", font: { size: 11 } },
         },
         x: {
           ticks: {
@@ -997,7 +1042,9 @@ const ManagerMonthlyReport = () => {
             maxRotation: 45,
             minRotation: 25,
             autoSkip: false,
+            color: "#64748b", font: { size: 11 },
           },
+          grid: { display: false },
         },
       },
     }),
@@ -1018,9 +1065,13 @@ const ManagerMonthlyReport = () => {
         {
           label: "Daily Hours",
           data,
-          borderRadius: 6,
+          borderRadius: 4,
           borderWidth: 0,
-          backgroundColor: labels.map(() => "#8b5cf6"),
+          maxBarThickness: 40,
+          // Soft bars; the busiest day is highlighted in Paves navy.
+          backgroundColor: data.map((v) =>
+            v > 0 && v === Math.max(...data) ? "#0A0082" : "#c7cdea",
+          ),
         },
       ],
     };
@@ -1047,14 +1098,13 @@ const ManagerMonthlyReport = () => {
       scales: {
         y: {
           beginAtZero: true,
-          ticks: {
-            maxTicksLimit: 5,
-          },
-          grid: { drawBorder: true },
+          ticks: { maxTicksLimit: 5, color: "#64748b", font: { size: 11 } },
+          grid: { color: "#eef0f5" },
+          border: { display: false },
         },
         x: {
           grid: { display: false },
-          ticks: { maxRotation: 0, autoSkip: false },
+          ticks: { maxRotation: 0, autoSkip: false, color: "#64748b", font: { size: 11 } },
         },
       },
     }),
@@ -1116,7 +1166,7 @@ const ManagerMonthlyReport = () => {
     return {
       labels,
       datasets: [
-        { data, backgroundColor, borderColor: "#fff", borderWidth: 2 },
+        { data, backgroundColor, borderColor: "#fff", borderWidth: 2, cutout: "66%" },
       ],
     };
   }, [selectedProjectIdx, projectsWithTotals]);
@@ -1126,7 +1176,17 @@ const ManagerMonthlyReport = () => {
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
-        legend: { position: "bottom", labels: { padding: 10 } },
+        legend: {
+          position: "bottom",
+          labels: {
+            padding: 12,
+            usePointStyle: true,
+            pointStyle: "circle",
+            boxWidth: 8,
+            color: "#475569",
+            font: { size: 11 },
+          },
+        },
         tooltip: {
           callbacks: {
             label: (ctx) => {
@@ -1159,13 +1219,13 @@ const ManagerMonthlyReport = () => {
         {
           label: "Billable",
           data: [Number(((totalBillable / total) * 100).toFixed(1))],
-          backgroundColor: "#C9B59C",
+          backgroundColor: "#0A0082",
           rawHours: totalBillable,
         },
         {
           label: "Non-Billable",
           data: [Number(((totalNonBillable / total) * 100).toFixed(1))],
-          backgroundColor: "white",
+          backgroundColor: "#cbd5e1",
           rawHours: totalNonBillable,
         },
       ],
@@ -1184,7 +1244,7 @@ const ManagerMonthlyReport = () => {
       plugins: {
         legend: {
           position: "bottom",
-          labels: { boxWidth: 14, padding: 8, usePointStyle: false },
+          labels: { boxWidth: 8, padding: 12, usePointStyle: true, pointStyle: "circle", color: "#475569", font: { size: 11 } },
           align: "center",
         },
         tooltip: {
@@ -1201,19 +1261,21 @@ const ManagerMonthlyReport = () => {
         x: {
           stacked: true,
           max: 100,
-          ticks: { callback: (v) => `${v}%`, stepSize: 10 },
-          grid: { display: true, drawBorder: false },
+          ticks: { callback: (v) => `${v}%`, stepSize: 20, color: "#64748b", font: { size: 11 } },
+          grid: { color: "#eef0f5" },
+          border: { display: false },
         },
         y: {
           stacked: true,
           grid: { display: false },
+          ticks: { display: false },
         },
       },
       elements: {
         bar: {
           // stronger thickness for horizontal bar
-          barThickness: 28,
-          maxBarThickness: 40,
+          barThickness: 22,
+          maxBarThickness: 28,
         },
       },
     }),
@@ -1239,13 +1301,13 @@ const ManagerMonthlyReport = () => {
         {
           label: "Billable",
           data: [billablePerc],
-          backgroundColor: "#2563eb",
+          backgroundColor: "#0A0082",
           rawHours: billable,
         },
         {
           label: "Non-billable",
           data: [nonBillablePerc],
-          backgroundColor: "#f59e0b",
+          backgroundColor: "#cbd5e1",
           rawHours: nonBillable,
         },
       ],
@@ -1265,12 +1327,12 @@ const ManagerMonthlyReport = () => {
       plugins: {
         legend: {
           position: "bottom",
-          labels: { boxWidth: 14, padding: 5 },
+          labels: { boxWidth: 8, padding: 12, usePointStyle: true, pointStyle: "circle", color: "#475569", font: { size: 11 } },
           align: "center",
         },
         // 1. Add the Title configuration here
         title: {
-          display: true,
+          display: false, // project name is shown in the card header
           text: selectedProject ? selectedProject.project : "",
           position: "top",
           align: "center",
@@ -1296,8 +1358,9 @@ const ManagerMonthlyReport = () => {
         x: {
           stacked: true,
           max: 100,
-          ticks: { callback: (v) => `${v}%`, stepSize: 10 },
-          grid: { display: true, drawBorder: false },
+          ticks: { callback: (v) => `${v}%`, stepSize: 20, color: "#64748b", font: { size: 11 } },
+          grid: { color: "#eef0f5" },
+          border: { display: false },
         },
         y: {
           stacked: true,
@@ -1307,7 +1370,7 @@ const ManagerMonthlyReport = () => {
         },
       },
       elements: {
-        bar: { barThickness: 40, maxBarThickness: 40 },
+        bar: { barThickness: 22, maxBarThickness: 28 },
       },
     }),
     // 3. Important: Add selectedProject to dependencies so title updates
@@ -1517,236 +1580,311 @@ const ManagerMonthlyReport = () => {
   // --- RENDER LOGIC ---
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-gray-50 p-8 flex items-center justify-center">
-        <div className="text-xl font-semibold text-gray-700">
-          <LoadingSpinner text="Loading Report..." />
+      <div className="mtr-shell">
+        <div className="mtr-page">
+          <div className="mtr-card">
+            <LoadingSpinner text="Loading report..." />
+          </div>
         </div>
       </div>
     );
   }
 
-  if (error) {
+  if (error || !apiData) {
     return (
-      <div className="min-h-screen bg-gray-50 p-8 flex items-center justify-center">
-        <div className="text-xl font-semibold text-red-600">
-          Error loading data: {error.message}
+      <div className="mtr-shell">
+        <div className="mtr-page">
+          {!canViewFinance && (
+            <button className="mtr-back" onClick={() => navigate(-1)}>
+              <ArrowLeft size={16} /> Back
+            </button>
+          )}
+          <div className="mtr-card">
+            <div className="mtr-empty">
+              <span
+                className={`mtr-empty-icon ${error ? "!bg-red-50 !text-red-600" : ""}`}
+              >
+                <AlertTriangle size={20} />
+              </span>
+              <strong>
+                {error ? "Couldn't load the team report" : "No data available"}
+              </strong>
+              {error
+                ? error.message || "Something went wrong."
+                : "There is no report data for this period."}
+            </div>
+          </div>
         </div>
       </div>
     );
   }
 
-  if (!apiData) {
-    return (
-      <div className="min-h-screen bg-gray-50 p-8 flex items-center justify-center">
-        <div className="text-xl font-semibold text-gray-700">
-          No data available for this report.
-        </div>
+  const fmtH = (n) =>
+    Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 1 });
+  const initialsOf = (name = "") =>
+    name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((w) => w.charAt(0).toUpperCase())
+      .join("") || "?";
+  const appliedMonthName = monthOptions.find((m) => m.value === appliedMonth)?.name;
+  const splitTotal = Number(totalBillable) + Number(totalNonBillable);
+  const billablePct = splitTotal > 0 ? (Number(totalBillable) / splitTotal) * 100 : 0;
+  const utilization = Number(apiData.billablePercentage || 0);
+  const avgBillable = Number(
+    apiData?.projectHoursSummary?.averageBillablePercentage ?? 0,
+  );
+  const selBillable = Math.max(0, Number(selectedProject?.billableHours || 0));
+  const selNonBillable = Math.max(
+    0,
+    Number(selectedProject?.totalHours || 0) - selBillable,
+  );
+  const pendingCount = state.pendingTimesheets.length;
+  const KPI_TONES = {
+    navy: { "--kpi-accent": "#0A0082", "--kpi-accent-2": "#4f63c9", "--kpi-tint": "rgba(10, 0, 130, 0.08)" },
+    violet: { "--kpi-accent": "#6d28d9", "--kpi-accent-2": "#a78bfa", "--kpi-tint": "rgba(109, 40, 217, 0.09)" },
+    emerald: { "--kpi-accent": "#047857", "--kpi-accent-2": "#2dd4bf", "--kpi-tint": "rgba(16, 185, 129, 0.11)" },
+    magenta: { "--kpi-accent": "#B83280", "--kpi-accent-2": "#ff7aa0", "--kpi-tint": "rgba(184, 50, 128, 0.09)" },
+  };
+
+  const sectionHead = ({ icon: Icon, title, sub, right }) => (
+    <div className="mtr-card-head">
+      <div className="min-w-0">
+        <h2 className="mtr-card-title">
+          <span className="mtr-card-title-icon">
+            <Icon aria-hidden="true" />
+          </span>
+          {title}
+        </h2>
+        {sub && <p className="mtr-card-sub">{sub}</p>}
       </div>
-    );
-  }
+      {right}
+    </div>
+  );
 
   // --- JSX ---
   return (
-    <div className="min-h-screen bg-gray-50 p-4 md:p-8">
-      <div className="max-w-7xl mx-auto">
+    <div className="mtr-shell">
+      <div className="mtr-page">
         {!canViewFinance && (
-          <div>
-            <button
-              className="flex gap-1 text-lg text-blue-500 hover:text-blue-700"
-              onClick={() => navigate(-1)}
-            >
-              <ArrowLeft size={20} className="mt-1" /> Back
-            </button>
-          </div>
+          <button className="mtr-back" onClick={() => navigate(-1)}>
+            <ArrowLeft size={16} /> Back
+          </button>
         )}
-        {/* Header */}
-        <header className="mb-6 mt-2">
-          <div className="flex justify-between items-center flex-wrap gap-4">
-            <div>
-              <h1 className="text-3xl font-bold text-gray-900 mb-2">
-                Manager Dashboard — Team View
-              </h1>
-              {/* <p className="text-sm text-gray-600">
-                Generated: {new Date().toLocaleString()}
-              </p>
-              <p className="text-xs text-gray-500 mt-1">
-                Data for: {apiData.dateRange.startDate} to{" "}
-                {apiData.dateRange.endDate}
-              </p> */}
-              <p className="month pt-1 font-semibold text-red-500">
-                Report Month:
-                <button
-                  className="filter-toggle-btn"
-                  onClick={() => setIsFilterOpen(!isFilterOpen)}
-                >
-                  <span>
-                    {monthOptions.find((m) => m.value === appliedMonth)?.name},
-                    {appliedYear}
-                  </span>
-                </button>
-              </p>
 
-              {isFilterOpen && (
-                <div className="report-filters">
-                  <FilterListbox
-                    options={filteredMonths.map((m) => ({ value: m.value, label: m.name }))}
-                    value={selectedMonth}
-                    onChange={setSelectedMonth}
-                  />
+        {/* ---------- Header ---------- */}
+        <header className="mtr-hero">
+          <div className="mtr-hero-bg" aria-hidden="true" />
+          <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="mtr-avatar">
+                <Users size={20} />
+              </div>
+              <div className="min-w-0">
+                <p className="mtr-eyebrow">Timesheets · Team report</p>
+                <h1 className="mtr-hero-title">Manager Dashboard — Team View</h1>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <button
+                      type="button"
+                      className="mtr-chip mtr-chip-btn"
+                      onClick={() => setIsFilterOpen(!isFilterOpen)}
+                      aria-expanded={isFilterOpen}
+                      aria-haspopup="dialog"
+                      title="Change report month"
+                    >
+                      <CalendarDays size={13} />
+                      {appliedMonthName} {appliedYear}
+                      <ChevronDown
+                        size={13}
+                        className={`transition-transform ${isFilterOpen ? "rotate-180" : ""}`}
+                      />
+                    </button>
 
-                  <FilterListbox
-                    options={yearOptions.map((y) => ({ value: y, label: String(y) }))}
-                    value={selectedYear}
-                    onChange={setSelectedYear}
-                  />
-
-                  <button className="apply-btn" onClick={handleFilterApply}>
-                    Apply
-                  </button>
+                    {isFilterOpen && (
+                      <div className="mtr-popover" role="dialog" aria-label="Select report month">
+                        <div className="mb-3 flex items-center justify-between">
+                          <p className="text-sm font-bold text-slate-900">Report month</p>
+                          <button
+                            type="button"
+                            className="mtr-icon-btn"
+                            onClick={() => setIsFilterOpen(false)}
+                            aria-label="Close"
+                          >
+                            <X size={16} />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <p className="mb-1 text-xs font-semibold text-slate-500">Month</p>
+                            <FilterListbox
+                              options={filteredMonths.map((m) => ({ value: m.value, label: m.name }))}
+                              value={selectedMonth}
+                              onChange={setSelectedMonth}
+                            />
+                          </div>
+                          <div>
+                            <p className="mb-1 text-xs font-semibold text-slate-500">Year</p>
+                            <FilterListbox
+                              options={yearOptions.map((y) => ({ value: y, label: String(y) }))}
+                              value={selectedYear}
+                              onChange={setSelectedYear}
+                            />
+                          </div>
+                        </div>
+                        <div className="mt-4 flex justify-end gap-2">
+                          <Button variant="outline" size="small" onClick={() => setIsFilterOpen(false)}>
+                            Cancel
+                          </Button>
+                          <Button variant="primary" size="small" onClick={handleFilterApply}>
+                            Apply
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  {apiData.dateRange?.startDate && apiData.dateRange?.endDate && (
+                    <span className="mtr-chip">
+                      {apiData.dateRange.startDate} – {apiData.dateRange.endDate}
+                    </span>
+                  )}
                 </div>
-              )}
+              </div>
             </div>
-            <div className="flex gap-3">
-              <Button
-                variant="primary"
-                size="medium"
-                onClick={() => generateManagerPDF(apiData)}
-              >
-                Download PDF
-              </Button>
 
-              <Button
-                variant="secondary"
-                size="medium"
-                className={`${mailLoading ? "opacity-50 cursor-not-allowed" : ""}`}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="mtr-btn mtr-btn-accent"
                 onClick={sendMailPDF}
                 disabled={mailLoading}
               >
-                {mailLoading ? "Sending..." : "Send Report via Email"}
-              </Button>
+                <Mail size={15} />
+                {mailLoading ? "Sending..." : "Email Report"}
+              </button>
+              <button
+                type="button"
+                className="mtr-btn mtr-btn-light"
+                onClick={() => generateManagerPDF(apiData)}
+              >
+                <Download size={15} />
+                Download PDF
+              </button>
             </div>
           </div>
         </header>
 
-        {/* KPI Cards (clickable, scroll-enabled) */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
-          {/* 1) Team Monthly Hours -> scroll to line/daily section */}
+        {/* ---------- KPIs (click to jump to the related section) ---------- */}
+        <div className="mtr-kpis-4">
           <button
             type="button"
-            onClick={() =>
-              scrollToSection(lineSectionRef, () => {
-                // optionally, you could highlight a default week or similar
-              })
-            }
-            className="text-left bg-white rounded-xl shadow-sm p-6 hover:-translate-y-1 transition-transform focus:outline-none focus:ring-2 focus:ring-blue-300"
+            className="mtr-kpi"
+            style={KPI_TONES.navy}
+            onClick={() => scrollToSection(lineSectionRef)}
           >
-            <div className="flex justify-between items-start mb-4">
-              <div>
-                <div className="text-sm text-gray-600 font-medium mb-2">
-                  Team Monthly Hours
-                </div>
-                <div className="text-3xl font-bold text-gray-900 mb-1">
-                  {totalMonthlyHours}h
-                </div>
-                <div className="text-xs text-gray-600">
-                  Click to view daily breakdown
-                </div>
-              </div>
-              <div className="w-12 h-12 bg-blue-100 text-blue-600 rounded-lg flex items-center justify-center text-2xl">
-                ⏰
-              </div>
+            <div className="mtr-kpi-top">
+              <span className="mtr-kpi-icon"><Clock3 aria-hidden="true" /></span>
+              <p className="mtr-kpi-label">Team Monthly Hours</p>
             </div>
+            <p className="mtr-kpi-value">
+              {fmtH(totalMonthlyHours)}
+              <span className="mtr-kpi-unit">hrs</span>
+            </p>
+            <dl className="mtr-kpi-rows">
+              <div>
+                <dt><span className="mtr-kpi-dot" style={{ background: "#0A0082" }} />Billable</dt>
+                <dd>{fmtH(totalBillable)} hrs</dd>
+              </div>
+              <div>
+                <dt><span className="mtr-kpi-dot" style={{ background: "#cbd5e1" }} />Non-billable</dt>
+                <dd>{fmtH(totalNonBillable)} hrs</dd>
+              </div>
+            </dl>
+            <span className="mtr-kpi-cta">Daily breakdown <ArrowRight size={12} /></span>
           </button>
 
-          {/* 2) Active Projects -> scroll to Project Allocation */}
           <button
             type="button"
+            className="mtr-kpi"
+            style={KPI_TONES.violet}
             onClick={() => scrollToSection(projectAllocationRef)}
-            className="text-left bg-white rounded-xl shadow-sm p-6 hover:-translate-y-1 transition-transform focus:outline-none focus:ring-2 focus:ring-blue-300"
           >
-            <div className="flex justify-between items-start mb-4">
-              <div>
-                <div className="text-sm text-gray-600 font-medium mb-2">
-                  Active Projects
-                </div>
-                <div className="text-3xl font-bold text-gray-900 mb-1">
-                  {apiData.uniqueProjectCount}
-                </div>
-                <div className="text-xs text-gray-600">
-                  Click to open project allocation
-                </div>
-              </div>
-              <div className="w-12 h-12 bg-purple-100 text-purple-600 rounded-lg flex items-center justify-center text-2xl">
-                📁
-              </div>
+            <div className="mtr-kpi-top">
+              <span className="mtr-kpi-icon"><FolderKanban aria-hidden="true" /></span>
+              <p className="mtr-kpi-label">Active Projects</p>
             </div>
+            <p className="mtr-kpi-value">
+              {apiData.uniqueProjectCount ?? 0}
+              <span className="mtr-kpi-unit">
+                {apiData.uniqueProjectCount === 1 ? "project" : "projects"}
+              </span>
+            </p>
+            <dl className="mtr-kpi-rows">
+              <div>
+                <dt>With logged hours</dt>
+                <dd>{projectsWithTotals.length}</dd>
+              </div>
+              <div>
+                <dt>Team members</dt>
+                <dd>{employeeMonthlyData?.length ?? 0}</dd>
+              </div>
+            </dl>
+            <span className="mtr-kpi-cta">Project allocation <ArrowRight size={12} /></span>
           </button>
 
-          {/* 3) Project Utilization -> scroll to project-wise totals + stack */}
           <button
             type="button"
+            className="mtr-kpi"
+            style={KPI_TONES.emerald}
             onClick={() =>
-              scrollToSection(projectBarSectionRef, () => {
-                // optionally, focus a project (e.g., the first)
-                setSelectedProjectIdx(0);
-              })
+              scrollToSection(projectBarSectionRef, () => setSelectedProjectIdx(0))
             }
-            className="text-left bg-white rounded-xl shadow-sm p-6 hover:-translate-y-1 transition-transform focus:outline-none focus:ring-2 focus:ring-blue-300"
           >
-            <div className="flex justify-between items-start mb-4">
-              <div>
-                <div className="text-sm text-gray-600 font-medium mb-2">
-                  Project Utilization
-                </div>
-                <div className="text-3xl font-bold text-gray-900 mb-1">
-                  {apiData.billablePercentage.toFixed(1)}%
-                </div>
-                <div className="text-xs text-gray-600">
-                  Click to view project totals & billable split
-                </div>
-              </div>
-              <div className="w-12 h-12 bg-green-100 text-green-600 rounded-lg flex items-center justify-center text-2xl">
-                📈
-              </div>
+            <div className="mtr-kpi-top">
+              <span className="mtr-kpi-icon"><Gauge aria-hidden="true" /></span>
+              <p className="mtr-kpi-label">Project Utilization</p>
             </div>
+            <p className="mtr-kpi-value">
+              {utilization.toFixed(1)}
+              <span className="mtr-kpi-unit">%</span>
+            </p>
+            <div className="mtr-track" aria-hidden="true">
+              <span style={{ width: `${Math.min(utilization, 100)}%`, background: "#047857" }} />
+            </div>
+            <span className="mtr-kpi-cta mt-auto">Project totals &amp; billable split <ArrowRight size={12} /></span>
           </button>
 
-          {/* 4) Top Performer -> scroll to Employee Monthly Overview */}
           <button
             type="button"
+            className="mtr-kpi"
+            style={KPI_TONES.magenta}
             onClick={() => scrollToSection(employeeOverviewRef)}
-            className="text-left bg-white rounded-xl shadow-sm p-6 hover:-translate-y-1 transition-transform focus:outline-none focus:ring-2 focus:ring-blue-300"
           >
-            <div className="flex justify-between items-start mb-4">
-              <div>
-                <div className="text-sm text-gray-600 font-medium mb-2">
-                  Average Billable Percentage
-                </div>
-                <div className="text-2xl font-bold text-gray-900 mb-1">
-                  {apiData?.projectHoursSummary?.averageBillablePercentage ?? 0}{" "}
-                  %
-                </div>
-                <div className="text-xs text-gray-600">
-                  Click to view profile
-                </div>
-              </div>
-              <div className="w-12 h-12 bg-yellow-100 text-yellow-600 rounded-lg flex items-center justify-center text-2xl">
-                ⭐
-              </div>
+            <div className="mtr-kpi-top">
+              <span className="mtr-kpi-icon"><Percent aria-hidden="true" /></span>
+              <p className="mtr-kpi-label">Avg. Billable %</p>
             </div>
+            <p className="mtr-kpi-value">
+              {fmtH(avgBillable)}
+              <span className="mtr-kpi-unit">%</span>
+            </p>
+            <div className="mtr-track" aria-hidden="true">
+              <span style={{ width: `${Math.min(avgBillable, 100)}%`, background: "#B83280" }} />
+            </div>
+            <span className="mtr-kpi-cta mt-auto">Employee overview <ArrowRight size={12} /></span>
           </button>
         </div>
 
-        {/* 1️⃣ SECTION 1: Daily Contribution (KPI #1) */}
-        {/* Weekly Trend chart removed as API data is not compatible */}
-        <div ref={lineSectionRef} className="grid grid-cols-1 gap-6 mb-6">
-          {/* DAILY CONTRIBUTION */}
-          <div className="bg-white rounded-xl shadow-sm p-6 flex flex-col">
-            <h2 className="text-lg font-semibold text-gray-900 mb-1">
-              Daily Contribution
-            </h2>
-            <p className="text-xs text-gray-500 mb-4">Total hours by day</p>
-            <div className="flex-1 min-h-[200px]">
+        {/* ---------- Daily contribution + overall split ---------- */}
+        <div ref={lineSectionRef} className="mtr-grid-2-1 scroll-mt-4">
+          <div className="mtr-card">
+            {sectionHead({
+              icon: BarChart3,
+              title: "Daily Contribution",
+              sub: "Team hours by day of week. Click a bar for details.",
+            })}
+            <div className="flex-1 min-h-[240px]">
               <Bar
                 data={dailyBarData}
                 options={dailyBarOptions}
@@ -1766,27 +1904,37 @@ const ManagerMonthlyReport = () => {
               />
             </div>
           </div>
-        </div>
 
-        <div>
-          {/* OVERALL STACKED BAR - give the container a taller min height to match top charts */}
-          <div className="mt-6 mb-6">
-            <div className="flex justify-between items-center mb-3">
-              <div>
-                <div className="text-sm font-semibold">
-                  Overall Billable vs Non-Billable
-                </div>
-                <div className="text-xs text-gray-600">
-                  100% normalized total hours
-                </div>
+          <div className="mtr-card">
+            {sectionHead({
+              icon: Scale,
+              title: "Billable vs Non-billable",
+              sub: "Overall team split for the month.",
+            })}
+            <div className="grid grid-cols-2 gap-2">
+              <div className="mtr-stat">
+                <p className="mtr-stat-label">
+                  <span className="mtr-kpi-dot" style={{ background: "#0A0082" }} />
+                  Billable
+                </p>
+                <p className="mtr-stat-value">
+                  {fmtH(totalBillable)}<span>hrs</span>
+                </p>
               </div>
-              <div className="text-sm font-semibold text-gray-700">
-                {totalBillable}h billable • {totalNonBillable}h non-billable
+              <div className="mtr-stat">
+                <p className="mtr-stat-label">
+                  <span className="mtr-kpi-dot" style={{ background: "#cbd5e1" }} />
+                  Non-billable
+                </p>
+                <p className="mtr-stat-value">
+                  {fmtH(totalNonBillable)}<span>hrs</span>
+                </p>
               </div>
             </div>
-
-            {/* Taller canvas so the horizontal stacked bar is clear and aligned */}
-            <div className="min-h-[120px] h-32">
+            <p className="mt-3 text-xs text-slate-500">
+              <b className="text-[#0a174e]">{billablePct.toFixed(1)}%</b> of logged hours are billable
+            </p>
+            <div className="mt-auto h-28">
               <Bar
                 data={overallStackedData}
                 options={overallStackedOptions}
@@ -1796,485 +1944,314 @@ const ManagerMonthlyReport = () => {
           </div>
         </div>
 
-        {/* 2️⃣ SECTION 2: Project Allocation Tiles (KPI #2) */}
-        <div
-          ref={projectAllocationRef}
-          className="bg-white rounded-xl shadow-sm p-6 mb-6"
-        >
-          <div className="flex justify-between items-center mb-4">
-            <div>
-              <h2 className="text-lg font-semibold text-gray-900">
-                Project Allocation
-              </h2>
-              <p className="text-sm text-gray-600">
-                Click on any project to see which employees are working on it
-                and their hours.
-              </p>
+        {/* ---------- Project allocation ---------- */}
+        <section ref={projectAllocationRef} className="mtr-card scroll-mt-4">
+          {sectionHead({
+            icon: FolderKanban,
+            title: "Project Allocation",
+            sub: "Select a project to see who is working on it and their hours.",
+            right: (
+              <span className="mtr-badge">
+                {projectsWithTotals.length}{" "}
+                {projectsWithTotals.length === 1 ? "project" : "projects"}
+              </span>
+            ),
+          })}
+          {projectsWithTotals.length === 0 ? (
+            <div className="mtr-empty">
+              <span className="mtr-empty-icon"><FolderKanban size={18} /></span>
+              <strong>No project hours</strong>
+              No project time was logged by the team for this month.
             </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {projectsWithTotals.map((project, idx) => (
-              <div
-                key={idx}
-                tabIndex={0}
-                role="button"
-                onClick={() => showProjectAllocationDetails(project)}
-                onKeyDown={(e) =>
-                  e.key === "Enter" && showProjectAllocationDetails(project)
-                }
-                className={`p-6 rounded-xl border-2 ${
-                  selectedProjectIdx === idx
-                    ? "border-blue-500 shadow-lg"
-                    : "bg-gradient-to-br from-blue-50 to-white"
-                } hover:-translate-y-1 hover:shadow-lg cursor-pointer transition-all`}
-              >
-                <div className="text-sm font-semibold text-gray-900 mb-2 truncate">
-                  {project.project}
-                </div>
-                <div className="text-3xl font-bold text-blue-600 mb-1">
-                  {project.totalHours}h
-                </div>
-                <div className="text-xs text-gray-600 mb-3">
-                  {project.members.length} member
-                  {project.members.length > 1 ? "s" : ""}
-                </div>
-
-                <div className="flex -space-x-2">
-                  {project.members.slice(0, 3).map((m, i) => {
-                    const initials = m.name
-                      .split(" ")
-                      .map((n) => n[0])
-                      .join("");
-                    return (
-                      <div
-                        key={i}
-                        className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs font-semibold border-2 border-white"
-                      >
-                        {initials}
-                      </div>
-                    );
-                  })}
-                  {project.members.length > 3 && (
-                    <div className="w-8 h-8 rounded-full bg-gray-200 text-gray-700 flex items-center justify-center text-xs font-semibold border-2 border-white">
-                      +{project.members.length - 3}
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {projectsWithTotals.map((project, idx) => (
+                <button
+                  type="button"
+                  key={idx}
+                  onClick={() => showProjectAllocationDetails(project)}
+                  className={`mtr-tile ${selectedProjectIdx === idx ? "mtr-tile-active" : ""}`}
+                  title={project.project}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="h-2.5 w-2.5 rounded-sm shrink-0"
+                      style={{ background: project.color }}
+                    />
+                    <span className="mtr-tile-name">{project.project}</span>
+                  </div>
+                  <span className="mtr-tile-value">
+                    {fmtH(project.totalHours)}
+                    <span className="ml-1 text-xs font-semibold text-slate-500">hrs</span>
+                  </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="mtr-tile-meta">
+                      {project.members.length} member{project.members.length === 1 ? "" : "s"}
+                    </span>
+                    <div className="flex -space-x-1.5">
+                      {project.members.slice(0, 3).map((m, i) => (
+                        <span key={i} className="mtr-avatar-sm" title={m.name}>
+                          {initialsOf(m.name)}
+                        </span>
+                      ))}
+                      {project.members.length > 3 && (
+                        <span className="mtr-avatar-sm !bg-slate-100 !text-slate-600">
+                          +{project.members.length - 3}
+                        </span>
+                      )}
                     </div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
 
-        {/* 3️⃣ SECTION 3: Project-wise Charts (KPI #3) */}
-        {/* This section (Project charts) should be robustly wired to projectsWithTotals */}
-        <div
-          ref={projectBarSectionRef}
-          // className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6"
-        >
-          {/* LEFT: Project-wise Total Hours + Overall stacked bar */}
-          <div className="bg-white rounded-xl shadow-sm p-6">
-            <h2 className="text-lg font-semibold text-gray-900 mb-4">
-              Project-wise Total Hours
-            </h2>
-
-            {/* Chart area - same visual height as right side */}
-            <div className="flex-1 min-h-[200px]">
+        {/* ---------- Project-wise charts ---------- */}
+        <div ref={projectBarSectionRef} className="flex flex-col gap-4 scroll-mt-4">
+          <div className="mtr-card">
+            {sectionHead({
+              icon: BarChart3,
+              title: "Project-wise Total Hours",
+              sub: "Click a bar to see that project's member split and billable hours below.",
+            })}
+            <div className="min-h-[260px]">
               <Bar
                 ref={barRef}
                 data={totalHoursBarData}
                 options={{
                   ...totalHoursBarOptions,
-                  layout: {
-                    padding: { left: 10, right: 10, top: 12, bottom: 8 },
-                  }, // match right side
+                  layout: { padding: { left: 6, right: 6, top: 10, bottom: 4 } },
                 }}
                 onClick={(evt, elements) => handleBarClick(evt, elements)}
               />
             </div>
-
-            <p className="text-xs text-gray-500 mt-3">
-              Click a bar to drill into that project's employee contributions
-              and see billable/non-billable below.
-            </p>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6 mb-6">
-            {/* RIGHT: Donut + selected-project small card + per-project stacked bar */}
-            <div className="bg-white rounded-xl shadow-sm p-6 flex flex-col">
-              <div className="flex items-start justify-between mb-3">
-                <div>
-                  <h2 className="text-lg font-semibold text-gray-900">
-                    Project Members Contribution
-                  </h2>
-                </div>
-                {/* <div className="text-sm text-gray-600">
-                  {selectedProject ? selectedProject.project : ""}
-                </div> */}
-              </div>
-
-              {/* Chart area (same min height as left) */}
-              <div className="flex-1 min-h-[360px] relative">
-                {/* small total card top-right — visually matches left side */}
-                {selectedProject && (
-                  <div className="absolute right-4 top-4 z-20">
-                    <div className="p-2 bg-white rounded-lg shadow text-xs text-right">
-                      <div className="font-semibold">
-                        {selectedProject.project}
-                      </div>
-                      <div className="text-xs text-gray-600">Total hours</div>
-                      <div className="text-sm font-bold text-blue-600">
-                        {selectedProjectTotal}h
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <div className="h-[90%] flex items-center justify-center">
-                  <Doughnut
-                    data={donutData}
-                    options={{
-                      ...donutOptions,
-                      layout: {
-                        padding: { left: 10, right: 10, top: 12, bottom: 0 },
-                      }, // match left side
-                    }}
-                  />
-                </div>
+          <div className="mtr-grid-2">
+            <div className="mtr-card">
+              {sectionHead({
+                icon: PieChart,
+                title: "Project Members Contribution",
+                sub: selectedProject ? selectedProject.project : "No project selected",
+                right: selectedProject && (
+                  <span className="mtr-badge">{fmtH(selectedProjectTotal)} hrs total</span>
+                ),
+              })}
+              <div className="flex-1 min-h-[300px]">
+                <Doughnut
+                  data={donutData}
+                  options={{
+                    ...donutOptions,
+                    layout: { padding: { left: 8, right: 8, top: 8, bottom: 0 } },
+                  }}
+                />
               </div>
             </div>
-            <div>
-              {/* PROJECT-SPECIFIC STACKED BAR */}
-              {selectedProject && (
-                <div>
-                  <div className="flex justify-between items-center mt-8 mb-3">
-                    <div>
-                      <div className="text-lg font-semibold text-gray-900">
-                        Billable vs Non-billable
-                      </div>
-                      <div className="text-xs text-gray-600">
-                        100% normalized for{" "}
-                        <span className="font-medium">
-                          {selectedProject.project}
-                        </span>
-                      </div>
-                    </div>
-                    {/* <div className="text-sm font-semibold text-gray-700">
-                      {selectedProject.billableHours || 0}h billable •{" "}
-                      {Math.max(
-                        0,
-                        (selectedProject.totalHours || 0) -
-                          (selectedProject.billableHours || 0)
-                      ).toFixed(1)}
-                      h non-billable
-                    </div> */}
-                  </div>
-                  <div className="flex flex-col text-center mt-10">
-                    <div className="text-lg font-semibold text-gray-900 mb-2 truncate">
-                      Total Billable Hours :{" "}
-                      <span className="text-xl font-bold text-blue-600 mb-1">
-                        {selectedProject.billableHours || 0}h
-                      </span>
-                    </div>
-                    <div className="text-lg font-semibold text-gray-900 mb-2 truncate">
-                      Total Non-Billable Hours :{" "}
-                      <span className="text-xl font-bold text-blue-600 mb-1">
-                        {Math.max(
-                          0,
-                          (selectedProject.totalHours || 0) -
-                            (selectedProject.billableHours || 0),
-                        ).toFixed(1)}
-                        h
-                      </span>
-                    </div>
-                  </div>
 
-                  <div className="min-h-[120px] h-32 mt-10">
+            <div className="mtr-card">
+              {sectionHead({
+                icon: Scale,
+                title: "Billable vs Non-billable",
+                sub: selectedProject ? `For ${selectedProject.project}` : "Select a project",
+              })}
+              {selectedProject ? (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="mtr-stat">
+                      <p className="mtr-stat-label">
+                        <span className="mtr-kpi-dot" style={{ background: "#0A0082" }} />
+                        Billable
+                      </p>
+                      <p className="mtr-stat-value">
+                        {fmtH(selBillable)}<span>hrs</span>
+                      </p>
+                    </div>
+                    <div className="mtr-stat">
+                      <p className="mtr-stat-label">
+                        <span className="mtr-kpi-dot" style={{ background: "#cbd5e1" }} />
+                        Non-billable
+                      </p>
+                      <p className="mtr-stat-value">
+                        {fmtH(selNonBillable)}<span>hrs</span>
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-auto h-28 pt-4">
                     <Bar
                       data={projectStackedDataForFullWidth}
                       options={projectStackedOptionsForFullWidth}
                       onClick={handleProjectStackClick}
                     />
                   </div>
+                </>
+              ) : (
+                <div className="mtr-empty">
+                  <span className="mtr-empty-icon"><Scale size={18} /></span>
+                  <strong>No project selected</strong>
+                  Pick a project from the chart above.
                 </div>
               )}
             </div>
           </div>
         </div>
 
-        {/* 4️⃣ SECTION 4: Employee Monthly Overview (KPI #4) */}
-        {/* This section will only render if apiData.userEntriesSummary is populated */}
-        {employeeMonthlyData && employeeMonthlyData.length > 0 ? (
-          // console.log("Employee Monthly Data:", employeeMonthlyData)
-          (
-            <div
-              ref={employeeOverviewRef}
-              className="bg-white rounded-xl shadow-sm p-6 mb-6"
-            >
-              <h2 className="text-lg font-semibold text-gray-900 mb-2">
-                Employee Monthly Overview
-              </h2>
-              <p className="text-sm text-gray-600 mb-4">
-                Click on any employee to view their weekly timesheet breakdown
-              </p>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-                {employeeMonthlyData.map((employee, idx) => (
-                  <div
-                    key={idx}
-                    onClick={() => showEmployeeTimesheet(employee)}
-                    onKeyPress={(e) =>
-                      e.key === "Enter" && showEmployeeTimesheet(employee)
-                    }
-                    tabIndex={0}
-                    className={`p-6 rounded-xl text-center cursor-pointer transition-all hover:-translate-y-1 hover:shadow-lg border-2 ${getTileClass(
-                      employee.totalHours,
-                    )}`}
-                  >
-                    <div className="text-sm font-semibold text-gray-900 mb-2">
-                      {employee.userName} {/* Assuming API provides 'name' */}
-                    </div>
-                    {/* <div
-                    className={`text-3xl font-bold mb-1 ${getTileHoursColor(
-                      employee.totalHours
-                    )}`}
-                  >
-                    {employee.totalHours}h
-                  </div> */}
-                    <div className="text-xs text-gray-600">
-                      Click to View Monthly
-                    </div>
-                  </div>
-                ))}
+        {/* ---------- Employee overview ---------- */}
+        <section ref={employeeOverviewRef} className="mtr-card scroll-mt-4">
+          {sectionHead({
+            icon: Users,
+            title: "Employee Monthly Overview",
+            sub: "Select an employee to view their weekly timesheet breakdown.",
+            right: employeeMonthlyData?.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3 text-[0.7rem] text-slate-500">
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-red-500" />&lt; 140h</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-yellow-500" />140–160h</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-green-500" />160–170h</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-blue-500" />170h+</span>
               </div>
-            </div>
-          )
-        ) : (
-          <div
-            ref={employeeOverviewRef}
-            className="bg-white rounded-xl shadow-sm p-6 mb-6"
-          >
-            <h2 className="text-lg font-semibold text-gray-900 mb-2">
-              Employee Monthly Overview
-            </h2>
-            <p className="text-sm text-gray-600 mb-4">
-              Detailed employee-level monthly data is not available in this
-              report summary.
-            </p>
-          </div>
-        )}
-
-        {/* Team Insights */}
-        <div className="bg-white rounded-xl shadow-sm p-6 mb-6">
-          <h2 className="text-lg font-semibold text-gray-900 mb-6">
-            Team Insights
-          </h2>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {/* Pending Timesheets */}
-            <div className="p-5 rounded-lg bg-yellow-50 border border-yellow-200 flex flex-col justify-between">
-              <div>
-                <div className="flex items-center gap-2 mb-3">
-                  <span className="text-xl">⏱️</span>
-                  <h3 className="text-sm font-semibold text-gray-900">
-                    Pending Timesheets
-                  </h3>
-                </div>
-                <div className="mb-3">
-                  <div className="text-3xl font-bold text-yellow-600 mb-1">
-                    {state.pendingTimesheets.length}
-                  </div>
-                  <div className="text-sm text-gray-600">
-                    Awaiting submission
-                  </div>
-                </div>
-              </div>
-              <button
-                onClick={showPendingUsers}
-                className="mt-4 w-full bg-yellow-600 text-white py-2 px-4 rounded-lg text-sm font-medium hover:bg-yellow-700 transition-colors"
-              >
-                View Users
-              </button>
-            </div>
-
-            {/* Underutilized */}
-            <div className="p-5 rounded-lg bg-orange-50 border border-orange-200 flex flex-col justify-between">
-              <div>
-                <div className="flex items-center gap-2 mb-3">
-                  <span className="text-xl">📉</span>
-                  <h3 className="text-sm font-semibold text-gray-900">
-                    Underutilized
-                  </h3>
-                </div>
-                <div
-                  className={`mb-3 ${underutilized.length > 5 ? "h-24 overflow-y-auto" : ""}`}
+            ),
+          })}
+          {employeeMonthlyData && employeeMonthlyData.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+              {employeeMonthlyData.map((employee, idx) => (
+                <button
+                  type="button"
+                  key={idx}
+                  onClick={() => showEmployeeTimesheet(employee)}
+                  className="mtr-tile !flex-row !items-center !gap-3"
+                  title={employee.userName}
                 >
-                  {underutilized.length > 0 ? (
-                    <ul className="text-sm text-gray-700 space-y-1">
-                      {underutilized.map((u, idx) => (
-                        <li key={idx}>• {u.name}</li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="text-sm text-gray-600">None identified</p>
-                  )}
-                </div>
-              </div>
-              <button
-                onClick={showUnderutilizedUsers}
-                className="mt-4 w-full bg-orange-600 text-white py-2 px-4 rounded-lg text-sm font-medium hover:bg-orange-700 transition-colors"
-              >
-                View All
-              </button>
+                  <span className="relative shrink-0">
+                    <span className="mtr-avatar-sm !w-9 !h-9 !text-[0.7rem]">
+                      {initialsOf(employee.userName)}
+                    </span>
+                    <span
+                      className={`absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-current ${getTileHoursColor(employee.totalHours)}`}
+                      aria-hidden="true"
+                    />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="mtr-tile-name block">{employee.userName}</span>
+                    <span className="mtr-tile-meta">View timesheet</span>
+                  </span>
+                  <ArrowRight size={14} className="text-slate-400 shrink-0" />
+                </button>
+              ))}
             </div>
+          ) : (
+            <div className="mtr-empty">
+              <span className="mtr-empty-icon"><Users size={18} /></span>
+              <strong>No employee data</strong>
+              Employee-level monthly data is not available in this report.
+            </div>
+          )}
+        </section>
 
-            {/* Overworked */}
-            <div className="p-5 rounded-lg bg-red-50 border border-red-200 flex flex-col justify-between">
+        {/* ---------- Team insights ---------- */}
+        <section className="mtr-card">
+          {sectionHead({
+            icon: Lightbulb,
+            title: "Team Insights",
+            sub: "Capacity signals for the selected month.",
+          })}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            <div className="mtr-insight">
+              <div className="mtr-insight-head">
+                <span className="mtr-insight-icon bg-amber-50 text-amber-700"><Hourglass /></span>
+                Pending Timesheets
+              </div>
               <div>
-                <div className="flex items-center gap-2 mb-3">
-                  <span className="text-xl">📈</span>
-                  <h3 className="text-sm font-semibold text-gray-900">
-                    Overworked
-                  </h3>
-                </div>
-                <div
-                  className={`mb-3 ${overworked.length > 5 ? "h-24 overflow-y-auto" : ""}`}
-                >
-                  {overworked.length > 0 ? (
-                    <ul className="text-sm text-gray-700 space-y-1">
-                      {overworked.map((o, idx) => (
-                        <li key={idx}>• {o.name}</li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="text-sm text-gray-600">None identified</p>
-                  )}
-                </div>
+                <p className="mtr-kpi-value">{pendingCount}</p>
+                <p className="mtr-tile-meta mt-1">Awaiting submission</p>
               </div>
-              <button
-                onClick={showOverworkedUsers}
-                className="mt-4 w-full bg-red-600 text-white py-2 px-4 rounded-lg text-sm font-medium hover:bg-red-700 transition-colors"
-              >
-                View All
+              <button type="button" onClick={showPendingUsers} className="mtr-link-btn">
+                View users <ArrowRight size={12} />
               </button>
             </div>
 
-            {/* Key Actions */}
-            <div className="p-5 rounded-lg bg-blue-50 border border-blue-200">
-              <div className="flex items-center gap-2 mb-3">
-                <span className="text-xl">💡</span>
-                <h3 className="text-sm font-semibold text-gray-900">
-                  Key Actions
-                </h3>
+            <div className="mtr-insight">
+              <div className="mtr-insight-head">
+                <span className="mtr-insight-icon bg-slate-100 text-slate-600"><TrendingDown /></span>
+                Underutilized
+                <span className="mtr-badge ml-auto">{underutilized.length}</span>
               </div>
-              <ul className="text-sm text-gray-700 space-y-2">
+              {underutilized.length > 0 ? (
+                <ul className="mtr-insight-list">
+                  {underutilized.map((u, idx) => (
+                    <li key={idx}><span className="truncate">{u.name}</span></li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mtr-tile-meta">None identified</p>
+              )}
+              <button type="button" onClick={showUnderutilizedUsers} className="mtr-link-btn">
+                View all <ArrowRight size={12} />
+              </button>
+            </div>
+
+            <div className="mtr-insight">
+              <div className="mtr-insight-head">
+                <span className="mtr-insight-icon bg-rose-50 text-rose-700"><TrendingUp /></span>
+                Overworked
+                <span className="mtr-badge ml-auto">{overworked.length}</span>
+              </div>
+              {overworked.length > 0 ? (
+                <ul className="mtr-insight-list">
+                  {overworked.map((o, idx) => (
+                    <li key={idx}><span className="truncate">{o.name}</span></li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mtr-tile-meta">None identified</p>
+              )}
+              <button type="button" onClick={showOverworkedUsers} className="mtr-link-btn">
+                View all <ArrowRight size={12} />
+              </button>
+            </div>
+
+            <div className="mtr-insight !bg-[#f8f9fc]">
+              <div className="mtr-insight-head">
+                <span className="mtr-insight-icon bg-[#0A0082]/[0.08] text-[#0A0082]"><Lightbulb /></span>
+                Key Actions
+              </div>
+              <ul className="mtr-insight-list !max-h-none">
                 {underutilized.length > 0 && (
-                  <li>
-                    • Review capacity for {underutilized.length} member(s)
-                  </li>
+                  <li>Review capacity for {underutilized.length} member(s)</li>
                 )}
                 {overworked.length > 0 && (
-                  <li>
-                    • Redistribute workload for {overworked.length} member(s)
-                  </li>
+                  <li>Redistribute workload for {overworked.length} member(s)</li>
                 )}
-                {state.pendingTimesheets.length > 0 && (
-                  <li>
-                    • Follow up on {state.pendingTimesheets.length} missing
-                    timesheet(s)
-                  </li>
+                {pendingCount > 0 && (
+                  <li>Follow up on {pendingCount} missing timesheet(s)</li>
                 )}
-                {underutilized.length === 0 &&
-                  overworked.length === 0 &&
-                  state.pendingTimesheets.length === 0 && (
-                    <li>
-                      • Team capacity is well-balanced — continue monitoring
-                      trends
-                    </li>
-                  )}
+                {underutilized.length === 0 && overworked.length === 0 && pendingCount === 0 && (
+                  <li>Team capacity is well-balanced — keep monitoring trends</li>
+                )}
               </ul>
             </div>
           </div>
-        </div>
+        </section>
 
-        {/* Footer */}
-        {/* <footer className="bg-gray-100 rounded-xl p-6 text-center">
-          <p className="text-xs text-gray-600">
-            <strong className="text-gray-900">
-              Manager Dashboard — Team View
-            </strong>{" "}
-            • Generated on {new Date().toLocaleString()}
-          </p>
-          <p className="text-xs text-gray-500 mt-2">
-            Confidential • For internal management use only
-          </p>
-        </footer> */}
-        <footer>
-          <div className="notes-card">
-            <h4>Report Notes</h4>
-            <ul>
-              <li>
-                <strong>Billable Hours:</strong> Total hours spent by team
-                members on tasks classified as billable across all assigned
-                projects.
-              </li>
-              <li>
-                <strong>Non-Billable Hours:</strong> Total hours logged on tasks
-                marked as non-billable across all projects.
-              </li>
-              <li>
-                <strong>Total Hours:</strong> Sum of Billable Hours +
-                Non-Billable Hours.
-              </li>
-              <li>
-                <strong>Billable Utilization (%):</strong> (Billable Hours ÷
-                Total Hours) × 100.
-              </li>
-              <li>
-                <strong>Minimum Monthly Hours Requirement:</strong> 176 hours
-                per employee (22 working days × 8 hours/day).
-              </li>
-              <li>
-                <strong>Active Projects:</strong> Count of all projects that had
-                at least one time entry in the selected month.
-              </li>
-              <li>
-                <strong>Project Allocation Hours:</strong> Total number of hours
-                contributed to each project by all assigned team members.
-              </li>
-              <li>
-                <strong>Daily Contribution:</strong> Distribution of total hours
-                logged by the team for each day of the selected month.
-              </li>
-              <li>
-                <strong>Billable vs Non-Billable (Overall):</strong> Normalized
-                ratio showing how the team's total hours split across billable
-                and non-billable work.
-              </li>
-              <li>
-                <strong>Underutilized Employees:</strong> Team members whose
-                logged hours are below the expected minimum monthly threshold.
-              </li>
-              <li>
-                <strong>Overworked Employees:</strong> Team members whose hours
-                exceed acceptable capacity (e.g., &gt; 176 hours/month).
-              </li>
-              <li>
-                <strong>Pending Timesheets:</strong> Number of employees who
-                have not submitted timesheets for last 15 days within the
-                selected month.
-              </li>
-              <li>
-                <strong>Billing Data Accuracy:</strong> Hours in this report are
-                based on submitted timesheets only;
-              </li>
-              <li>
-                <strong>Average Billable Percentage:</strong> Average of the
-                billable percentage values of all projects for the selected
-                month.
-              </li>
-            </ul>
-          </div>
-        </footer>
+        {/* ---------- Notes ---------- */}
+        <details className="mtr-card mtr-notes">
+          <summary>
+            <span className="mtr-card-title">
+              <span className="mtr-card-title-icon">
+                <Info aria-hidden="true" />
+              </span>
+              Report notes &amp; definitions
+            </span>
+            <ChevronDown size={18} className="mtr-notes-chevron" />
+          </summary>
+          <dl className="mt-4 border-t border-slate-100 pt-4 grid gap-x-10 gap-y-3.5 md:grid-cols-2">
+            {MANAGER_REPORT_NOTES.map(([term, desc]) => (
+              <div key={term} className="border-l-2 border-slate-200 pl-3">
+                <dt>{term}</dt>
+                <dd>{desc}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
       </div>
 
       {/* Employee Timesheet Modal (richer per-day layout) */}
@@ -2293,12 +2270,12 @@ const ManagerMonthlyReport = () => {
           const StatusBadge = ({ status, approvers }) => (
             <div className="flex items-center gap-2">
               <span
-                className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                className={`mtr-pill ${
                   status.toLowerCase() === "submitted"
-                    ? "bg-yellow-100 text-yellow-800"
+                    ? "bg-amber-50 text-amber-700"
                     : status.toLowerCase() === "approved"
-                      ? "bg-green-100 text-green-800"
-                      : "bg-red-100 text-red-800"
+                      ? "bg-emerald-50 text-emerald-700"
+                      : "bg-rose-50 text-rose-700"
                 }`}
               >
                 {status || "Draft"}
@@ -2314,50 +2291,55 @@ const ManagerMonthlyReport = () => {
 
           return (
             <div
-              className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
+              className="mtr-modal-backdrop"
               onClick={() => closeEmployeeTimesheet()}
             >
               <div
-                className="bg-white rounded-2xl shadow-2xl max-w-6xl w-full max-h-[90vh] overflow-y-auto"
+                className="mtr-modal max-w-6xl"
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className="p-6 border-b border-gray-200 flex flex-col md:flex-row justify-between items-start md:items-center sticky top-0 bg-white z-30">
-                  <div>
-                    <h3 className="text-2xl font-bold text-gray-900">
-                      {selectedEmployee.userName} - Monthly Timesheet
+                <div className="mtr-modal-head">
+                  <div className="min-w-0">
+                    <p className="mtr-eyebrow">Monthly timesheet</p>
+                    <h3 className="mtr-modal-title truncate">
+                      {selectedEmployee.userName}
                     </h3>
                   </div>
-                  <div className="flex items-center gap-3 mt-4 md:mt-0">
-                    <button
-                      onClick={() => closeEmployeeTimesheet()}
-                      className="w-10 h-10 bg-gray-100 hover:bg-gray-200 rounded-full flex items-center justify-center text-gray-600 text-2xl transition-colors"
-                      aria-label="Close timesheet"
-                    >
-                      ×
-                    </button>
-                  </div>
+                  <button
+                    onClick={() => closeEmployeeTimesheet()}
+                    className="mtr-icon-btn"
+                    aria-label="Close timesheet"
+                  >
+                    <X size={18} />
+                  </button>
                 </div>
 
-                <div className="p-6 space-y-6">
+                <div className="p-5 space-y-4 bg-[#f8f9fc]">
                   {/* summary top cards */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div className="p-4 bg-gray-50 rounded-lg">
-                      <div className="text-xs text-gray-600">Total Hours</div>
-                      <div className="text-2xl font-bold text-gray-900">
-                        {selectedEmployee.totalHours}h
-                      </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="mtr-stat !bg-white">
+                      <p className="mtr-stat-label">Total hours</p>
+                      <p className="mtr-stat-value">
+                        {selectedEmployee.totalHours}<span>hrs</span>
+                      </p>
                     </div>
-                    <div className="p-4 bg-gray-50 rounded-lg">
-                      <div className="text-xs text-gray-600">Billable</div>
-                      <div className="text-2xl font-bold text-green-600">
-                        {selectedEmployee.billableHours}h
-                      </div>
+                    <div className="mtr-stat !bg-white">
+                      <p className="mtr-stat-label">
+                        <span className="mtr-kpi-dot" style={{ background: "#0A0082" }} />
+                        Billable
+                      </p>
+                      <p className="mtr-stat-value">
+                        {selectedEmployee.billableHours}<span>hrs</span>
+                      </p>
                     </div>
-                    <div className="p-4 bg-gray-50 rounded-lg">
-                      <div className="text-xs text-gray-600">Non-Billable</div>
-                      <div className="text-2xl font-bold text-gray-700">
-                        {selectedEmployee.nonBillableHours}h
-                      </div>
+                    <div className="mtr-stat !bg-white">
+                      <p className="mtr-stat-label">
+                        <span className="mtr-kpi-dot" style={{ background: "#cbd5e1" }} />
+                        Non-billable
+                      </p>
+                      <p className="mtr-stat-value">
+                        {selectedEmployee.nonBillableHours}<span>hrs</span>
+                      </p>
                     </div>
                   </div>
 
@@ -2379,27 +2361,27 @@ const ManagerMonthlyReport = () => {
                       return (
                         <div
                           key={wIdx}
-                          className="p-4 bg-white rounded-xl shadow-sm border"
+                          className="mtr-card"
                         >
                           {/* Week Header */}
                           <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 gap-3">
                             <div>
-                              <div className="text-lg font-semibold text-blue-900">
+                              <div className="text-sm font-bold text-[#0a174e]">
                                 Week {week.weekId}{" "}
-                                <span className="text-sm font-semibold text-black">
-                                  ({week.startDate} to {week.endDate})
+                                <span className="font-medium text-slate-500">
+                                  · {week.startDate} to {week.endDate}
                                 </span>
                               </div>
-                              <div className="text-sm text-gray-500">
+                              <div className="text-xs text-slate-500 mt-0.5">
                                 Week total:{" "}
-                                <span className="font-semibold text-gray-700">
-                                  {week.totalHours}h
+                                <span className="font-semibold text-[#0A0082]">
+                                  {week.totalHours} hrs
                                 </span>
                               </div>
                             </div>
 
                             <div className="flex items-center gap-3">
-                              <div className="text-sm text-gray-500">
+                              <div className="text-xs text-slate-500">
                                 Entries:{" "}
                                 <span className="font-semibold">
                                   {allWeekEntries.length}
@@ -2407,14 +2389,13 @@ const ManagerMonthlyReport = () => {
                               </div>
                               {/* Weekly Status Badge */}
                               <span
-                                className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                                className={`mtr-pill ${
                                   week.weeklyStatus === "APPROVED"
-                                    ? "bg-green-100 text-green-800"
+                                    ? "bg-emerald-50 text-emerald-700"
                                     : week.weeklyStatus === "REJECTED"
-                                      ? "bg-red-100 text-red-800"
-                                      : "bg-yellow-100 text-yellow-800"
-                                }
-                                `}
+                                      ? "bg-rose-50 text-rose-700"
+                                      : "bg-amber-50 text-amber-700"
+                                }`}
                               >
                                 {week.weeklyStatus}
                               </span>
@@ -2422,7 +2403,7 @@ const ManagerMonthlyReport = () => {
                           </div>
 
                           {/* Per-entry list */}
-                          <div className="space-y-4">
+                          <div className="space-y-2.5">
                             {allWeekEntries.length > 0 ? (
                               allWeekEntries.map((entry, eIdx) => {
                                 // 2. MAP DATA: Use the specific keys from your API response
@@ -2457,7 +2438,7 @@ const ManagerMonthlyReport = () => {
                                 return (
                                   <div
                                     key={eIdx}
-                                    className="bg-gray-50 rounded-lg p-3 border-l-4 border-blue-600"
+                                    className="rounded-lg p-3 border border-[#e8ebf2] border-l-[3px] border-l-[#0A0082] bg-white"
                                   >
                                     <div className="flex justify-between items-center mb-3">
                                       <div>
@@ -2470,8 +2451,8 @@ const ManagerMonthlyReport = () => {
                                       </div>
 
                                       <div className="flex items-center gap-4">
-                                        <div className="text-sm font-bold text-blue-600">
-                                          {hours}h
+                                        <div className="text-sm font-bold text-[#0A0082] tabular-nums">
+                                          {hours} hrs
                                         </div>
                                         <StatusBadge
                                           status={status}
@@ -2481,7 +2462,7 @@ const ManagerMonthlyReport = () => {
                                     </div>
 
                                     {/* Details Grid */}
-                                    <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center text-sm text-gray-700">
+                                    <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center text-xs text-slate-700">
                                       <div className="md:col-span-3">
                                         <div className="text-xs text-gray-500">
                                           Project
@@ -2528,7 +2509,7 @@ const ManagerMonthlyReport = () => {
 
                                       {/* Description Row */}
                                       {description && (
-                                        <div className="md:col-span-12 mt-3 text-xs text-gray-600 bg-white p-3 rounded border">
+                                        <div className="md:col-span-12 mt-2 text-xs text-slate-600 bg-[#f8f9fc] p-2.5 rounded-md border border-[#eef0f5]">
                                           <span className="font-semibold">
                                             Description:{" "}
                                           </span>{" "}
@@ -2553,7 +2534,7 @@ const ManagerMonthlyReport = () => {
                   <div className="flex justify-end">
                     <button
                       onClick={closeEmployeeTimesheet}
-                      className="px-4 py-2 bg-blue-600 text-white rounded"
+                      className="mtr-btn mtr-btn-accent"
                     >
                       Close
                     </button>
@@ -2567,26 +2548,28 @@ const ManagerMonthlyReport = () => {
       {/* User List Modal */}
       {userListModal.isOpen && (
         <div
-          className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
+          className="mtr-modal-backdrop"
           onClick={() => closeUserList()}
         >
           <div
-            className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"
+            className="mtr-modal max-w-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-8 border-b border-gray-200 flex justify-between items-center sticky top-0 bg-white">
-              <h3 className="text-2xl font-bold text-gray-900">
-                {userListModal.title}
-              </h3>
+            <div className="mtr-modal-head">
+              <h3 className="mtr-modal-title">{userListModal.title}</h3>
               <button
                 onClick={() => closeUserList()}
-                className="w-10 h-10 bg-gray-100 hover:bg-gray-200 rounded-full flex items-center justify-center text-gray-600 text-2xl transition-colors"
+                className="mtr-icon-btn"
+                aria-label="Close"
               >
-                ×
+                <X size={18} />
               </button>
             </div>
-            <div className="p-8">
-              <div className="space-y-3">
+            <div className="p-4">
+              {userListModal.users.length === 0 && (
+                <p className="py-6 text-center text-sm text-slate-500">No users to show.</p>
+              )}
+              <div className="space-y-2">
                 {userListModal.users.map((user, idx) => {
                   const initials = user.name
                     .split(" ")
@@ -2595,24 +2578,24 @@ const ManagerMonthlyReport = () => {
                   return (
                     <div
                       key={idx}
-                      className="flex justify-between items-center p-4 bg-gray-50 rounded-lg"
+                      className="flex justify-between items-center gap-3 px-3 py-2.5 rounded-lg border border-[#eef0f5] hover:bg-[#f8f9fc]"
                     >
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 bg-blue-600 text-white rounded-full flex items-center justify-center font-semibold text-sm">
+                        <div className="mtr-avatar-sm !w-9 !h-9 !text-[0.7rem]">
                           {initials}
                         </div>
                         <div>
-                          <div className="text-sm font-semibold text-gray-900">
+                          <div className="text-sm font-semibold text-[#0a174e]">
                             {user.name}
                           </div>
-                          <div className="text-xs text-gray-600">
+                          <div className="text-xs text-slate-500">
                             {user.meta}
                           </div>
                         </div>
                       </div>
                       {user.hours !== null && (
-                        <div className="text-base font-bold text-blue-600">
-                          {user.hours}h
+                        <div className="text-sm font-bold text-[#0A0082] tabular-nums">
+                          {user.hours} hrs
                         </div>
                       )}
                     </div>

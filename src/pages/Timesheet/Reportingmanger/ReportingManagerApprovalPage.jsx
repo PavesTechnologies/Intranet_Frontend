@@ -1,10 +1,14 @@
 import React, { useEffect, useState, useRef } from "react";
 import ReportingManagerApprovalTable from "./ReportingManagerApprovalTable";
-import FilterListbox from "../../../components/filter/FilterListbox";
 import { useMemo } from "react";
 import LoadingSpinner from "../../../components/LoadingSpinner";
-import Button from "../../../components/Button/Button";
-import { ArrowLeft } from "lucide-react";
+import { UserCheck } from "lucide-react";
+import {
+  ApprovalBanner,
+  ApprovalFilterBar,
+  QueuePanel,
+  QueueStats,
+} from "../components/ApprovalChrome";
 import { useNavigate } from "react-router-dom";
 import api from "../../../api/axiosInstance";
 import { toast } from "react-toastify";
@@ -184,142 +188,62 @@ const ReportingManagerApprovalPage = () => {
   }
 
   return (
-    <div className="max-w-7xl mx-auto p-6">
-      <div className="flex justify-between items-center gap-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            onClick={() => navigate(-1)}
-            className="p-2 bg-white border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-100 transition shadow-sm shrink-0"
-          >
-            <ArrowLeft size={18} />
-          </button>
-          <h1 className="text-3xl font-bold text-gray-900 mb-2">
-            Reporting Manager Approvals
-          </h1>
-        </div>
-
-        <MonthScopeSelect
-          options={monthOptions}
-          value={monthKey}
-          onChange={setMonthKey}
-          disabled={reloading}
-        />
-      </div>
-
-      {/* ✅ Filter Header */}
-      {/* <div className="bg-white border border-gray-200 p-4 rounded-xl shadow-sm flex flex-wrap items-center gap-3 mb-6">
-        <input
-          type="text"
-          placeholder="Search by user,description,location..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="flex-1 min-w-[220px] px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700 placeholder-gray-400"
-        />
-
-        <input
-          type="date"
-          value={selectedDate}
-          onChange={(e) => setSelectedDate(e.target.value)}
-          className="px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700"
-        />
-
-        <FilterListbox
-          options={[
-            { value: "All", label: "All" },
-            { value: "Submitted", label: "Submitted" },
-            { value: "Approved", label: "Approved" },
-            { value: "Rejected", label: "Rejected" },
-          ]}
-          value={statusFilter}
-          onChange={setStatusFilter}
-        />
-
-        <FilterListbox
-          options={[
-            { value: "All Users", label: "All Users" },
-            ...[...new Set(groupedTimesheets.map((item) => item.userName?.trim()))].filter(Boolean).map((user) => ({ value: user, label: user })),
-          ]}
-          value={userFilter}
-          onChange={setUserFilter}
-        />
-
-        <Button
-          variant="destructive"
-          size="medium"
-          onClick={handleResetFilters}
-        // className="bg-red-500 hover:bg-red-600 text-white font-medium px-5 py-2.5 rounded-full transition-colors"
-        >
-          Reset
-        </Button>
-      </div> */}
-      <div className="bg-white border border-gray-200 p-4 rounded-xl shadow-sm flex flex-row items-center gap-3 mb-6">
-        {/* Search - flex-1 allows it to grow, min-w prevents it from getting too small */}
-        <input
-          type="text"
-          placeholder="Search by user, description, location..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="flex-1 min-w-[250px] px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700 placeholder-gray-400"
-        />
-
-        {/* Date - shrink-0 keeps it at its natural size */}
-        <input
-          type="date"
-          value={selectedDate}
-          onChange={(e) => setSelectedDate(e.target.value)}
-          className="shrink-0 px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700"
-        />
-
-        {/* Status Dropdown - Wider container */}
-        <div className="shrink-0 min-w-[120px]">
-          <FilterListbox
-            options={[
-              { value: "All", label: "All Statuses" },
-              { value: "Submitted", label: "Submitted" },
-              { value: "Approved", label: "Approved" },
-              { value: "Rejected", label: "Rejected" },
-            ]}
-            value={statusFilter}
-            onChange={setStatusFilter}
+    <div className="mx-auto max-w-7xl px-6 pb-6 pt-3">
+      <ApprovalBanner
+        icon={UserCheck}
+        eyebrow="Timesheets · Reporting manager view"
+        title="Reporting Manager Approvals"
+        detail={`Review internal timesheets from the people who report to you for ${monthLabel}.`}
+        actions={
+          <MonthScopeSelect
+            options={monthOptions}
+            value={monthKey}
+            onChange={setMonthKey}
+            disabled={reloading}
           />
-        </div>
-
-        {/* User Dropdown - Even wider for names */}
-        <div className="shrink-0 min-w-[150px]">
-          <FilterListbox
-            options={[
-              { value: "All Users", label: "All Users" },
-              ...userOptions.map((user) => ({ value: user, label: user })),
-            ]}
-            value={userFilter}
-            onChange={setUserFilter}
-          />
-        </div>
-
-        {/* Reset Button */}
-        <Button
-          variant="destructive"
-          size="medium"
-          onClick={handleResetFilters}
-          className="shrink-0 whitespace-nowrap"
-        >
-          Reset
-        </Button>
-      </div>
-
-      {/* ✅ Timesheet Table */}
-      <ReportingManagerApprovalTable
-        loading={loading || reloading}
-        groupedData={filteredTimesheets}
-        statusFilter={statusFilter}
-        ref={entriesTableRef}
-        onRefresh={handleTableRefresh}
-        emptyMessage={
-          groupedTimesheets.length === 0
-            ? `No timesheets were submitted for ${monthLabel}.`
-            : `Every timesheet for ${monthLabel} has already been approved.`
         }
       />
+
+      <QueueStats
+        data={groupedTimesheets}
+        periodLabel={monthLabel}
+        activeStatus={statusFilter}
+        onSelect={setStatusFilter}
+      />
+
+      <QueuePanel
+        subtitle={`Weeks that still need a decision for ${monthLabel}.`}
+        count={filteredTimesheets.length}
+        filters={
+          <ApprovalFilterBar
+            embedded
+            searchTerm={searchTerm}
+            onSearch={setSearchTerm}
+            selectedDate={selectedDate}
+            onDate={setSelectedDate}
+            statusFilter={statusFilter}
+            onStatus={setStatusFilter}
+            userFilter={userFilter}
+            onUser={setUserFilter}
+            userOptions={userOptions}
+            onReset={handleResetFilters}
+          />
+        }
+      >
+        {/* Timesheet Table */}
+        <ReportingManagerApprovalTable
+          loading={loading || reloading}
+          groupedData={filteredTimesheets}
+          statusFilter={statusFilter}
+          ref={entriesTableRef}
+          onRefresh={handleTableRefresh}
+          emptyMessage={
+            groupedTimesheets.length === 0
+              ? `No timesheets were submitted for ${monthLabel}.`
+              : `Every timesheet for ${monthLabel} has already been approved.`
+          }
+        />
+      </QueuePanel>
     </div>
   );
 };
