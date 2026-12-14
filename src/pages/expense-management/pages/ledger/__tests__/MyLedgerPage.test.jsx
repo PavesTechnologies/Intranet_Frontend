@@ -23,7 +23,8 @@ const ledger = (entries) => ({
 
 // The table rows only (the mobile card list repeats each entry as an <li>).
 const tableRows = (container) => [...container.querySelectorAll("tr[data-direction]")];
-const renderPage = () => render(<MemoryRouter><MyLedgerPage /></MemoryRouter>);
+// The page opens on "How it works"; these tests are about the ledger, so they open the data view.
+const renderPage = (entry = "/expense-management/ledger/my?view=data") => render(<MemoryRouter initialEntries={[entry]}><MyLedgerPage /></MemoryRouter>);
 
 describe("MyLedgerPage", () => {
   beforeEach(() => {
@@ -128,7 +129,7 @@ describe("Team Ledger (Finance)", () => {
     ledgerApi.getTeamLedger.mockResolvedValue({ data: { data: { ...ledger(TEAM), totalIn: 13700, totalOut: 1500, closingBalance: 12200 } } });
   });
 
-  const renderTeam = () => render(<MemoryRouter><MyLedgerPage mode="team" /></MemoryRouter>);
+  const renderTeam = (entry = "/expense-management/ledger/team?view=data") => render(<MemoryRouter initialEntries={[entry]}><MyLedgerPage mode="team" /></MemoryRouter>);
   const whose = (container) => [...container.querySelectorAll("tr [data-whose]")].map((n) => n.textContent);
 
   it("says in words whose money each line is, and who processed it", async () => {
@@ -201,5 +202,33 @@ describe("whoseMoney", () => {
     expect(whoseMoney(TEAM[3], true)).toBe("Deducted from your salary");
     expect(whoseMoney({ type: "SETTLED_FROM_ADVANCE", employeeName: "Ravi Kumar" })).toBe("Ravi Kumar's bills settled from advance");
     expect(whoseMoney({ type: "ADVANCE_RETURNED" }, true)).toBe("Advance returned by you");
+  });
+});
+
+describe("Ledger: How it works view", () => {
+  beforeEach(() => {
+    ledgerApi.getMyLedger.mockReset();
+    ledgerApi.getMyLedger.mockResolvedValue({ data: { data: ledger(ENTRIES) } });
+    ledgerApi.getTeamLedger.mockReset();
+    ledgerApi.getTeamLedger.mockResolvedValue({ data: { data: ledger(ENTRIES) } });
+  });
+
+  it("opens on the guide, hides the period picker, and switches to the ledger", async () => {
+    render(<MemoryRouter initialEntries={["/expense-management/ledger/my"]}><MyLedgerPage /></MemoryRouter>);
+
+    expect(screen.getByRole("heading", { name: "Get started with your Ledger" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "How It Works" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("From date")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: /My Ledger/ }));
+    expect(await screen.findByLabelText("From date")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Get started with your Ledger" })).toBeNull();
+  });
+
+  it("explains the team views to Finance", () => {
+    render(<MemoryRouter initialEntries={["/expense-management/ledger/team"]}><MyLedgerPage mode="team" /></MemoryRouter>);
+
+    expect(screen.getByRole("heading", { name: "Get started with the Team Ledger" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Team views/ })).toBeInTheDocument();
   });
 });

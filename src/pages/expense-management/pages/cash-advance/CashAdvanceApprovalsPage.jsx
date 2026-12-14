@@ -6,11 +6,16 @@ import SearchInput from "@/components/filter/Searchbar";
 import FormSelect from "@/components/forms/FormSelect";
 
 import CashAdvanceApprovalsList from "@/pages/expense-management/approval-engine/components/CashAdvanceApprovalsList";
+import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
+import CashAdvanceApprovalsGuide from "@/pages/expense-management/pages/cash-advance/CashAdvanceApprovalsGuide";
 
 export default function CashAdvanceApprovalsPage() {
   const [activeTab, setActiveTab] = useState("pending");
   const [reloadKey] = useState(0);
   const [searchTerm, setSearchTerm] = useState("");
+  // "How it works" (the default) or the requests (?view=data).
+  const [view, setView] = usePageView();
+  const showGuide = view === PAGE_VIEWS.GUIDE;
 
   const breadcrumbs = [
     {
@@ -42,7 +47,7 @@ export default function CashAdvanceApprovalsPage() {
   ];
 
   return (
-    <div className="space-y-3 p-4 sm:p-6">
+    <div className="space-y-3">
       <Breadcrumb items={breadcrumbs} />
 
       <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
@@ -56,7 +61,13 @@ export default function CashAdvanceApprovalsPage() {
             your team.
           </p>
         </div>
+        <PageViewToggle view={view} onChange={setView} dataLabel="Requests" />
       </div>
+
+      {showGuide ? (
+        <CashAdvanceApprovalsGuide onReview={() => setView(PAGE_VIEWS.DATA)} />
+      ) : (
+      <>
 
       <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-4">
@@ -105,6 +116,8 @@ export default function CashAdvanceApprovalsPage() {
         activeTab={activeTab}
         searchTerm={searchTerm}
       />
+      </>
+      )}
     </div>
   );
 }
