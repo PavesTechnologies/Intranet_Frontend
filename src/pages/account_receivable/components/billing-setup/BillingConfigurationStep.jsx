@@ -590,6 +590,12 @@ function TimeAndMaterialForm({
     includeBaseRateInInvoice: value.includeBaseRateInInvoice !== undefined
       ? value.includeBaseRateInInvoice !== false
       : value.includeInInvoice !== false,
+    // `standardRate` is rebuilt field-by-field from `value`, so any key not
+    // listed here is silently dropped. `saving` is written by saveStandardRate
+    // via update({ ...standardRate, saving: true }) — without this line it
+    // never survives the round-trip and the Save/Update button's spinner
+    // never appears.
+    saving: Boolean(value.saving),
     discountPeriods,
   };
 
@@ -2379,9 +2385,17 @@ function TimeAndMaterialForm({
                   size="small"
                   onClick={saveStandardRate}
                   loading={Boolean(standardRate.saving)}
-                  loadingText="Saving..."
+                  loadingText={standardRate.rateCardId ? "Updating..." : "Saving..."}
                 >
-                  <Check className="h-4 w-4" /> Save Rate Card
+                  {standardRate.rateCardId ? (
+                    <>
+                      <Pencil className="h-4 w-4" /> Update Rate Card
+                    </>
+                  ) : (
+                    <>
+                      <Check className="h-4 w-4" /> Save Rate Card
+                    </>
+                  )}
                 </Button>
               </div>
             )}
@@ -3063,9 +3077,17 @@ function TimeAndMaterialForm({
                                 size="small"
                                 onClick={() => saveRow(index)}
                                 loading={Boolean(item.saving)}
-                                loadingText="Saving role..."
+                                loadingText={item.rateCardId ? "Updating role..." : "Saving role..."}
                               >
-                                <Check className="h-4 w-4" /> Save Role & Schedule
+                                {item.rateCardId ? (
+                                  <>
+                                    <Pencil className="h-4 w-4" /> Update Role & Schedule
+                                  </>
+                                ) : (
+                                  <>
+                                    <Check className="h-4 w-4" /> Save Role & Schedule
+                                  </>
+                                )}
                               </Button>
                             </div>
                           )}
