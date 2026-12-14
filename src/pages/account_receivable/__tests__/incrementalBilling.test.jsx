@@ -35,6 +35,44 @@ const batch = (seq, overrides = {}) => ({
   ...overrides,
 });
 
+// Shape of BilledSourceClaimDto: what holds one already-claimed timesheet.
+const claim = (overrides = {}) => ({
+  sourceReferenceId: "160",
+  snapshotId: "00000000-0000-4000-8000-0000000000a1",
+  snapshotNumber: "BS-0001",
+  snapshotStatus: "READY_FOR_TAX",
+  batchSequence: 1,
+  billingConfigurationId: CONFIG_ID,
+  billingPeriodStart: "2026-11-04",
+  billingPeriodEnd: "2026-11-10",
+  invoiceId: null,
+  invoiceNumber: null,
+  invoiceStatus: null,
+  invoiced: false,
+  sentToClient: false,
+  releasable: true,
+  ...overrides,
+  // The backend derives these from the invoice; keep a fixture honest about them.
+  ...(overrides.invoiceId
+    ? {
+        invoiced: true,
+        sentToClient: overrides.invoiceStatus === "SENT",
+        releasable: false,
+      }
+    : {}),
+});
+
+// Shape of BilledTimesheetDto.
+const billedTimesheet = (sourceReferenceId, workDate, overrides = {}) => ({
+  sourceReferenceId,
+  resourceId: 5100013,
+  employee: "Ajay Bhukya",
+  workDate,
+  hours: 9,
+  claim: claim({ sourceReferenceId }),
+  ...overrides,
+});
+
 // Shape of BillingPeriodAcquisitionDto.
 const period = (overrides = {}) => ({
   periodNumber: 2,
@@ -54,6 +92,7 @@ const period = (overrides = {}) => ({
   readiness: "READY",
   blockingReasons: [],
   batches: [],
+  billedTimesheets: [],
   ...overrides,
 });
 
@@ -231,6 +270,102 @@ describe("IncrementalBillingPanel", () => {
 
   it("offers no invoice action for a cancelled batch", () => {
     expect(getBatchInvoiceAction(batch(1, { snapshotStatus: "CANCELLED" }))).toBeNull();
+  });
+
+  /**
+   * A week routinely holds days already claimed and days still to acquire. The claimed half used to be
+   * a bare count; it now says which day is held by what, and whether that claim can still be undone.
+   */
+  it("shows the claimed days of a period with what holds each one", () => {
+    renderPanel([
+      period({
+        readiness: "NO_NEW_ITEMS",
+        hasNewItems: false,
+        newTimesheetCount: 0,
+        previouslyAcquired: true,
+        billedTimesheets: [
+          billedTimesheet("160", "2026-11-04", {
+            claim: claim({
+              snapshotNumber: "BS-0001",
+              snapshotStatus: "INVOICED",
+              invoiceId: "inv-1",
+              invoiceNumber: "INV-001",
+              invoiceStatus: "SENT",
+            }),
+          }),
+          billedTimesheet("161", "2026-11-05", {
+            claim: claim({ snapshotNumber: "BS-0002", snapshotStatus: "READY_FOR_TAX" }),
+          }),
+        ],
+      }),
+    ]);
+
+    const panel = screen.getByLabelText("Already claimed timesheets");
+    expect(panel).toHaveTextContent(/Already claimed · 2 days/);
+    // Only the uninvoiced one can be given back.
+    expect(within(panel).getByText("1 not invoiced")).toBeInTheDocument();
+    expect(within(panel).getByText("Sent to client")).toBeInTheDocument();
+    expect(within(panel).getByText("In flight")).toBeInTheDocument();
+    expect(within(panel).getByText("BS-0001")).toBeInTheDocument();
+    expect(within(panel).getByText("INV-001")).toBeInTheDocument();
+    expect(within(panel).getByText("Not invoiced")).toBeInTheDocument();
+
+    // "Nothing new" now says why, instead of the bare "no new records since the last batch".
+    expect(screen.getByText(/Every approved day of this period is already claimed \(2 days/)).toBeInTheDocument();
+  });
+
+  it("flags claimed days held by another billing configuration of the project", () => {
+    renderPanel([
+      period({
+        readiness: "NO_NEW_ITEMS",
+        hasNewItems: false,
+        newTimesheetCount: 0,
+        billedTimesheets: [
+          billedTimesheet("162", "2026-11-06", {
+            claim: claim({
+              snapshotNumber: "BS-0009",
+              snapshotStatus: "READY_FOR_TAX",
+              billingConfigurationId: "99999999-9999-4999-8999-999999999999",
+            }),
+          }),
+        ],
+      }),
+    ]);
+
+    expect(screen.getByLabelText("Already claimed timesheets")).toHaveTextContent(
+      /held by a snapshot of a different billing configuration/i,
+    );
+  });
+
+  it("derives the claim flags when an older backend omits them", () => {
+    const raw = period({
+      billedTimesheets: [
+        {
+          sourceReferenceId: 163,
+          employee: "Ajay Bhukya",
+          workDate: "2026-11-07",
+          hours: 9,
+          claim: { snapshotNumber: "BS-0003", snapshotStatus: "READY_FOR_TAX", invoiceId: null },
+        },
+      ],
+    });
+    const normalized = normalizeBillingPeriodDiscovery(discoveryResponse([raw]).data.data);
+    const entry = normalized.periods[0].billedTimesheets[0];
+
+    // A numeric source id from the backend is still matched against string ids elsewhere.
+    expect(entry.sourceReferenceId).toBe("163");
+    expect(entry.claim.invoiced).toBe(false);
+    expect(entry.claim.sentToClient).toBe(false);
+    expect(entry.claim.releasable).toBe(true);
+  });
+
+  it("handles a backend that sends no billedTimesheets field", () => {
+    const raw = period();
+    delete raw.billedTimesheets;
+    const normalized = normalizeBillingPeriodDiscovery(discoveryResponse([raw]).data.data);
+    expect(normalized.periods[0].billedTimesheets).toEqual([]);
+    renderPanel([raw]);
+    expect(screen.queryByLabelText("Already claimed timesheets")).not.toBeInTheDocument();
   });
 });
 
