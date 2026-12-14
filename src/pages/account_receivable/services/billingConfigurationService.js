@@ -2604,6 +2604,11 @@ const saveTmRateCards = async (payload, billingConfigurationId) => {
       : await createTmRateCard(billingConfigurationId, request.payload);
     const savedId = getTmRateCardId(saved) || matchingExisting?.rateCardId;
     if (savedId) touchedIds.add(String(savedId));
+    // Editing a rate card is a close-and-replace on the server: the row we just updated is retired and
+    // the response carries a NEW rateCardId. The retired id is still in existingCards, so without this
+    // it looks "untouched" and the cleanup below deletes it — which used to take the replacement with
+    // it and leave the configuration with no rate card at all.
+    if (matchingExisting?.rateCardId) touchedIds.add(String(matchingExisting.rateCardId));
 
     if (pricingModel === "STANDARD" && savedId && Array.isArray(timeAndMaterial.discountPeriods)) {
       await syncStandardRateDiscounts(savedId, timeAndMaterial.discountPeriods, configCurrency, { roleName: "Standard Rate" });

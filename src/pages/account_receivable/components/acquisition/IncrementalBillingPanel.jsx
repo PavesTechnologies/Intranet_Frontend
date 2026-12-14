@@ -11,6 +11,7 @@ import {
   ExternalLink,
   FileText,
   Calculator,
+  Lock,
 } from "lucide-react";
 import Button from "../../../../components/Button/Button";
 import { formatBillingPeriod, PERIOD_READINESS } from "../../services/billingDataAcquisitionService";
@@ -79,6 +80,17 @@ function ReadinessBadge({ readiness }) {
 function ReadinessMessage({ period }) {
   const { readiness, blockingReasons } = period;
   if (readiness === PERIOD_READINESS.NO_NEW_ITEMS) {
+    const claimed = period.billedTimesheets?.length || 0;
+    // "Nothing new" and "nothing at all" look identical in a count; say which one it is, since the
+    // first is a period that is fully accounted for and the second is one still waiting for approvals.
+    if (claimed > 0) {
+      return (
+        <p className="mt-3 text-xs text-slate-500">
+          Every approved day of this period is already claimed ({claimed} day{claimed === 1 ? "" : "s"},
+          listed below). Nothing is left to acquire.
+        </p>
+      );
+    }
     return (
       <p className="mt-3 text-xs text-slate-500">
         {period.previouslyAcquired
@@ -183,6 +195,117 @@ function BatchTable({ batches, currency, busy, openingSnapshotId, activeSnapshot
           })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/**
+ * How a claimed day reads to whoever is looking at it. The three states are not degrees of the same
+ * thing: "Sent" has reached the client and is final, "Invoiced" has an invoice that may still be a
+ * draft, and "In flight" is claimed by a snapshot with no invoice at all — spoken for, but releasable
+ * by cancelling that snapshot.
+ */
+function claimState(claim) {
+  if (!claim) return { label: "Claimed", cls: "border-slate-200 bg-slate-50 text-slate-600" };
+  if (claim.sentToClient) return { label: "Sent to client", cls: "border-emerald-200 bg-emerald-50 text-emerald-700" };
+  if (claim.invoiced) return { label: "Invoiced", cls: "border-indigo-200 bg-indigo-50 text-indigo-700" };
+  return { label: "In flight", cls: "border-sky-200 bg-sky-50 text-sky-700" };
+}
+
+/**
+ * The period's approved days that a live snapshot already claims, day by day, with what holds each one.
+ *
+ * A billing period routinely holds some days already billed and some not: the unclaimed days are
+ * acquired as a further batch of the same period. This is the half that was previously invisible — the
+ * UI could only say "4 already billed" without saying by what, or whether it could be undone.
+ */
+function BilledTimesheets({ billed, askingConfigurationId }) {
+  const releasable = billed.filter((t) => t.claim?.releasable).length;
+  const elsewhere = billed.filter(
+    (t) =>
+      t.claim?.billingConfigurationId &&
+      askingConfigurationId &&
+      String(t.claim.billingConfigurationId) !== String(askingConfigurationId),
+  ).length;
+
+  return (
+    <div className="mt-3 overflow-hidden rounded-lg border border-slate-200" aria-label="Already claimed timesheets">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-100 bg-slate-50 px-3 py-2">
+        <Lock className="h-3.5 w-3.5 flex-shrink-0 text-slate-500" />
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+          Already claimed · {billed.length} day{billed.length === 1 ? "" : "s"}
+        </p>
+        {releasable > 0 && (
+          <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
+            {releasable} not invoiced
+          </span>
+        )}
+      </div>
+
+      {elsewhere > 0 && (
+        <p className="border-b border-slate-100 bg-amber-50/60 px-3 py-2 text-[11px] text-amber-800">
+          {elsewhere} of these {elsewhere === 1 ? "day is" : "days are"} held by a snapshot of a different
+          billing configuration of this project. A timesheet is claimed once, whichever configuration billed it.
+        </p>
+      )}
+
+      <div className="overflow-x-auto">
+        <table className="min-w-full text-left text-xs">
+          <thead className="bg-white text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            <tr>
+              <th className="px-3 py-2">Date</th>
+              <th className="px-3 py-2">Employee</th>
+              <th className="px-3 py-2 text-right">Hours</th>
+              <th className="px-3 py-2">State</th>
+              <th className="px-3 py-2">Held by</th>
+              <th className="px-3 py-2">Invoice</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 bg-white">
+            {billed.map((entry, idx) => {
+              const claim = entry.claim;
+              const state = claimState(claim);
+              return (
+                <tr key={entry.sourceReferenceId || idx}>
+                  <td className="whitespace-nowrap px-3 py-2 tabular-nums font-medium text-slate-800">
+                    {formatDisplayDate(entry.workDate)}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-slate-700">{entry.employee || "—"}</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-slate-700">{plain(entry.hours)}</td>
+                  <td className="whitespace-nowrap px-3 py-2">
+                    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${state.cls}`}>
+                      {state.label}
+                    </span>
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-slate-700">
+                    <span className="font-mono">{claim?.snapshotNumber || "—"}</span>
+                    {claim?.snapshotStatus && (
+                      <span className="ml-1 text-slate-400">({humanize(claim.snapshotStatus)})</span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-slate-700">
+                    {claim?.invoiced ? (
+                      <span>
+                        <span className="font-mono">{claim.invoiceNumber || "—"}</span>
+                        {claim.invoiceStatus && <span className="ml-1 text-slate-400">({humanize(claim.invoiceStatus)})</span>}
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">Not invoiced</span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {releasable > 0 && (
+        <p className="border-t border-slate-100 bg-white px-3 py-2 text-[11px] text-slate-500">
+          A day with no invoice is claimed, not billed. Cancelling the snapshot that holds it releases it
+          for another period or configuration; a day on an invoice stays where it is.
+        </p>
+      )}
     </div>
   );
 }
@@ -380,7 +503,7 @@ export default function IncrementalBillingPanel({
                   </Button>
                 </div>
 
-                <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
                   <Metric label="New Timesheets" value={plain(period.newTimesheetCount, 0)} />
                   <Metric label="New Billable Hours" value={plain(period.newBillableHours)} />
                   <Metric label="New Expenses" value={plain(period.newExpenseCount, 0)} />
@@ -394,10 +517,22 @@ export default function IncrementalBillingPanel({
                     value={money(period.estimatedTimesheetAmount, currency)}
                     hint="Hours × rate of the newly eligible timesheets, as estimated by the backend."
                   />
+                  <Metric
+                    label="Already Claimed"
+                    value={plain(period.billedTimesheets?.length ?? 0, 0)}
+                    hint="Approved days a live snapshot already holds. Claimed is not the same as billed: a day with no invoice can still be released by cancelling the snapshot that holds it."
+                  />
                   <Metric label="Batches" value={period.batches.length} />
                 </dl>
 
                 <ReadinessMessage period={period} />
+
+                {period.billedTimesheets?.length > 0 && (
+                  <BilledTimesheets
+                    billed={period.billedTimesheets}
+                    askingConfigurationId={discovery?.billingConfigurationId}
+                  />
+                )}
 
                 {period.batches.length > 0 && (
                   <div className="mt-3">

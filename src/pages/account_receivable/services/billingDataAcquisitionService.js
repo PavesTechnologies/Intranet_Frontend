@@ -1042,6 +1042,55 @@ function normalizeExistingBatch(b) {
   };
 }
 
+/**
+ * What holds one already-claimed source record: the live snapshot that carries it and that snapshot's
+ * invoice, if one has been generated.
+ *
+ * Claimed is not the same as billed. A record belongs to its snapshot from acquisition onward, so a
+ * claim with no invoice means the day is spoken for and on its way to tax — not that anyone has been
+ * billed for it. Only `sentToClient` means the client has actually received it. The backend sends the
+ * three booleans; they are recomputed here so an older backend (or a hand-built fixture) still behaves.
+ */
+function normalizeSourceClaim(c) {
+  if (!c || typeof c !== "object") return null;
+  const invoiceId = c.invoiceId ?? null;
+  const invoiceStatus = c.invoiceStatus || null;
+  return {
+    sourceReferenceId: c.sourceReferenceId != null ? String(c.sourceReferenceId) : null,
+    snapshotId: c.snapshotId ?? null,
+    snapshotNumber: c.snapshotNumber || null,
+    snapshotStatus: c.snapshotStatus || null,
+    batchSequence: toOptionalNumber(c.batchSequence),
+    // Claims are global by source record, so this can be a different — even abandoned — configuration
+    // of the same project. That is exactly the case worth showing.
+    billingConfigurationId: c.billingConfigurationId ?? null,
+    billingPeriodStart: toIsoDateOnly(c.billingPeriodStart) || null,
+    billingPeriodEnd: toIsoDateOnly(c.billingPeriodEnd) || null,
+    invoiceId,
+    invoiceNumber: c.invoiceNumber || null,
+    invoiceStatus,
+    invoiced: typeof c.invoiced === "boolean" ? c.invoiced : invoiceId !== null,
+    sentToClient: typeof c.sentToClient === "boolean" ? c.sentToClient : invoiceStatus === "SENT",
+    // No invoice yet, so cancelling the claiming snapshot frees the record.
+    releasable: typeof c.releasable === "boolean" ? c.releasable : invoiceId === null,
+  };
+}
+
+/**
+ * One approved timesheet of a period that acquisition left out because a live snapshot already claims
+ * it, with the work facts needed to show it beside the period's newly billable days.
+ */
+function normalizeBilledTimesheet(t) {
+  return {
+    sourceReferenceId: t?.sourceReferenceId != null ? String(t.sourceReferenceId) : null,
+    resourceId: t?.resourceId ?? null,
+    employee: t?.employee || null,
+    workDate: toIsoDateOnly(t?.workDate) || null,
+    hours: toOptionalNumber(t?.hours),
+    claim: normalizeSourceClaim(t?.claim),
+  };
+}
+
 function normalizeAcquisitionPeriod(p) {
   const billingPeriodStart = toIsoDateOnly(p?.billingPeriodStart) || null;
   const billingPeriodEnd = toIsoDateOnly(p?.billingPeriodEnd) || null;
@@ -1059,6 +1108,11 @@ function normalizeAcquisitionPeriod(p) {
     newExpenseCount: toOptionalNumber(p?.newExpenseCount),
     newExpenseAmount: toOptionalNumber(p?.newExpenseAmount),
     hasNewItems: Boolean(p?.hasNewItems),
+    // The other half of the period: approved days a live snapshot already holds, each with what holds
+    // it. Together with the "new" counts above this is the whole week — billed, in flight, available.
+    billedTimesheets: Array.isArray(p?.billedTimesheets)
+      ? p.billedTimesheets.map(normalizeBilledTimesheet)
+      : [],
     previouslyAcquired: Boolean(p?.previouslyAcquired),
     rateValidationPassed: p?.rateValidationPassed ?? null,
     readiness: p?.readiness || null,

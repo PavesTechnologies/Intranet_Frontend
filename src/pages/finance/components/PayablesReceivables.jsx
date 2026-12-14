@@ -23,7 +23,7 @@ export default function PayablesReceivables({ kpis, links = {}, className = "" }
           <ClickTarget key={b.label} to={b.to} label={`Open ${b.label}`} className="rounded-xl px-2 py-1.5" clickableClassName="cursor-pointer hover:bg-slate-50">
             <div className="mb-1 flex items-baseline justify-between gap-2">
               <span className="text-xs font-medium text-slate-700">
-                {b.label} <span className="font-normal text-slate-400">· {b.hint}</span>
+                {b.label} <span className="font-normal text-slate-500">· {b.hint}</span>
               </span>
               <span className="flex items-center gap-1 text-sm font-semibold text-slate-900">
                 {formatInrCompact(b.value)}

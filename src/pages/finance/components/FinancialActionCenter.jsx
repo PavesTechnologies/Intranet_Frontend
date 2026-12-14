@@ -26,9 +26,9 @@ export default function FinancialActionCenter({ items, modules, className = "" }
       title="Financial Action Center"
       subtitle="Items that need your attention"
       icon={BellRing}
-      className={className}
+      className={`!p-3 [&>div:first-child]:!mb-2 ${className}`}
       action={
-        <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">{openCount} open</span>
+        <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{openCount} open</span>
       }
     >
       <ul className="-mx-2 space-y-1">
@@ -37,20 +37,18 @@ export default function FinancialActionCenter({ items, modules, className = "" }
           const target = modules[item.module]?.visible ? modules[item.module].to : null;
           const content = (
             <>
-              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ring-1 ${sev.chip}`} title={sev.label}>
-                <sev.Icon className="h-4 w-4" aria-hidden="true" />
+              <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ring-1 ${sev.chip}`} title={sev.label}>
+                <sev.Icon className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="sr-only">{sev.label}</span>
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] font-semibold text-slate-800">{item.label}</span>
-                {item.description && <span className="block truncate text-xs text-slate-500">{item.description}</span>}
+                <span className="block truncate text-xs font-semibold text-slate-800">{item.label}</span>
+                {item.description && <span className="block truncate text-[11px] text-slate-500">{item.description}</span>}
               </span>
-              <span className={`min-w-[2.25rem] rounded-full px-2.5 py-0.5 text-center text-sm font-bold tabular-nums ring-1 ${sev.count}`}>
+              <span className={`min-w-[2rem] rounded-full px-2 py-0.5 text-center text-xs font-bold tabular-nums ring-1 ${sev.count}`}>
                 {item.count}
               </span>
-              {target && (
-                <ChevronRight className="h-4 w-4 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-[#0A0082]" aria-hidden="true" />
-              )}
+
             </>
           );
           return (
@@ -59,12 +57,12 @@ export default function FinancialActionCenter({ items, modules, className = "" }
                 <button
                   type="button"
                   onClick={() => navigate(target)}
-                  className="group flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/40"
+                  className="group flex w-full items-center gap-3 rounded-xl px-2 py-1 text-left transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/40"
                 >
                   {content}
                 </button>
               ) : (
-                <div className="flex items-center gap-3 px-2 py-2.5">{content}</div>
+                <div className="flex items-center gap-3 px-2 py-1">{content}</div>
               )}
             </li>
           );
