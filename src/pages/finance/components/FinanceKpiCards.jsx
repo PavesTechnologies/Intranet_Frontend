@@ -7,6 +7,11 @@ const TONES = {
   magenta: "bg-[#B83280]/[0.08] text-[#B83280]",
 };
 
+const BARS = {
+  navy: "bg-gradient-to-r from-[#0A0082] to-[#4F46E5]",
+  magenta: "bg-gradient-to-r from-red-600 to-red-400",
+};
+
 function Badge({ good, children }) {
   return (
     <span
@@ -26,7 +31,7 @@ function TrendRow({ trend, fallback, positive }) {
     return (
       <span className="flex min-w-0 items-center gap-1.5 text-xs">
         <Badge good={positive}>{first}</Badge>
-        <span className="truncate text-slate-500">{rest.join(" ")}</span>
+        <span className="truncate font-semibold text-slate-500">{rest.join(" ")}</span>
       </span>
     );
   }
@@ -39,7 +44,7 @@ function TrendRow({ trend, fallback, positive }) {
         <Icon className="h-3 w-3" aria-hidden="true" />
         {Math.abs(trend.changePct)}%
       </Badge>
-      <span className="truncate text-slate-500">{trend.note}</span>
+      <span className="truncate font-semibold text-slate-500">{trend.note}</span>
     </span>
   );
 }
@@ -71,22 +76,27 @@ export default function FinanceKpiCards({ kpis, trends = {}, links = {} }) {
           key={id}
           to={links[id]}
           label={`Open ${title}`}
-          className="h-full rounded-xl border border-slate-200 bg-white p-4"
-          clickableClassName="cursor-pointer hover:border-[#0A0082]/30"
+          className="relative h-[100px] w-full min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3 font-semibold"
+          clickableClassName="cursor-pointer hover:border-[#0A0082]/30 hover:shadow-md motion-reduce:transition-none"
         >
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{title}</p>
-              <p className="mt-2 font-heading text-2xl font-semibold leading-none tracking-tight text-slate-900">{value}</p>
+          {/* Wrapper keeps content top-aligned: a clickable card is a <button>, which centres its content vertically. */}
+          <div className="flex h-full flex-col justify-start">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{title}</p>
+                <p className="mt-1.5 font-heading text-xl font-semibold leading-none tracking-tight text-slate-900">{value}</p>
+              </div>
+              <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${TONES[tone]}`}>
+                <Icon className="h-4 w-4" aria-hidden="true" />
+              </span>
             </div>
-            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${TONES[tone]}`}>
-              <Icon className="h-5 w-5" aria-hidden="true" />
-            </span>
-          </div>
 
-          <div className="mt-3">
-            <TrendRow trend={id === "netCashFlow" ? null : trends[id]} fallback={fallback} positive={net >= 0} />
+            <div className="mt-2">
+              <TrendRow trend={id === "netCashFlow" ? null : trends[id]} fallback={fallback} positive={net >= 0} />
+            </div>
           </div>
+          {/* Accent line: blue for Receivables / Expenses, red for Payables / Net Cash Flow. */}
+          <span className={`pointer-events-none absolute inset-x-0 bottom-0 h-1 ${BARS[tone]}`} aria-hidden="true" />
         </ClickTarget>
       ))}
     </div>
