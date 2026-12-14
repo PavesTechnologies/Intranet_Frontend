@@ -17,8 +17,9 @@ import {
  * "Request company card" on the employee's own cash advance, before the trip. (For a trip with no advance, the
  * employee asks from Corporate Cards → "Request card for a trip"; the expense report itself comes after the trip.)
  * The request goes to the employee's reporting manager first; once approved, Finance is notified and chooses and
- * assigns the card. The server decides whether a request can be sent (open trip, no usable card already held, not
- * asked in the last 24 hours unless the manager rejected it) and says why not; the button shows that.
+ * assigns the card. The server decides whether a request can be sent (open trip, no card already given for this trip,
+ * not asked in the last 24 hours unless the manager rejected it) and says why not; the button shows that. Holding a
+ * general card does not stop a request: the employee can still ask for another card for this trip.
  */
 export default function RequestCardForTrip({ tripType, tripId }) {
   const [status, setStatus] = useState(null);
@@ -64,6 +65,7 @@ export default function RequestCardForTrip({ tripType, tripId }) {
   const reminder = !!status.lastRequestedAt && !rejected;
   const withFinance = status.stage === "PENDING_FINANCE";
   const who = withFinance ? "Finance" : "your manager";
+  const otherCard = status.otherCardLabel;
 
   const label = status.heldCardLabel
     ? "Company card assigned"
@@ -71,7 +73,7 @@ export default function RequestCardForTrip({ tripType, tripId }) {
       ? "Request company card again"
       : reminder
         ? (status.canRequest ? `Remind ${who} about card` : withFinance ? "Card approved · with Finance" : "Card awaiting manager approval")
-        : "Request company card";
+        : otherCard ? "Request another company card" : "Request company card";
   const tooltip = !status.canRequest
     ? status.reason
     : rejected
@@ -112,6 +114,12 @@ export default function RequestCardForTrip({ tripType, tripId }) {
           }
         >
           <form id="request-card-form" onSubmit={send} className="space-y-3 py-2 text-sm text-gray-600">
+            {otherCard && !reminder && (
+              <p className="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs text-indigo-900">
+                You already hold <span className="font-semibold">{otherCard}</span>, which you can also use on this trip. Ask for
+                another card only if you need a separate one for it.
+              </p>
+            )}
             {rejected && (
               <p className="rounded-lg border border-rose-100 bg-rose-50 px-3 py-2 text-xs text-rose-800">
                 Your manager rejected the last request{status.stageNote ? `: ${status.stageNote}` : "."}
