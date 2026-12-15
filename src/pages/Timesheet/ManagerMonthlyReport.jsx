@@ -1652,10 +1652,6 @@ const ManagerMonthlyReport = () => {
               <span>{teamSize} team {teamSize === 1 ? "member" : "members"}</span>
             </div>
           </button>
-        </div>
-      </div>
-    </div>
-  );
 
           <button
             type="button"
@@ -1674,16 +1670,6 @@ const ManagerMonthlyReport = () => {
             <ProgressRing value={utilization} color={CHART_BILLABLE} />
           </button>
 
-  if (isLoading) return shell(<LoadingSpinner text="Loading team report…" />);
-
-  if (error)
-    return shell(
-      <EmptyState
-        icon={AlertTriangle}
-        tone={error.status === 400 ? "amber" : "rose"}
-        title={`The team report for ${appliedMonthName} ${appliedYear} couldn't be loaded`}
-        text={error.message || "Something went wrong building this month's report."}
-        action={
           <button
             type="button"
             className="mmr-kpi mmr-kpi-ring"
@@ -1700,9 +1686,7 @@ const ManagerMonthlyReport = () => {
             </div>
             <ProgressRing value={avgBillable} color={CHART_NON_BILLABLE} />
           </button>
-        }
-      />,
-    );
+        </div>
 
         {/* ---------- Daily contribution + overall split ---------- */}
         <div ref={lineSectionRef} className="mmr-grid-main scroll-mt-4">
@@ -1967,10 +1951,16 @@ const ManagerMonthlyReport = () => {
                 Overworked
                 <span className="mtr-badge ml-auto">{overworked.length}</span>
               </div>
-              <p className="mt-2 line-clamp-2 min-h-[2rem] text-xs text-slate-600">
-                {c.names.length ? c.names.slice(0, 3).join(", ") + (c.names.length > 3 ? ` +${c.names.length - 3}` : "") : c.empty}
-              </p>
-              <button type="button" onClick={c.onView} className="mt-1 inline-flex items-center gap-1 self-start text-[11px] font-semibold text-[#0A0082] hover:underline">
+              {overworked.length > 0 ? (
+                <ul className="mtr-insight-list">
+                  {overworked.map((u, idx) => (
+                    <li key={idx}><span className="truncate">{u.name}</span></li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mtr-tile-meta">None identified</p>
+              )}
+              <button type="button" onClick={showOverworkedUsers} className="mtr-link-btn">
                 View all <ArrowRight size={12} aria-hidden="true" />
               </button>
             </div>
@@ -1995,15 +1985,9 @@ const ManagerMonthlyReport = () => {
                 )}
               </ul>
             </div>
-            <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-slate-600">
-              {underutilized.length > 0 && <li>Review capacity for {underutilized.length} member(s)</li>}
-              {overworked.length > 0 && <li>Redistribute workload for {overworked.length} member(s)</li>}
-              {pendingCount > 0 && <li>Follow up on {pendingCount} missing timesheet(s)</li>}
-              {underutilized.length === 0 && overworked.length === 0 && pendingCount === 0 && <li>Team capacity is balanced</li>}
-            </ul>
           </div>
-        </div>
-      </Section>
+        </section>
+      </div>
 
       {/* How the figures are worked out — collapsed so it doesn't dominate the page */}
       <details className="group rounded-xl border border-slate-200/80 bg-white shadow-sm">
