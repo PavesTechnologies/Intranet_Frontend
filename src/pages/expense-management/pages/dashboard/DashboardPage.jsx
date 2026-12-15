@@ -222,8 +222,8 @@ export default function DashboardPage() {
   const available = useMemo(() => VIEWS.filter((v) => !v.embedded && hasRole(v.roles)), [hasRole]);
   const approvalsConfig = VIEWS.find((v) => v.view === "manager");
   const canApprove = hasRole(approvalsConfig.roles);
-  // "How it works" (the default) or the dashboard itself (?view=data). Not to be confused with `view`, the role tab.
-  const [pageView, setPageView] = usePageView();
+  // The dashboard itself (the default) or "How it works" (?view=guide). Not to be confused with `view`, the role tab.
+  const [pageView, setPageView] = usePageView(PAGE_VIEWS.DATA);
   const showGuide = pageView === PAGE_VIEWS.GUIDE;
   // The quick actions of every dashboard this user has, each page once, for the guide's buttons and links.
   const guideActions = useMemo(() => {
@@ -299,7 +299,7 @@ export default function DashboardPage() {
                 : active.subtitle}
           </p>
         </div>
-        <PageViewToggle view={pageView} onChange={setPageView} dataLabel="Dashboard" />
+        <PageViewToggle view={pageView} onChange={setPageView} dataLabel="Dashboard" defaultView={PAGE_VIEWS.DATA} />
       </div>
 
       {showGuide ? (

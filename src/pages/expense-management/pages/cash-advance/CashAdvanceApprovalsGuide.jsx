@@ -12,8 +12,8 @@ import {
   Scale,
   Send,
   ShieldCheck,
+  Building2,
   Undo2,
-  UserCheck,
   Wallet,
   XCircle,
 } from "lucide-react";
@@ -177,21 +177,30 @@ export default function CashAdvanceApprovalsGuide({ onReview }) {
         subtitle="From a team member's request to the money being paid. Your steps are in blue."
         stages={[
           { icon: Send, label: "Employee requests", who: "Amount, purpose and trip dates" },
-          { icon: Scale, label: "You review", who: "Open advances and the limit", tone: "bg-blue-600 text-white" },
+          { icon: Scale, label: "Reporting manager reviews", who: "Open advances and the limit", tone: "bg-blue-600 text-white" },
           {
-            label: "Your decision",
+            label: "Manager's decision",
             choices: [
               { icon: CheckCircle2, label: "Full", tone: "bg-blue-600 text-white" },
               { icon: MinusCircle, label: "Lower amount", tone: "bg-blue-600 text-white" },
               { icon: Repeat, label: "Set off", tone: "bg-blue-600 text-white" },
             ],
           },
-          { icon: UserCheck, label: "Next approval", who: "If the flow has more levels" },
-          { icon: ShieldCheck, label: "Finance disburses", who: "Pays the approved cash" },
+          { icon: Building2, label: "Cost center owner", who: "Owner of the cost center", skippable: true },
+          { icon: ShieldCheck, label: "Finance approves and pays", who: "Final approval, then pays the cash" },
         ]}
         outcomes={{
           label: "Result",
           items: [{ icon: Landmark, label: "Paid to the employee", tone: "bg-emerald-600 text-white" }],
+        }}
+        skips={{
+          items: [
+            { step: "Cost center owner", when: "No owner is set on the cost center." },
+            { step: "Cost center owner", when: "The owner is the employee who requested the advance." },
+            { step: "Cost center owner", when: "The owner is the employee's reporting manager." },
+            { step: "Cost center owner", when: "The owner is the person who approved the manager step (for example, the manager's delegate)." },
+          ],
+          note: "The request then goes straight to Finance. Finance approval is never skipped.",
         }}
         loop={{
           icon: AlertTriangle,

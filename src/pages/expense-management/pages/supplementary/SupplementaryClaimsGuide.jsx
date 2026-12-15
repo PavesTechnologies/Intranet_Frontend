@@ -8,7 +8,6 @@ import {
   Clock3,
   FilePlus2,
   FileSearch,
-  Hand,
   HandCoins,
   Keyboard,
   Landmark,
@@ -122,9 +121,9 @@ function ExampleClaimCard() {
 }
 
 const EXAMPLE_REPORTS = [
-  { title: "Client visit, Hyderabad", state: "Paid by AP", ready: true },
-  { title: "Pune workshop", state: "Settled against a closed cash advance", ready: true },
-  { title: "Chennai audit", state: "Approved, payment not released yet", ready: false },
+  { title: "Client visit, Hyderabad", status: "Paid", detail: "Reimbursed to your bank by AP", ready: true },
+  { title: "Pune workshop", status: "Settled", detail: "Adjusted against a closed cash advance", ready: true },
+  { title: "Chennai audit", status: "Approved", detail: "Payment not released yet, claim not allowed", ready: false },
 ];
 
 function ExampleEligibilityCard() {
@@ -134,7 +133,7 @@ function ExampleEligibilityCard() {
         <FileSearch size={13} /> Which of your reports can take a claim
       </p>
       <ul className="space-y-2">
-        {EXAMPLE_REPORTS.map(({ title, state, ready }) => (
+        {EXAMPLE_REPORTS.map(({ title, status, detail, ready }) => (
           <li
             key={title}
             className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 ${ready ? "border-emerald-100 bg-emerald-50/50" : "border-amber-200 bg-amber-50/60"}`}
@@ -144,15 +143,20 @@ function ExampleEligibilityCard() {
             ) : (
               <Clock3 size={15} className="mt-0.5 shrink-0 text-amber-600" aria-hidden="true" />
             )}
-            <span className="min-w-0 text-xs">
+            <span className="min-w-0 flex-1 text-xs">
               <span className="block font-semibold text-gray-900">{title}</span>
-              <span className={ready ? "text-emerald-700" : "text-amber-800"}>{ready ? `Ready · ${state}` : `Not yet · ${state}`}</span>
+              <span className={ready ? "text-emerald-700" : "text-amber-800"}>{detail}</span>
+            </span>
+            <span
+              className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${ready ? "border-emerald-200 bg-white text-emerald-700" : "border-amber-200 bg-white text-amber-700"}`}
+            >
+              {status}
             </span>
           </li>
         ))}
       </ul>
       <p className="mt-auto rounded-md bg-slate-50 px-2.5 py-2 text-[11px] leading-snug text-gray-600">
-        The list is checked for you when you raise a claim. Reports that are not ready show the reason.
+        The list is checked for you when you raise a claim. Reports that can't take a claim yet show the reason.
       </p>
     </div>
   );
@@ -185,8 +189,8 @@ export default function SupplementaryClaimsGuide({ onRaiseClaim }) {
             heading: "Pick a paid or settled report",
             body: "A claim is always raised against one of your own reports. Only reports whose money is settled can take one.",
             points: [
-              "Ready: the report was paid by AP, or settled against a cash advance that is closed.",
-              "Approved reports whose payment hasn't gone out yet are listed separately, with the reason they aren't ready.",
+              "Paid: the report was reimbursed to your bank by AP. Settled: it was adjusted against a cash advance that is now closed.",
+              "Approved reports whose payment hasn't gone out yet are listed separately, with the reason a claim isn't allowed yet.",
               "If the report's advance balance was carried forward, the claim is first set against that balance, and only the rest is paid to you.",
             ],
             visual: <OrbitVisual icon={FileSearch} around={[{ icon: CheckCircle2, tone: "text-emerald-600" }, { icon: Landmark }, { icon: Wallet, tone: "text-sky-600" }, { icon: Clock3, tone: "text-amber-500" }]} />,
@@ -219,15 +223,6 @@ export default function SupplementaryClaimsGuide({ onRaiseClaim }) {
             points: ["Every expense needs at least one receipt before the claim can be submitted."],
             visual: <OrbitVisual icon={Keyboard} around={[{ icon: CalendarDays }, { icon: Paperclip }, { icon: ReceiptText, tone: "text-blue-600" }]} />,
           },
-          {
-            key: "onbehalf",
-            icon: Hand,
-            label: "Raised by Finance",
-            heading: "A claim Finance raised for you",
-            body: "Finance can raise a claim on your behalf. It appears in your list as a draft, and you confirm it before it is submitted.",
-            points: ["Check the expenses Finance added, then confirm and submit."],
-            visual: <OrbitVisual icon={Hand} around={[{ icon: Landmark }, { icon: CheckCircle2, tone: "text-emerald-600" }, { icon: Send, tone: "text-blue-600" }]} />,
-          },
         ]}
       />
 
@@ -245,14 +240,13 @@ export default function SupplementaryClaimsGuide({ onRaiseClaim }) {
             ],
           },
           { icon: Send, label: "Submit", who: "Each expense with a receipt", tone: "bg-blue-600 text-white" },
-          { icon: UserCheck, label: "Manager approval", who: "Your reporting manager" },
-          { icon: ShieldCheck, label: "Finance approval", who: "Finance" },
+          { icon: UserCheck, label: "Reporting manager", who: "Approves first" },
+          { icon: ShieldCheck, label: "Finance approval", who: "Final approval by Finance" },
         ]}
         outcomes={{
           label: "Result",
           items: [
             { icon: Landmark, label: "Paid to your bank by AP", tone: "bg-emerald-600 text-white" },
-            { icon: Wallet, label: "Set off against your advance", tone: "bg-sky-600 text-white" },
           ],
         }}
         loop={{

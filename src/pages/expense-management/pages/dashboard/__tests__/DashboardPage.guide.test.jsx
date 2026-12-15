@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The dashboard opens on How it works, which follows the user's roles. Roles are switched per test through this variable.
+// The dashboard opens on its data; How it works (?view=guide) follows the user's roles. Roles are switched per test through this variable.
 let currentRoles = [];
 
 vi.mock("@/contexts/AuthContext", () => ({
@@ -58,7 +58,8 @@ const payload = (view, kpis) => ({
   },
 });
 
-const renderAs = (roles, entry = "/expense-management/dashboard") => {
+const GUIDE = "/expense-management/dashboard?view=guide";
+const renderAs = (roles, entry = GUIDE) => {
   currentRoles = roles;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -77,7 +78,18 @@ describe("dashboard: How it works", () => {
     dashboardService.get.mockResolvedValue(payload("employee", []));
   });
 
-  it("opens on the guide, describing the employee's own dashboard and actions", () => {
+  it("opens on the dashboard itself, with How it works as the second option", async () => {
+    renderAs(["GENERAL"], "/expense-management/dashboard");
+    const tabs = screen.getAllByRole("tab").filter((t) => /^(Dashboard|How it works)$/.test(t.textContent.trim()));
+    expect(tabs.map((t) => t.textContent.trim())).toEqual(["Dashboard", "How it works"]);
+    expect(screen.getByRole("tab", { name: /^Dashboard$/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("heading", { name: "Welcome to Expense Management" })).toBeNull();
+    await waitFor(() => expect(dashboardService.get).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("tab", { name: /How it works/ }));
+    expect(await screen.findByRole("heading", { name: "Welcome to Expense Management" })).toBeInTheDocument();
+  });
+
+  it("the guide describes the employee's own dashboard and actions", () => {
     renderAs(["GENERAL"]);
     expect(screen.getByRole("heading", { name: "Welcome to Expense Management" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "What your dashboard shows" })).toBeInTheDocument();
