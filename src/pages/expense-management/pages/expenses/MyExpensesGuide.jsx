@@ -30,7 +30,6 @@ import {
   Split,
   Undo2,
   UserCheck,
-  Wallet,
 } from "lucide-react";
 import {
   GuideFlowChart,
@@ -308,15 +307,22 @@ export default function MyExpensesGuide({ canManage, onCreateReport }) {
             ],
           },
           { icon: Send, label: "Submit for approval", who: `Within ${deadlineDays} days of the trip end`, tone: "bg-blue-600 text-white" },
-          { icon: UserCheck, label: "Approver review", who: "Your approval flow" },
-          { icon: ShieldCheck, label: "Finance check", who: "Expenses and receipts verified" },
+          { icon: UserCheck, label: "Reporting manager", who: "Approves first" },
+          { icon: Building2, label: "Cost center owner", who: "Owner of the report's cost center", skippable: true },
+          { icon: ShieldCheck, label: "Finance Executive", who: "Always verifies before payment" },
         ]}
         outcomes={{
           label: "Result",
           items: [
             { icon: Landmark, label: "Paid to your bank", tone: "bg-emerald-600 text-white" },
-            { icon: Wallet, label: "Adjusted against advance", tone: "bg-sky-600 text-white" },
           ],
+        }}
+        skips={{
+          items: [
+            { step: "Cost center owner", when: "The owner is your reporting manager, so they don't approve twice." },
+            { step: "Cost center owner", when: "You own the cost center yourself. Your approval passes to your delegate, or else your manager, who has already approved." },
+          ],
+          note: "Not skipped: if the cost center has no owner, or you have no manager on record, the report can't be submitted until that is set up. Finance Executive verification is always required before AP pays. When expenses are split across cost centers, each owner approves their own share at the same time.",
         }}
         loop={{
           icon: Undo2,

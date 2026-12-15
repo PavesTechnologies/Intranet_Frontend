@@ -61,7 +61,17 @@ describe("My Expenses guide", () => {
     }
     expect(screen.getByText("Sent back to you")).toBeTruthy();
     expect(screen.getByText("Paid to your bank")).toBeTruthy();
-    expect(screen.getByText("Adjusted against advance")).toBeTruthy();
+    // The approval order, with the steps that can be skipped and exactly when.
+    for (const step of ["Reporting manager", "Cost center owner", "Finance Executive"]) {
+      expect(screen.getAllByText(step).length).toBeGreaterThan(0);
+    }
+    const skips = document.querySelector("[data-guide-skips]");
+    expect(skips.textContent).toMatch(/The owner is your reporting manager/);
+    expect(skips.textContent).toMatch(/can't be submitted/);
+    // Only the cost center owner can be skipped; Finance Executive is mandatory before AP.
+    expect(document.querySelectorAll("[data-skippable]").length).toBe(1);
+    expect(skips.textContent).not.toMatch(/The Finance Executive already approved/);
+    expect(screen.queryByText("Adjusted against advance")).toBeNull();
     for (const removed of ["Rules to know", "Understanding this page", "Statuses you will see"]) {
       expect(screen.queryByRole("heading", { name: removed })).toBeNull();
     }

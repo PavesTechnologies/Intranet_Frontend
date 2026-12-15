@@ -21,6 +21,8 @@ import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-managem
 import RequestAdvanceGuide from "@/pages/expense-management/pages/cash-advance/RequestAdvanceGuide";
 
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
+import { isOverdueAdvance } from "@/pages/expense-management/utils/advanceAlerts";
+import { myAdvancesLink } from "@/pages/expense-management/pages/cash-advance/advanceMovement";
 import { corporateCardApi, errorMessage as cardErrorMessage } from "@/pages/expense-management/api/corporateCardApi";
 import { lookupService } from "@/pages/expense-management/api/expenseReportsApi";
 
@@ -86,48 +88,6 @@ const isValidDate = (value) => {
   const date = new Date(`${value}T00:00:00`);
 
   return !Number.isNaN(date.getTime());
-};
-
-const isOverdueAdvance = (advance) => {
-  if (!advance) return false;
-
-  const status = String(advance.status || "").toUpperCase();
-
-  if (
-    ["SETTLED", "CLOSED", "CANCELLED", "REJECTED"].includes(
-      status
-    )
-  ) {
-    return false;
-  }
-
-  const balance =
-    Number(
-      advance.outstandingBalance ??
-        advance.outstanding_balance ??
-        advance.balance ??
-        0
-    ) || 0;
-
-  if (balance <= 0) return false;
-
-  const dueDate =
-    advance.settlementDueDate ||
-    advance.settlement_due_date ||
-    advance.expectedSettlementDate;
-
-  if (!dueDate) return false;
-
-  const due = new Date(
-    `${String(dueDate).slice(0, 10)}T00:00:00`
-  );
-
-  if (Number.isNaN(due.getTime())) return false;
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  return due < today;
 };
 
 // Settlement must fall within this many days after the needed-by date.
@@ -1241,6 +1201,7 @@ export default function RequestAdvancePage() {
         openCount={activeAdvances.length}
         hasOverdue={hasOverdueAdvance}
         overdueMessage="You have an overdue cash advance. Resolve it before requesting another advance."
+        overdueLink={overdueAdvances[0] ? myAdvancesLink(overdueAdvances[0].advanceId || overdueAdvances[0].id) : null}
         currency="INR"
       />
 

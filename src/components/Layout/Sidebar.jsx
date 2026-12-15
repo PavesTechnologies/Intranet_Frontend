@@ -30,6 +30,7 @@ import {
   findActiveArCategory,
 } from "../../config/navigationMenus";
 import { filterMenuByRole } from "../../utils/sidebarPermissions";
+import useXmsSidebarAlerts from "../../pages/expense-management/hooks/useXmsSidebarAlerts";
 import ArModuleIcon from "../icons/ArModuleIcon";
 import ApModuleIcon from "../icons/ApModuleIcon";
 import { AP_ALL_ROLES } from "../../pages/accounts-payable/constants/apRoles";
@@ -91,6 +92,13 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
 
   // Role-filtered Expense Management (XMS) submenu
   const filteredXmsSubmenu = filterMenuByRole(XMS_SUBMENU, hasRole);
+  // Warnings beside XMS menu items (e.g. an overdue advance blocking new requests); each links to the record itself.
+  // Re-checked on every Expense Management page, so settling the advance clears it on the next page.
+  const xmsAlerts = useXmsSidebarAlerts(
+    isFinance && filteredXmsSubmenu.length > 0,
+    location.pathname.startsWith("/expense-management") ? location.pathname : "outside"
+  );
+  const xmsAlertCount = Math.max(0, ...Object.values(xmsAlerts).map((a) => a.count || 0));
 
   // Timesheets submenu: team rows need APPROVE_TIMESHEET / VIEW_FINANCE_REPORT.
   const filteredTsSubmenu = filterMenuByRole(TS_SUBMENU, hasRole, hasAnyPermission);
@@ -971,11 +979,25 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                     }`}
                   title={isCollapsed ? "Expense Management" : ""}
                 >
-                  <Receipt className="h-5 w-5 shrink-0" />
+                  <span className="relative shrink-0">
+                    <Receipt className="h-5 w-5" />
+                    {isCollapsed && xmsAlertCount > 0 && (
+                      <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-[#0a174e]" aria-label="Needs your attention" />
+                    )}
+                  </span>
 
                   {!isCollapsed && (
                     <>
                       <span className="flex-1">Expense Management</span>
+                      {xmsAlertCount > 0 && (
+                        <span
+                          className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white"
+                          title="Needs your attention"
+                          data-xms-alert-badge
+                        >
+                          !
+                        </span>
+                      )}
                       <ChevronRight
                         className={`h-4 w-4 transition-all duration-300 ${xmsHovered ? "translate-x-1" : ""
                           }`}
@@ -1006,7 +1028,9 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                         className="relative group"
                       >
                         <NavLink
-                          to={item.to}
+                          // With a warning (e.g. an overdue advance), the item opens the record that needs attention.
+                          to={xmsAlerts[item.to]?.to || item.to}
+                          title={xmsAlerts[item.to] ? `${xmsAlerts[item.to].label}: click to open it` : undefined}
                           end={Boolean(item.end)}
                           onClick={(e) => { if (item.children) e.preventDefault(); }}
                           className={({ isActive }) =>
@@ -1016,7 +1040,12 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                             }`
                           }
                         >
-                          <span>{item.label}</span>
+                          <span className="flex items-center gap-1.5">
+                            {item.label}
+                            {xmsAlerts[item.to] && (
+                              <AlertCircle className="h-3.5 w-3.5 text-rose-500" aria-label={xmsAlerts[item.to].label} data-xms-alert />
+                            )}
+                          </span>
                           {item.children && (
                             <ChevronRight className="h-3 w-3 transition-transform duration-200 group-hover:translate-x-1" />
                           )}

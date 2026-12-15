@@ -16,6 +16,7 @@ import {
   Repeat,
   Send,
   ShieldCheck,
+  Building2,
   Undo2,
   UserCheck,
   Wallet,
@@ -238,8 +239,9 @@ export default function MyAdvancesGuide({ onRequestAdvance }) {
         subtitle="From a request to a closed advance. Your steps are in blue; the rest happens for you."
         stages={[
           { icon: FilePlus2, label: "Request an advance", who: "Type, amount and trip dates", tone: "bg-blue-600 text-white" },
-          { icon: UserCheck, label: "Approval", who: "Your approval flow" },
-          { icon: Banknote, label: "Finance disburses", who: "The money is paid to you" },
+          { icon: UserCheck, label: "Reporting manager", who: "Approves first" },
+          { icon: Building2, label: "Cost center owner", who: "Owner of the cost center", skippable: true },
+          { icon: Banknote, label: "Finance approves and pays", who: "Final approval, then the money is paid to you" },
           { icon: Plane, label: "Go on the trip", who: "Keep every receipt", tone: "bg-blue-600 text-white" },
           { icon: ReceiptText, label: "Submit the expense report", who: "Before the settle-by date", tone: "bg-blue-600 text-white" },
           { icon: HandCoins, label: "Set against the advance", who: "When the report is approved" },
@@ -251,6 +253,15 @@ export default function MyAdvancesGuide({ onRequestAdvance }) {
             { icon: Wallet, label: "Balance repaid, deducted or carried forward", tone: "bg-sky-600 text-white" },
             { icon: Landmark, label: "Spent more: extra paid to you", tone: "bg-indigo-600 text-white" },
           ],
+        }}
+        skips={{
+          items: [
+            { step: "Cost center owner", when: "No owner is set on the cost center." },
+            { step: "Cost center owner", when: "The owner is you." },
+            { step: "Cost center owner", when: "The owner is your reporting manager." },
+            { step: "Cost center owner", when: "The owner is the person who approved the manager step (for example, your manager's delegate)." },
+          ],
+          note: "The request then goes straight to Finance. Finance approval is never skipped.",
         }}
         loop={{
           icon: Undo2,

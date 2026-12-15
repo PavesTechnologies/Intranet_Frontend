@@ -210,15 +210,25 @@ export function OrbitVisual({ icon: Center, around = [] }) {
  * steps stack (smaller screens) the icon sits beside the text.
  */
 function FlowNode({ node }) {
-  const { icon: Icon, label, who, tone = "bg-[#5b5f97] text-white" } = node;
+  const { icon: Icon, label, who, tone = "bg-[#5b5f97] text-white", skippable = false } = node;
   return (
-    <div className="flex h-full items-center gap-3 rounded-xl border border-gray-100 bg-white px-4 py-3 shadow-sm xl:flex-col xl:justify-center xl:gap-2 xl:px-2.5 xl:py-4 xl:text-center">
+    <div
+      className={`flex h-full items-center gap-3 rounded-xl border bg-white px-4 py-3 shadow-sm xl:flex-col xl:justify-center xl:gap-2 xl:px-2.5 xl:py-4 xl:text-center ${
+        skippable ? "border-dashed border-amber-300" : "border-gray-100"
+      }`}
+      data-skippable={skippable || undefined}
+    >
       <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${tone}`}>
         <Icon size={19} aria-hidden="true" />
       </span>
       <span className="min-w-0">
         <span className="block text-[13px] font-semibold leading-snug text-[#4b4f7c]">{label}</span>
         {who && <span className="mt-1 block text-[11px] leading-snug text-gray-500">{who}</span>}
+        {skippable && (
+          <span className="mt-1.5 inline-block rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+            Can be skipped
+          </span>
+        )}
       </span>
     </div>
   );
@@ -248,9 +258,10 @@ function FlowArrow() {
 /**
  * The flow from start to end. `stages` run left to right (top to bottom on small screens); a stage is either one
  * step `{ icon, label, who }` or a choice of steps `{ choices: [step, ...], label }` drawn as a small grid.
- * `outcomes` are the possible end results, `loop` is the path back to the employee.
+ * `outcomes` are the possible end results, `loop` is the path back to the employee. A step marked `skippable` is drawn
+ * dashed; `skips` ({ title, items: [{ step, when }] }) lists exactly when each such step is skipped.
  */
-export function GuideFlowChart({ title, subtitle, stages = [], outcomes, loop, footnote }) {
+export function GuideFlowChart({ title, subtitle, stages = [], outcomes, loop, skips, footnote }) {
   return (
     <GuideSection title={title} subtitle={subtitle} tinted>
       <div className="px-4 py-6 sm:px-6" data-guide-flow>
@@ -309,6 +320,21 @@ export function GuideFlowChart({ title, subtitle, stages = [], outcomes, loop, f
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {skips?.items?.length > 0 && (
+          <div className="mt-5 rounded-xl border border-dashed border-amber-300 bg-amber-50/60 p-3.5" data-guide-skips>
+            <p className="text-[13px] font-semibold text-amber-900">{skips.title || "When a step is skipped"}</p>
+            <ul className="mt-2 space-y-1.5">
+              {skips.items.map(({ step, when }) => (
+                <li key={`${step}-${when}`} className="flex flex-col gap-0.5 text-xs leading-relaxed sm:flex-row sm:gap-2">
+                  <span className="shrink-0 font-semibold text-amber-800 sm:w-44">{step}</span>
+                  <span className="text-amber-900/90">{when}</span>
+                </li>
+              ))}
+            </ul>
+            {skips.note && <p className="mt-2 border-t border-amber-200 pt-2 text-[11px] leading-relaxed text-amber-800">{skips.note}</p>}
           </div>
         )}
 
