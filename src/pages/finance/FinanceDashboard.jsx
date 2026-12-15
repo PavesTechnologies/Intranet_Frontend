@@ -111,7 +111,7 @@ const FinanceDashboard = () => {
             <Wallet className="h-6 w-6" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h1 className="font-heading text-2xl font-semibold tracking-tight text-slate-900">Finance Management</h1>
+            <h1 className="font-heading text-[24px] font-semibold tracking-tight text-slate-900">Finance Management</h1>
             <p className="mt-0.5 text-sm text-slate-500">
               A consolidated view of receivables, payables, expenses and financial health.
             </p>
@@ -150,11 +150,11 @@ const FinanceDashboard = () => {
         <ExpenseOverview categories={data.expenseCategories} onExplore={moduleLinks.xms ? () => navigate(moduleLinks.xms) : undefined} />
 
         {/* Row 4 */}
-        <RecentFinancialActivity items={data.recentActivity} moduleLinks={moduleLinks} className="lg:col-span-2" />
-        <div className="flex min-w-0 flex-col gap-4">
-          <FinanceQuickActions modules={modules} reportsRoute={reportsRoute} />
-          <PayablesReceivables kpis={data.kpis} links={moduleLinks} className="flex-1" />
-        </div>
+        <PayablesReceivables kpis={data.kpis} links={moduleLinks} className="lg:col-span-2" />
+        <FinanceQuickActions modules={modules} reportsRoute={reportsRoute} />
+
+        {/* Row 5 — full width */}
+        <RecentFinancialActivity items={data.recentActivity.slice(0, 3)} moduleLinks={moduleLinks} className="lg:col-span-3" />
       </div>
     </div>
   );

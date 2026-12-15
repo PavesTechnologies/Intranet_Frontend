@@ -1209,7 +1209,8 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
   const activeTab = tab ?? (current.length > 0 ? "active" : pending.length > 0 ? "pending" : past.length > 0 ? "returned" : "active");
 
   const requestModal = requestOpen && (
-    <UpcomingTripRequestModal onClose={() => setRequestOpen(false)} onSent={() => { setRequestOpen(false); loadRequests(); setTab("pending"); }} />
+    <UpcomingTripRequestModal heldCards={current} onClose={() => setRequestOpen(false)} onSent={() => { setRequestOpen(false); loadRequests(); setTab("pending"); }} />
+
   );
 
   if (compact && current.length === 0 && past.length === 0 && requests.length === 0) {
@@ -1392,7 +1393,7 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
  * Employee: ask Finance for a card before a trip. The expense report comes after the trip, so either pick the trip's
  * cash advance (the card is then linked to it) or give the dates and purpose.
  */
-function UpcomingTripRequestModal({ onClose, onSent }) {
+function UpcomingTripRequestModal({ heldCards = [], onClose, onSent }) {
   const [form, setForm] = useState({ startDate: "", endDate: "", purpose: "", note: "" });
   const [advances, setAdvances] = useState(null); // null = loading
   const [advanceId, setAdvanceId] = useState(""); // "" = no cash advance for this trip
@@ -1477,6 +1478,16 @@ function UpcomingTripRequestModal({ onClose, onSent }) {
       footer={<ModalFooter onCancel={onClose} submitting={sending} formId="upcoming-trip-card-form" label="Send request" />}
     >
       <form id="upcoming-trip-card-form" onSubmit={submit} className="space-y-4 py-2">
+        {heldCards.length > 0 && (
+          <p data-held-cards-note className="flex gap-2 rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs text-indigo-900">
+            <Info size={14} className="mt-0.5 shrink-0 text-indigo-600" />
+            <span>
+              You already hold{" "}
+              <b>{heldCards.map((c) => c.nickname || c.maskedNumber || "a company card").join(", ")}</b>. You can still ask for
+              another card for this trip if you need one.
+            </span>
+          </p>
+        )}
         <div className="space-y-1">
           <label htmlFor="request-advance" className="block text-sm font-medium text-gray-700">Cash advance for this trip (optional)</label>
           <select

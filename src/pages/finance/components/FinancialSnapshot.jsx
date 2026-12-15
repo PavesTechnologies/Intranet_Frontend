@@ -16,7 +16,7 @@ export default function FinancialSnapshot({ kpis, reportsRoute, className = "" }
 
   return (
     <section
-      className={`relative flex min-w-0 flex-col overflow-hidden rounded-xl bg-[#0A0082] p-4 text-white ${className}`}
+      className={`relative flex min-w-0 flex-col overflow-hidden rounded-xl bg-[#0A0082] p-3.5 text-white ${className}`}
     >
       <div className="relative flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -24,7 +24,7 @@ export default function FinancialSnapshot({ kpis, reportsRoute, className = "" }
             <LayoutGrid className="h-4 w-4 text-white/70" aria-hidden="true" />
             Financial Snapshot
           </h2>
-          <p className="mb-4 mt-1 text-xs text-white/70">Your consolidated financial overview</p>
+          <p className="mb-3 mt-0.5 text-xs text-white/70">Your consolidated financial overview</p>
         </div>
         <button
           type="button"
@@ -36,11 +36,11 @@ export default function FinancialSnapshot({ kpis, reportsRoute, className = "" }
         </button>
       </div>
 
-      <dl className="relative mt-auto grid grid-cols-3 divide-x divide-white/15 rounded-lg bg-white/10 py-3">
+      <dl className="relative grid flex-1 grid-cols-3 content-center divide-x divide-white/15 rounded-lg bg-white/10 py-2.5">
         {stats.map((s) => (
-          <div key={s.label} className="flex flex-col-reverse px-3 text-center">
-            <dt className="mt-1 text-[10px] font-medium uppercase tracking-wide text-white/65 sm:text-[11px]">{s.label}</dt>
-            <dd className="font-heading text-lg font-semibold sm:text-xl">{s.value}</dd>
+          <div key={s.label} className="flex flex-col-reverse justify-end px-2 text-center">
+            <dt className="mt-1 text-[10px] font-medium uppercase leading-tight tracking-wide text-white/65">{s.label}</dt>
+            <dd className="font-heading text-base font-semibold leading-tight">{s.value}</dd>
           </div>
         ))}
       </dl>

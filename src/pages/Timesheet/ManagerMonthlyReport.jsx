@@ -20,7 +20,7 @@ import {
   PointElement,
   LineElement,
 } from "chart.js";
-import { Bar, Doughnut } from "react-chartjs-2";
+import { Bar } from "react-chartjs-2";
 import LoadingSpinner from "../../components/LoadingSpinner";
 import Button from "../../components/Button/Button.jsx";
 import { toast } from "react-toastify";
@@ -42,8 +42,6 @@ import {
   Loader2,
   Mail,
   Percent,
-  PieChart,
-  RefreshCw,
   Scale,
   TrendingDown,
   TrendingUp,
@@ -51,6 +49,7 @@ import {
   X,
 } from "lucide-react";
 import "./ReportTheme.css";
+import "./ManagerDashboard.css";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import Breadcrumb from "../../components/Breadcrumb/Breadcrumb";
 import GenericTable from "../../components/Table/table";
@@ -145,6 +144,92 @@ const projectColors = [
   "#64748b",
 ];
 const getProjectColor = (index) => projectColors[index % projectColors.length];
+
+// Chart colours: billable / non-billable pair validated for colour-blind
+// separation and contrast on white. Brand navy stays for text and accents.
+const CHART_BILLABLE = "#3f51c4";
+const CHART_NON_BILLABLE = "#d0628f";
+const CHART_MUTED = "#c9cfec";
+const CHART_GRID = "#eef0f5";
+const CHART_TICKS = { color: "#64748b", font: { size: 11 } };
+const CHART_TOOLTIP = {
+  backgroundColor: "#0a174e",
+  padding: 10,
+  cornerRadius: 8,
+  boxPadding: 4,
+  usePointStyle: true,
+  titleFont: { size: 12, weight: "600" },
+  bodyFont: { size: 12 },
+  footerFont: { size: 11, weight: "600" },
+};
+
+const fmtH = (n) =>
+  Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 1 });
+
+// Writes the value above the tallest bar only (selective direct label).
+const peakLabelPlugin = {
+  id: "mmrPeakLabel",
+  afterDatasetsDraw(chart) {
+    const data = chart.data.datasets?.[0]?.data || [];
+    const max = Math.max(0, ...data);
+    if (!(max > 0)) return;
+    const bar = chart.getDatasetMeta(0).data[data.indexOf(max)];
+    if (!bar) return;
+    const { ctx } = chart;
+    ctx.save();
+    ctx.fillStyle = "#0a174e";
+    ctx.font = "600 11px Inter, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(`${fmtH(max)} h`, bar.x, bar.y - 7);
+    ctx.restore();
+  },
+};
+
+// Monthly-hours status bands (same thresholds as before), always shown with a label.
+const HOURS_BANDS = [
+  { max: 140, label: "Under 140h", short: "Low", color: "#dc2626" },
+  { max: 160, label: "140–160h", short: "Below target", color: "#d97706" },
+  { max: 170, label: "160–170h", short: "On track", color: "#059669" },
+  { max: Infinity, label: "170h+", short: "Full", color: "#2563eb" },
+];
+const hoursBand = (hours) =>
+  HOURS_BANDS.find((b) => Number(hours || 0) < b.max) || HOURS_BANDS[3];
+
+const ProgressRing = ({ value, color, size = 56, stroke = 6 }) => {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const pct = Math.max(0, Math.min(100, Number(value) || 0));
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true" className="shrink-0">
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#eef0f5" strokeWidth={stroke} />
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={r}
+        fill="none"
+        stroke={color}
+        strokeWidth={stroke}
+        strokeLinecap="round"
+        strokeDasharray={`${(pct / 100) * c} ${c}`}
+        transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        style={{ transition: "stroke-dasharray 0.6s ease" }}
+      />
+    </svg>
+  );
+};
+
+// Two-part split bar with a 2px gap between the segments.
+const SplitBar = ({ billable, nonBillable, height = 10 }) => {
+  const total = Number(billable || 0) + Number(nonBillable || 0);
+  if (total <= 0) return <div className="mmr-split" style={{ height }} />;
+  const b = (Number(billable || 0) / total) * 100;
+  return (
+    <div className="mmr-split" style={{ height }}>
+      {b > 0 && <span style={{ width: `${b}%`, background: CHART_BILLABLE }} />}
+      {b < 100 && <span style={{ width: `${100 - b}%`, background: CHART_NON_BILLABLE }} />}
+    </div>
+  );
+};
 const TS_BASE_URL = window.__APP_CONFIG__.TIMESHEET_API_ENDPOINT;
 
 const MANAGER_REPORT_NOTES = [
@@ -977,9 +1062,7 @@ const ManagerMonthlyReport = () => {
   }, [apiData]);
 
   // bar chart: total hours per project
-  const [selectedProjectIdx, setSelectedProjectIdx] = useState(-1);
-  const barRef = useRef(null);
-  // const lineRef = useRef(null); // Line chart removed
+  const [selectedProjectIdx, setSelectedProjectIdx] = useState(0);
 
   // section refs (for KPI scroll navigation)
   const lineSectionRef = useRef(null); // Now points to Daily Contribution
@@ -994,400 +1077,194 @@ const ManagerMonthlyReport = () => {
     if (typeof cb === "function") cb();
   };
 
-  const totalHoursBarData = useMemo(
-    () => ({
-      labels: projectsWithTotals.map((p) => p.project),
-      datasets: [
-        {
-          label: "Total Hours",
-          data: projectsWithTotals.map((p) => p.totalHours),
-          backgroundColor: projectsWithTotals.map((p) => p.color),
-          borderRadius: 4,
-          maxBarThickness: 44,
-        },
-      ],
-    }),
+  // Projects ranked by total hours. Each keeps its original index so the
+  // selection follows the project, not its rank.
+  const rankedProjects = useMemo(
+    () =>
+      projectsWithTotals
+        .map((p, idx) => ({
+          ...p,
+          idx,
+          billable: Math.max(0, Number(p.billableHours || 0)),
+          nonBillable: Math.max(
+            0,
+            Number(p.totalHours || 0) - Number(p.billableHours || 0),
+          ),
+        }))
+        .sort((a, b) => (b.totalHours || 0) - (a.totalHours || 0)),
     [projectsWithTotals],
   );
 
-  const totalHoursBarOptions = useMemo(
+  // Horizontal stacked bars: billable + non-billable hours per project.
+  // Unselected projects are faded so the drill-down target stands out.
+  const projectHoursData = useMemo(() => {
+    const fade = (hex, p) => (p.idx === selectedProjectIdx ? hex : `${hex}59`);
+    return {
+      labels: rankedProjects.map((p) => p.project),
+      datasets: [
+        {
+          label: "Billable",
+          data: rankedProjects.map((p) => p.billable),
+          backgroundColor: rankedProjects.map((p) => fade(CHART_BILLABLE, p)),
+        },
+        {
+          label: "Non-billable",
+          data: rankedProjects.map((p) => p.nonBillable),
+          backgroundColor: rankedProjects.map((p) => fade(CHART_NON_BILLABLE, p)),
+        },
+      ],
+    };
+  }, [rankedProjects, selectedProjectIdx]);
+
+  const projectHoursOptions = useMemo(
     () => ({
+      indexAxis: "y",
       responsive: true,
       maintainAspectRatio: false,
+      layout: { padding: { right: 8 } },
+      interaction: { mode: "index", axis: "y", intersect: false },
+      onClick: (_evt, elements) => {
+        if (!elements?.length) return;
+        const picked = rankedProjects[elements[0].index];
+        if (picked) setSelectedProjectIdx(picked.idx);
+      },
+      onHover: (evt, elements) => {
+        if (evt?.native?.target) {
+          evt.native.target.style.cursor = elements?.length ? "pointer" : "default";
+        }
+      },
+      datasets: {
+        bar: {
+          barThickness: 16,
+          borderRadius: 4,
+          borderSkipped: false,
+          borderColor: "#ffffff",
+          borderWidth: { right: 2 },
+        },
+      },
       plugins: {
         legend: { display: false },
         tooltip: {
+          ...CHART_TOOLTIP,
           callbacks: {
-            // Title is the Project Name. ensure it shows the FULL name on hover
-            title: (tooltipItems) => {
-              return tooltipItems[0].label;
-            },
-            label: (ctx) => {
-              const val = ctx.parsed.y ?? ctx.parsed;
-              return ` ${val} hours`;
-            },
+            label: (ctx) => ` ${ctx.dataset.label}: ${fmtH(ctx.parsed.x)} hrs`,
+            footer: (items) =>
+              `Total: ${fmtH(items.reduce((s, i) => s + (i.parsed.x || 0), 0))} hrs`,
           },
         },
       },
       scales: {
-        y: {
-          beginAtZero: true,
-          ticks: { maxTicksLimit: 8, color: "#64748b", font: { size: 11 } },
-          grid: { color: "#eef0f5" },
-          border: { display: false },
-          title: { display: true, text: "Hours", color: "#64748b", font: { size: 11 } },
-        },
         x: {
-          ticks: {
-            // This is the "Line Clamp" logic
-            callback: function (value) {
-              // Get the full label using the value index
-              const label = this.getLabelForValue(value);
-
-              // Truncate if longer than 12 characters (adjust 12 to your liking)
-              if (typeof label === "string" && label.length > 12) {
-                return label.substr(0, 12) + "...";
-              }
-              return label;
-            },
-            // Optional: Rotate labels slightly if they are still tight
-            maxRotation: 45,
-            minRotation: 25,
-            autoSkip: false,
-            color: "#64748b", font: { size: 11 },
-          },
+          stacked: true,
+          beginAtZero: true,
+          ticks: { ...CHART_TICKS, maxTicksLimit: 6 },
+          grid: { color: CHART_GRID },
+          border: { display: false },
+        },
+        y: {
+          stacked: true,
           grid: { display: false },
+          border: { display: false },
+          ticks: {
+            ...CHART_TICKS,
+            color: "#334155",
+            callback: function (value) {
+              const label = String(this.getLabelForValue(value) ?? "");
+              return label.length > 24 ? `${label.slice(0, 23)}…` : label;
+            },
+          },
         },
       },
     }),
-    [],
+    [rankedProjects],
   );
 
-  // Daily contribution (bar) - shows daily contribution hours
-  const dailyBarData = useMemo(() => {
-    if (!apiData) return { labels: [], datasets: [] };
-    const labels = Object.keys(apiData.weeklySummary).map(
-      (d) => d.charAt(0) + d.slice(1).toLowerCase(),
-    );
-    const data = Object.values(apiData.weeklySummary);
+  // Daily contribution: one series, the busiest day emphasised.
+  const dailyEntries = useMemo(
+    () =>
+      Object.entries(apiData?.weeklySummary || {}).map(([day, hours]) => ({
+        day,
+        label: day.charAt(0) + day.slice(1, 3).toLowerCase(),
+        hours: Number(hours || 0),
+      })),
+    [apiData],
+  );
+  const dailyTotal = dailyEntries.reduce((s, d) => s + d.hours, 0);
+  const dailyPeak = dailyEntries.reduce(
+    (best, d) => (d.hours > (best?.hours ?? 0) ? d : best),
+    null,
+  );
+  const dailyActiveDays = dailyEntries.filter((d) => d.hours > 0).length;
 
+  const dailyBarData = useMemo(() => {
+    const max = Math.max(0, ...dailyEntries.map((d) => d.hours));
     return {
-      labels,
+      labels: dailyEntries.map((d) => d.label),
       datasets: [
         {
-          label: "Daily Hours",
-          data,
-          borderRadius: 4,
-          borderWidth: 0,
-          maxBarThickness: 40,
-          // Soft bars; the busiest day is highlighted in Paves navy.
-          backgroundColor: data.map((v) =>
-            v > 0 && v === Math.max(...data) ? "#0A0082" : "#c7cdea",
+          label: "Team hours",
+          data: dailyEntries.map((d) => d.hours),
+          backgroundColor: dailyEntries.map((d) =>
+            d.hours > 0 && d.hours === max ? CHART_BILLABLE : CHART_MUTED,
           ),
+          hoverBackgroundColor: CHART_BILLABLE,
+          borderRadius: 4,
+          borderSkipped: "start",
+          maxBarThickness: 38,
         },
       ],
     };
-  }, [apiData]);
+  }, [dailyEntries]);
 
   const dailyBarOptions = useMemo(
     () => ({
       responsive: true,
       maintainAspectRatio: false,
-      layout: {
-        padding: {
-          left: 10,
-          right: 10,
-          top: 15,
-          bottom: 10,
-        },
+      layout: { padding: { top: 22, left: 4, right: 4 } },
+      onClick: (_evt, elements) => {
+        if (!elements?.length) return;
+        const entry = dailyEntries[elements[0].index];
+        if (!entry) return;
+        dispatch({
+          type: "OPEN_USERLIST",
+          title: `Daily breakdown — ${entry.day.charAt(0)}${entry.day.slice(1).toLowerCase()}`,
+          users: [
+            { name: "Team total", hours: entry.hours, meta: `${fmtH(entry.hours)}h logged by the team` },
+          ],
+        });
+      },
+      onHover: (evt, elements) => {
+        if (evt?.native?.target) {
+          evt.native.target.style.cursor = elements?.length ? "pointer" : "default";
+        }
       },
       plugins: {
         legend: { display: false },
         tooltip: {
-          callbacks: { label: (ctx) => `${ctx.parsed.y ?? ctx.parsed} hours` },
+          ...CHART_TOOLTIP,
+          callbacks: { label: (ctx) => ` ${fmtH(ctx.parsed.y)} hrs` },
         },
       },
       scales: {
         y: {
           beginAtZero: true,
-          ticks: { maxTicksLimit: 5, color: "#64748b", font: { size: 11 } },
-          grid: { color: "#eef0f5" },
+          ticks: { ...CHART_TICKS, maxTicksLimit: 5 },
+          grid: { color: CHART_GRID },
           border: { display: false },
         },
         x: {
           grid: { display: false },
-          ticks: { maxRotation: 0, autoSkip: false, color: "#64748b", font: { size: 11 } },
+          border: { color: "#e2e8f0" },
+          ticks: { ...CHART_TICKS, maxRotation: 0, autoSkip: false },
         },
       },
     }),
-    [],
-  );
-
-  // handleLineClick (REMOVED)
-
-  // robust handleBarClick — works across react-chartjs-2 / Chart.js versions
-  const handleBarClick = useCallback((event) => {
-    try {
-      const chartWrapper = barRef.current;
-      const chart =
-        chartWrapper?.chartInstance ?? chartWrapper?.current ?? chartWrapper;
-
-      if (!chart) {
-        return;
-      }
-
-      const nativeEvt = event?.nativeEvent ?? event;
-
-      const elems =
-        typeof chart.getElementsAtEventForMode === "function"
-          ? chart.getElementsAtEventForMode(
-              nativeEvt,
-              "nearest",
-              { intersect: true },
-              true,
-            )
-          : typeof chart.getElementsAtEvent === "function"
-            ? chart.getElementsAtEvent(nativeEvt)
-            : [];
-
-      if (!elems || elems.length === 0) {
-        return;
-      }
-
-      const idx = elems[0].index;
-      if (typeof idx === "number") setSelectedProjectIdx(idx);
-    } catch (err) {
-      // console.error('handleBarClick error', err);
-    }
-  }, []);
-
-  // donut data for selected project (members' raw hours)
-  const donutData = useMemo(() => {
-    const p = projectsWithTotals[selectedProjectIdx] ||
-      projectsWithTotals[0] || {
-        members: [],
-        color: "#888",
-        project: "N/A",
-        totalHours: 0,
-      };
-    const labels = p.members.map((m) => m.name);
-    const data = p.members.map((m) => m.hours);
-    const backgroundColor = p.members.map(
-      (_, i) => EMPLOYEE_PALETTE[i % EMPLOYEE_PALETTE.length],
-    );
-    return {
-      labels,
-      datasets: [
-        { data, backgroundColor, borderColor: "#fff", borderWidth: 2, cutout: "66%" },
-      ],
-    };
-  }, [selectedProjectIdx, projectsWithTotals]);
-
-  const donutOptions = useMemo(
-    () => ({
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: {
-          position: "bottom",
-          labels: {
-            padding: 12,
-            usePointStyle: true,
-            pointStyle: "circle",
-            boxWidth: 8,
-            color: "#475569",
-            font: { size: 11 },
-          },
-        },
-        tooltip: {
-          callbacks: {
-            label: (ctx) => {
-              const label = ctx.label || "";
-              const hours = ctx.raw ?? ctx.parsed;
-              const project = projectsWithTotals[selectedProjectIdx] ||
-                projectsWithTotals[0] || { totalHours: 1 };
-              const percent = project.totalHours
-                ? ((hours / project.totalHours) * 100).toFixed(1)
-                : "0.0";
-              return `${label}: ${hours}h (${percent}%)`;
-            },
-          },
-        },
-      },
-    }),
-    [selectedProjectIdx, projectsWithTotals],
+    [dailyEntries],
   );
 
   const selectedProject =
     projectsWithTotals[selectedProjectIdx] || projectsWithTotals[0] || null;
   const selectedProjectTotal = selectedProject ? selectedProject.totalHours : 0;
-
-  // overall stacked data (normalized percentages for overall totals)
-  const overallStackedData = useMemo(() => {
-    const total = totalBillable + totalNonBillable || 1;
-    return {
-      labels: ["Overall"],
-      datasets: [
-        {
-          label: "Billable",
-          data: [Number(((totalBillable / total) * 100).toFixed(1))],
-          backgroundColor: "#0A0082",
-          rawHours: totalBillable,
-        },
-        {
-          label: "Non-Billable",
-          data: [Number(((totalNonBillable / total) * 100).toFixed(1))],
-          backgroundColor: "#cbd5e1",
-          rawHours: totalNonBillable,
-        },
-      ],
-    };
-  }, [totalBillable, totalNonBillable]);
-
-  // overall stacked options — tuned for height and alignment
-  const overallStackedOptions = useMemo(
-    () => ({
-      indexAxis: "y",
-      responsive: true,
-      maintainAspectRatio: false,
-      layout: {
-        padding: { left: 18, right: 18, top: 8, bottom: 8 }, // match other charts
-      },
-      plugins: {
-        legend: {
-          position: "bottom",
-          labels: { boxWidth: 8, padding: 12, usePointStyle: true, pointStyle: "circle", color: "#475569", font: { size: 11 } },
-          align: "center",
-        },
-        tooltip: {
-          callbacks: {
-            label: (ctx) => {
-              const hours = ctx.dataset.rawHours;
-              const pct = ctx.parsed.x;
-              return `${ctx.dataset.label}: ${hours}h (${pct}%)`;
-            },
-          },
-        },
-      },
-      scales: {
-        x: {
-          stacked: true,
-          max: 100,
-          ticks: { callback: (v) => `${v}%`, stepSize: 20, color: "#64748b", font: { size: 11 } },
-          grid: { color: "#eef0f5" },
-          border: { display: false },
-        },
-        y: {
-          stacked: true,
-          grid: { display: false },
-          ticks: { display: false },
-        },
-      },
-      elements: {
-        bar: {
-          // stronger thickness for horizontal bar
-          barThickness: 22,
-          maxBarThickness: 28,
-        },
-      },
-    }),
-    [],
-  );
-
-  // map projectStackedData into a full-width data shape for the larger stacked bar
-  const projectStackedDataForFullWidth = useMemo(() => {
-    if (!selectedProject) return { labels: [], datasets: [] };
-
-    const billable = Math.max(0, selectedProject.billableHours || 0);
-    const nonBillable = Math.max(
-      0,
-      (selectedProject.totalHours || 0) - billable,
-    );
-    const tot = billable + nonBillable || 1;
-    const billablePerc = +((billable / tot) * 100).toFixed(1);
-    const nonBillablePerc = +((nonBillable / tot) * 100).toFixed(1);
-
-    return {
-      labels: [selectedProject.project],
-      datasets: [
-        {
-          label: "Billable",
-          data: [billablePerc],
-          backgroundColor: "#0A0082",
-          rawHours: billable,
-        },
-        {
-          label: "Non-billable",
-          data: [nonBillablePerc],
-          backgroundColor: "#cbd5e1",
-          rawHours: nonBillable,
-        },
-      ],
-      raw: { billable, nonBillable, tot },
-    };
-  }, [selectedProject]);
-
-  // project stacked options for full width — match overall padding and thickness
-  const projectStackedOptionsForFullWidth = useMemo(
-    () => ({
-      indexAxis: "y",
-      responsive: true,
-      maintainAspectRatio: false,
-      layout: {
-        padding: { left: 18, right: 18, top: 0, bottom: 8 },
-      },
-      plugins: {
-        legend: {
-          position: "bottom",
-          labels: { boxWidth: 8, padding: 12, usePointStyle: true, pointStyle: "circle", color: "#475569", font: { size: 11 } },
-          align: "center",
-        },
-        // 1. Add the Title configuration here
-        title: {
-          display: false, // project name is shown in the card header
-          text: selectedProject ? selectedProject.project : "",
-          position: "top",
-          align: "center",
-          font: {
-            size: 20,
-            weight: "bold",
-            family: "'Inter', sans-serif",
-          },
-          padding: { bottom: 10 },
-          color: "#8C00FF", // gray-700
-        },
-        tooltip: {
-          callbacks: {
-            label: (ctx) => {
-              const hours = ctx.dataset.rawHours;
-              const pct = ctx.parsed.x;
-              return `${ctx.dataset.label}: ${hours}h (${pct}%)`;
-            },
-          },
-        },
-      },
-      scales: {
-        x: {
-          stacked: true,
-          max: 100,
-          ticks: { callback: (v) => `${v}%`, stepSize: 20, color: "#64748b", font: { size: 11 } },
-          grid: { color: "#eef0f5" },
-          border: { display: false },
-        },
-        y: {
-          stacked: true,
-          grid: { display: false, drawBorder: false },
-          // 2. Hide the label on the left
-          ticks: { display: false },
-        },
-      },
-      elements: {
-        bar: { barThickness: 22, maxBarThickness: 28 },
-      },
-    }),
-    // 3. Important: Add selectedProject to dependencies so title updates
-    [selectedProject],
-  );
 
   // (Export CSV helper removed — not required in this variant)
 
@@ -1490,53 +1367,6 @@ const ManagerMonthlyReport = () => {
     );
   };
 
-  // click handler for the overall stacked bar (billable / non-billable)
-  const handleOverallStackClick = useCallback(
-    (evt, elements) => {
-      if (!elements || elements.length === 0) return;
-      const datasetIndex = elements[0].datasetIndex;
-      if (datasetIndex === 0) {
-        // Billable clicked
-        showBillableUsers();
-      } else {
-        // Non-billable clicked
-        showNonBillableUsers();
-      }
-    },
-    [billableMembers, nonBillableMembers, showUserList], // Dependencies updated
-  );
-
-  // click handler for the per-project stacked bar (works like overall but scoped to selectedProject)
-  const handleProjectStackClick = useCallback(
-    (evt, elements) => {
-      if (!elements || elements.length === 0) return;
-      const datasetIndex = elements[0].datasetIndex;
-      if (!selectedProject) return;
-      if (datasetIndex === 0) {
-        // show members' billable hours for selected project
-        showUserList(
-          `Project: ${selectedProject.project} — Members (hours)`,
-          (selectedProject.members || []).map((m) => ({
-            name: m.name,
-            hours: m.hours,
-            meta: `${m.hours}h on ${selectedProject.project}`,
-          })),
-        );
-      } else {
-        // For Non-billable — show same members but mark as non-billable
-        showUserList(
-          `Project: ${selectedProject.project} — Members (non-billable)`,
-          (selectedProject.members || []).map((m) => ({
-            name: m.name,
-            hours: 0,
-            meta: `Non-billable details not available per member`,
-          })),
-        );
-      }
-    },
-    [selectedProject, showUserList],
-  );
-
   // --- KPI Card handler functions ---
   const showTeamTotalDetails = () => {
     // This function used mock data. We'll adapt it to show project members instead.
@@ -1590,325 +1420,574 @@ const ManagerMonthlyReport = () => {
   };
 
   // --- RENDER LOGIC ---
-  const fmtH = (n) => fmtNum(n);
-  const appliedMonthName = monthOptions.find((m) => m.value === appliedMonth)?.name;
-
-  const header = (
-    <div className="space-y-1.5">
-      <Breadcrumb items={[{ label: "Timesheets", to: "/timesheets" }, { label: "Team monthly report" }]} />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
-          <h1 className="text-lg font-semibold text-[#0a174e]">Team monthly report</h1>
-          <p className="truncate text-sm text-slate-500">
-            Your team's hours, projects and capacity
-            {apiData?.dateRange?.startDate && apiData?.dateRange?.endDate
-              ? ` · ${fmtWeekRange(apiData.dateRange.startDate, apiData.dateRange.endDate)}`
-              : " for the month."}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-white py-0.5 pl-3 pr-1 shadow-sm">
-            <CalendarDays size={14} className="text-slate-400" aria-hidden="true" />
-            <div className="w-32">
-              <FilterListbox
-                options={filteredMonths.map((m) => ({ value: m.value, label: m.name }))}
-                value={appliedMonth}
-                onChange={setAppliedMonth}
-                buttonClassName="h-8 border-0 bg-transparent px-2 text-xs font-semibold text-[#0a174e] shadow-none"
-              />
-            </div>
-            <div className="w-24">
-              <FilterListbox
-                options={yearOptions.map((y) => ({ value: y, label: String(y) }))}
-                value={appliedYear}
-                onChange={(y) => {
-                  // The current year only lists finished months; fall back to last month.
-                  if (y === currentYear && appliedMonth >= currentMonth) setAppliedMonth(defaultMonth);
-                  setAppliedYear(y);
-                }}
-                buttonClassName="h-8 border-0 bg-transparent px-2 text-xs font-semibold text-[#0a174e] shadow-none"
-              />
-            </div>
+  if (isLoading) {
+    return (
+      <div className="mtr-shell">
+        <div className="mtr-page">
+          <div className="mtr-card">
+            <LoadingSpinner text="Loading report..." />
           </div>
-          <button
-            type="button"
-            onClick={() => generateManagerPDF(apiData)}
-            disabled={!apiData}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 text-xs font-semibold text-[#0A0082] shadow-sm transition hover:border-[#0A0082]/40 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Download size={14} aria-hidden="true" /> Download PDF
-          </button>
-          <button
-            type="button"
-            onClick={sendMailPDF}
-            disabled={mailLoading || !apiData}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-secondary px-4 text-xs font-semibold text-white shadow-md shadow-[#B83280]/25 transition hover:bg-brand-secondary-hover disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {mailLoading ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Mail size={14} aria-hidden="true" />}
-            {mailLoading ? "Sending…" : "Email PDF"}
-          </button>
         </div>
       </div>
-    </div>
-  );
-
-  const shell = (children) => (
-    <div className="min-h-full space-y-3 bg-slate-50/60 p-3 sm:p-4">
-      {header}
-      {children}
-    </div>
-  );
-
-  if (isLoading) return shell(<LoadingSpinner text="Loading team report…" />);
-
-  if (error)
-    return shell(
-      <EmptyState
-        icon={AlertTriangle}
-        tone={error.status === 400 ? "amber" : "rose"}
-        title={`The team report for ${appliedMonthName} ${appliedYear} couldn't be loaded`}
-        text={error.message || "Something went wrong building this month's report."}
-        action={
-          <button
-            type="button"
-            onClick={() => setRetryKey((k) => k + 1)}
-            className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-full bg-[#0A0082] px-4 text-xs font-semibold text-white hover:bg-[#080066]"
-          >
-            <RefreshCw size={14} aria-hidden="true" /> Try again
-          </button>
-        }
-      />,
     );
+  }
 
-  if (!apiData)
-    return shell(<EmptyState icon={Info} tone="slate" title="No report for this month" text="Pick another month above." />);
+  if (error || !apiData) {
+    return (
+      <div className="mtr-shell">
+        <div className="mtr-page">
+          {!canViewFinance && (
+            <button className="mtr-back" onClick={() => navigate(-1)}>
+              <ArrowLeft size={16} /> Back
+            </button>
+          )}
+          <div className="mtr-card">
+            <div className="mtr-empty">
+              <span
+                className={`mtr-empty-icon ${error ? "!bg-red-50 !text-red-600" : ""}`}
+              >
+                <AlertTriangle size={20} />
+              </span>
+              <strong>
+                {error ? "Couldn't load the team report" : "No data available"}
+              </strong>
+              {error
+                ? error.message || "Something went wrong."
+                : "There is no report data for this period."}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-  const billableH = num(totalBillable);
-  const nonBillableH = num(totalNonBillable);
-  const splitTotal = billableH + nonBillableH;
-  const billablePct = splitTotal > 0 ? (billableH / splitTotal) * 100 : 0;
-  const avgBillable = num(apiData?.projectHoursSummary?.averageBillablePercentage);
-  const expected = num(apiData.expectedHours) || 176;
+  const initialsOf = (name = "") =>
+    name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((w) => w.charAt(0).toUpperCase())
+      .join("") || "?";
+  const appliedMonthName = monthOptions.find((m) => m.value === appliedMonth)?.name;
+  const splitTotal = Number(totalBillable) + Number(totalNonBillable);
+  const billablePct = splitTotal > 0 ? (Number(totalBillable) / splitTotal) * 100 : 0;
+  const utilization = Number(apiData.billablePercentage || 0);
+  const avgBillable = Number(
+    apiData?.projectHoursSummary?.averageBillablePercentage ?? 0,
+  );
+  const selBillable = Math.max(0, Number(selectedProject?.billableHours || 0));
+  const selNonBillable = Math.max(
+    0,
+    Number(selectedProject?.totalHours || 0) - selBillable,
+  );
+  const selBillablePct =
+    selBillable + selNonBillable > 0
+      ? (selBillable / (selBillable + selNonBillable)) * 100
+      : 0;
+  const selectedMembers = [...(selectedProject?.members || [])].sort(
+    (a, b) => (b.hours || 0) - (a.hours || 0),
+  );
+  const memberMax = Math.max(1, ...selectedMembers.map((m) => Number(m.hours || 0)));
   const pendingCount = state.pendingTimesheets.length;
-  const projectTotal = projectsWithTotals.reduce((s, p) => s + num(p.totalHours), 0);
-  const members = employeeMonthlyData || [];
-  const onTarget = members.filter((m) => num(m.totalHours) >= expected).length;
+  const expectedHours = Number(apiData.expectedHours || 176);
+  const teamSize = employeeMonthlyData?.length ?? 0;
+  const projectChartHeight = Math.max(200, rankedProjects.length * 38 + 40);
 
+  const sectionHead = ({ icon: Icon, title, sub, right }) => (
+    <div className="mmr-head">
+      <div className="min-w-0 flex items-start gap-2.5">
+        <span className="mmr-head-icon">
+          <Icon aria-hidden="true" />
+        </span>
+        <div className="min-w-0">
+          <h2 className="mmr-head-title">{title}</h2>
+          {sub && <p className="mmr-head-sub">{sub}</p>}
+        </div>
+      </div>
+      {right}
+    </div>
+  );
+
+  const SplitLegend = () => (
+    <div className="mmr-legend">
+      <span><i style={{ background: CHART_BILLABLE }} />Billable</span>
+      <span><i style={{ background: CHART_NON_BILLABLE }} />Non-billable</span>
+    </div>
+  );
+
+  // --- JSX ---
   return (
-    <div className="min-h-full space-y-3 bg-slate-50/60 p-3 sm:p-4">
-      {header}
-
-      {/* KPI strip — same compact cards as the other Timesheet pages */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <GoalCard
-          icon={Clock3}
-          tone="navy"
-          label="Team hours"
-          value={`${fmtH(totalMonthlyHours)}h`}
-          pct={billablePct}
-          goal={`${fmtH(billableH)}h billable · ${fmtH(nonBillableH)}h non-billable`}
-        />
-        <GoalCard
-          icon={Gauge}
-          tone="teal"
-          label="Billable utilisation"
-          value={`${fmtNum(num(apiData.billablePercentage).toFixed(1))}%`}
-          pct={num(apiData.billablePercentage)}
-          goal={`Avg. across projects: ${fmtNum(avgBillable.toFixed(1))}%`}
-        />
-        <GoalCard
-          icon={Users}
-          tone="amber"
-          label="Members on target"
-          value={`${onTarget} / ${members.length}`}
-          pct={members.length ? (onTarget / members.length) * 100 : 0}
-          goal={`Logged at least ${fmtH(expected)}h this month`}
-        />
-        <GoalCard
-          icon={FolderKanban}
-          tone="pink"
-          label="Projects"
-          value={fmtNum(apiData.uniqueProjectCount ?? projectsWithTotals.length)}
-          pct={projectsWithTotals.length && projectTotal ? (num(projectsWithTotals[0]?.totalHours) / projectTotal) * 100 : 0}
-          goal={`${projectsWithTotals.length} with logged hours · ${members.length} members`}
-        />
-      </div>
-
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-        <Section icon={Scale} title="Hours breakdown" note="How the team's hours split. Hover the chart for details.">
-          <HoursBreakdown
-            items={[
-              { key: "billable", label: "Billable", hours: billableH, color: "#3240c8", hint: "Hours on tasks marked billable" },
-              { key: "nonBillable", label: "Non-billable", hours: nonBillableH, color: "#7c8cf8", hint: "Internal work, training and other non-billable tasks" },
-            ]}
-          />
-        </Section>
-
-        <Section icon={BarChart3} title="Daily contribution" note="Team hours by day of the week. Click a bar for the day's total.">
-          <div className="h-[200px] px-4 py-3">
-            <Bar
-              data={dailyBarData}
-              options={{ ...dailyBarOptions, maintainAspectRatio: false }}
-              onClick={(evt, elements) => {
-                if (!elements?.length) return;
-                const idx = elements[0].index;
-                const day = Object.keys(apiData.weeklySummary || {})[idx];
-                const hours = Object.values(apiData.weeklySummary || {})[idx];
-                showUserList(`Daily breakdown — ${day}`, [{ name: "Team total", hours, meta: `${hours}h on ${day}` }]);
-              }}
-            />
-          </div>
-        </Section>
-      </div>
-
-      {/* Projects: open one to see who worked on it */}
-      <Section
-        icon={FolderKanban}
-        title="Projects"
-        note="Hours per project. Select a project to see each member's hours."
-        aside={`${projectsWithTotals.length} ${projectsWithTotals.length === 1 ? "project" : "projects"} · ${fmtH(projectTotal)} h`}
-      >
-        {projectsWithTotals.length === 0 ? (
-          <p className="px-4 py-8 text-center text-xs text-slate-500">No project time was logged by the team this month.</p>
-        ) : (
-          <div className="overflow-x-auto p-3">
-            <GenericTable
-              headers={[
-                "Project",
-                <Col label="Members" unit="people" hint="Team members who logged time on the project" />,
-                <Col label="Billable" unit="hours" hint="Billable hours on the project" />,
-                <Col label="Non-billable" unit="hours" hint="Non-billable hours on the project" />,
-                <Col label="Total" unit="hours" hint="Billable + non-billable hours" />,
-                <Col label="Share" unit="% of team hours" hint="Project hours ÷ all project hours × 100" />,
-                "",
-              ]}
-              columns={["project", "members", "billable", "nonBillable", "total", "share", "toggle"]}
-              rows={projectsWithTotals.map((p, idx) => {
-                const open = selectedProjectIdx === idx;
-                const bill = num(p.billableHours);
-                return {
-                  project: (
-                    <span className="flex items-center gap-2 font-semibold text-[#0a174e]">
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: p.color }} aria-hidden="true" />
-                      {p.project}
-                    </span>
-                  ),
-                  members: <span className="tabular-nums">{p.members.length}</span>,
-                  billable: <Hrs value={bill} />,
-                  nonBillable: <Hrs value={Math.max(0, num(p.totalHours) - bill)} />,
-                  total: <Hrs value={p.totalHours} strong />,
-                  share: <PctBar value={projectTotal ? (num(p.totalHours) / projectTotal) * 100 : 0} tone="navy" />,
-                  toggle: (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0A0082]">
-                      {open ? "Hide" : "Members"}
-                      <ChevronDown size={14} className={`transition ${open ? "rotate-180" : ""}`} aria-hidden="true" />
-                    </span>
-                  ),
-                  rowClass: `cursor-pointer ${open ? "!bg-indigo-50/60" : idx % 2 ? "bg-gray-50" : "bg-white"}`,
-                  onRowClick: () => setSelectedProjectIdx(open ? -1 : idx),
-                  expandedContent: open ? (
-                    <div className="rounded-lg border-l-4 border-blue-900 bg-gradient-to-r from-indigo-50/70 to-white p-2">
-                      <Table
-                        padded={false}
-                        empty="No member hours for this project."
-                        head={[
-                          "Member",
-                          <Col label="Billable" unit="hours" hint="Member's billable hours on this project" />,
-                          <Col label="Non-billable" unit="hours" hint="Member's non-billable hours on this project" />,
-                          <Col label="Total" unit="hours" hint="Member's total hours on this project" />,
-                          <Col label="Contribution" unit="% of project hours" hint="Member's hours ÷ project's hours × 100" />,
-                        ]}
-                        rows={p.members.map((m) => [
-                          <Person name={m.name} />,
-                          <Hrs value={m.billableHours} />,
-                          <Hrs value={m.nonBillableHours} />,
-                          <Hrs value={m.hours} strong />,
-                          <PctBar value={m.contribution} tone="pink" />,
-                        ])}
-                      />
-                    </div>
-                  ) : null,
-                };
-              })}
-            />
-          </div>
+    <div className="mtr-shell mmr">
+      <div className="mtr-page">
+        {!canViewFinance && (
+          <button className="mtr-back" onClick={() => navigate(-1)}>
+            <ArrowLeft size={16} /> Back
+          </button>
         )}
-      </Section>
 
-      {/* Employees */}
-      <Section
-        icon={Users}
-        title="Team members"
-        note={`Each member's hours for the month against the ${fmtH(expected)} h monthly minimum. Open a member to see their timesheets.`}
-        aside={`${members.length} ${members.length === 1 ? "member" : "members"}`}
-      >
-        <Table
-          empty="Employee-level data is not available in this report."
-          head={[
-            "Employee",
-            <Col label="Billable" unit="hours" hint="Hours on billable tasks" />,
-            <Col label="Non-billable" unit="hours" hint="Hours on non-billable tasks" />,
-            <Col label="Total" unit="hours" hint="Billable + non-billable hours" />,
-            <Col label="Of minimum" unit={`% of ${fmtH(expected)} h`} hint="Total hours ÷ monthly minimum × 100" />,
-            "",
-          ]}
-          rows={members.map((m) => [
-            <Person name={m.userName} sub={m.userId} />,
-            <Hrs value={m.billableHours} />,
-            <Hrs value={m.nonBillableHours} />,
-            <Hrs value={m.totalHours} strong />,
-            <PctBar value={(num(m.totalHours) / expected) * 100} tone={num(m.totalHours) >= expected ? "teal" : "amber"} />,
+        {/* ---------- Header ---------- */}
+        <header className="mmr-header">
+          <div className="min-w-0">
+            <p className="mmr-eyebrow">Timesheets · Team report</p>
+            <h1 className="mmr-title">Manager Dashboard</h1>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <button
+                  type="button"
+                  className="mmr-chip mmr-chip-btn"
+                  onClick={() => setIsFilterOpen(!isFilterOpen)}
+                  aria-expanded={isFilterOpen}
+                  aria-haspopup="dialog"
+                  title="Change report month"
+                >
+                  <CalendarDays size={14} />
+                  {appliedMonthName} {appliedYear}
+                  <ChevronDown
+                    size={14}
+                    className={`transition-transform ${isFilterOpen ? "rotate-180" : ""}`}
+                  />
+                </button>
+
+                {isFilterOpen && (
+                  <div className="mtr-popover" role="dialog" aria-label="Select report month">
+                    <div className="mb-3 flex items-center justify-between">
+                      <p className="text-sm font-bold text-slate-900">Report month</p>
+                      <button
+                        type="button"
+                        className="mtr-icon-btn"
+                        onClick={() => setIsFilterOpen(false)}
+                        aria-label="Close"
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <p className="mb-1 text-xs font-semibold text-slate-500">Month</p>
+                        <FilterListbox
+                          options={filteredMonths.map((m) => ({ value: m.value, label: m.name }))}
+                          value={selectedMonth}
+                          onChange={setSelectedMonth}
+                        />
+                      </div>
+                      <div>
+                        <p className="mb-1 text-xs font-semibold text-slate-500">Year</p>
+                        <FilterListbox
+                          options={yearOptions.map((y) => ({ value: y, label: String(y) }))}
+                          value={selectedYear}
+                          onChange={setSelectedYear}
+                        />
+                      </div>
+                    </div>
+                    <div className="mt-4 flex justify-end gap-2">
+                      <Button variant="outline" size="small" onClick={() => setIsFilterOpen(false)}>
+                        Cancel
+                      </Button>
+                      <Button variant="primary" size="small" onClick={handleFilterApply}>
+                        Apply
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+              {apiData.dateRange?.startDate && apiData.dateRange?.endDate && (
+                <span className="mmr-chip mmr-chip-muted">
+                  {apiData.dateRange.startDate} – {apiData.dateRange.endDate}
+                </span>
+              )}
+              <span className="mmr-chip mmr-chip-muted">
+                <Users size={13} />
+                {teamSize} {teamSize === 1 ? "member" : "members"}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => showEmployeeTimesheet(m)}
-              className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0A0082] hover:border-[#0A0082]/40"
+              className="mmr-btn mmr-btn-ghost"
+              onClick={sendMailPDF}
+              disabled={mailLoading}
             >
-              Timesheets <ArrowRight size={12} aria-hidden="true" />
-            </button>,
-          ])}
-        />
-      </Section>
+              <Mail size={15} />
+              {mailLoading ? "Sending..." : "Email Report"}
+            </button>
+            <button
+              type="button"
+              className="mmr-btn mmr-btn-primary"
+              onClick={() => generateManagerPDF(apiData)}
+            >
+              <Download size={15} />
+              Download PDF
+            </button>
+          </div>
+        </header>
 
-      {/* Capacity signals */}
-      <Section icon={Lightbulb} title="Team insights" note="Capacity signals for the selected month.">
-        <div className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2 xl:grid-cols-4">
-          {[
-            { icon: Hourglass, tone: "bg-amber-50 text-amber-700", title: "Missing timesheets", count: pendingCount, names: state.pendingTimesheets.map((p) => p.name), onView: showPendingUsers, empty: "Everyone submitted" },
-            { icon: TrendingDown, tone: "bg-slate-100 text-slate-600", title: "Underutilised", count: underutilized.length, names: underutilized.map((u) => u.name), onView: showUnderutilizedUsers, empty: "None identified" },
-            { icon: TrendingUp, tone: "bg-rose-50 text-rose-700", title: "Overworked", count: overworked.length, names: overworked.map((o) => o.name), onView: showOverworkedUsers, empty: "None identified" },
-          ].map((c) => (
-            <div key={c.title} className="flex flex-col rounded-xl border border-slate-200/80 bg-white px-3 py-2.5">
-              <div className="flex items-center gap-2">
-                <span className={`flex h-7 w-7 items-center justify-center rounded-md ${c.tone}`}>
-                  <c.icon size={14} aria-hidden="true" />
-                </span>
-                <p className="flex-1 text-[10.5px] font-medium uppercase tracking-wider text-slate-500">{c.title}</p>
-                <span className="font-heading text-[15px] font-semibold tabular-nums text-[#0a174e]">{c.count}</span>
+        {/* ---------- KPIs (click to jump to the related section) ---------- */}
+        <div className="mmr-kpis">
+          <button type="button" className="mmr-kpi" onClick={() => scrollToSection(lineSectionRef)}>
+            <div className="mmr-kpi-label">
+              <Clock3 aria-hidden="true" /> Team hours
+            </div>
+            <p className="mmr-kpi-value">
+              {fmtH(totalMonthlyHours)}<span>hrs</span>
+            </p>
+            <SplitBar billable={totalBillable} nonBillable={totalNonBillable} height={8} />
+            <div className="mmr-kpi-foot">
+              <span><i style={{ background: CHART_BILLABLE }} />{fmtH(totalBillable)} billable</span>
+              <span><i style={{ background: CHART_NON_BILLABLE }} />{fmtH(totalNonBillable)} non-billable</span>
+            </div>
+          </button>
+
+          <button type="button" className="mmr-kpi" onClick={() => scrollToSection(projectAllocationRef)}>
+            <div className="mmr-kpi-label">
+              <FolderKanban aria-hidden="true" /> Active projects
+            </div>
+            <p className="mmr-kpi-value">
+              {apiData.uniqueProjectCount ?? 0}
+              <span>{apiData.uniqueProjectCount === 1 ? "project" : "projects"}</span>
+            </p>
+            <div className="mmr-kpi-foot mmr-kpi-foot-stack">
+              <span>{projectsWithTotals.length} with logged hours</span>
+              <span>{teamSize} team {teamSize === 1 ? "member" : "members"}</span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className="mmr-kpi mmr-kpi-ring"
+            onClick={() => scrollToSection(projectBarSectionRef)}
+          >
+            <div className="min-w-0 flex-1">
+              <div className="mmr-kpi-label">
+                <Gauge aria-hidden="true" /> Project utilization
               </div>
-              <p className="mt-2 line-clamp-2 min-h-[2rem] text-xs text-slate-600">
-                {c.names.length ? c.names.slice(0, 3).join(", ") + (c.names.length > 3 ? ` +${c.names.length - 3}` : "") : c.empty}
+              <p className="mmr-kpi-value">
+                {utilization.toFixed(1)}<span>%</span>
               </p>
-              <button type="button" onClick={c.onView} className="mt-1 inline-flex items-center gap-1 self-start text-[11px] font-semibold text-[#0A0082] hover:underline">
+              <p className="mmr-kpi-note">Billable share of team hours</p>
+            </div>
+            <ProgressRing value={utilization} color={CHART_BILLABLE} />
+          </button>
+
+          <button
+            type="button"
+            className="mmr-kpi mmr-kpi-ring"
+            onClick={() => scrollToSection(employeeOverviewRef)}
+          >
+            <div className="min-w-0 flex-1">
+              <div className="mmr-kpi-label">
+                <Percent aria-hidden="true" /> Avg. billable
+              </div>
+              <p className="mmr-kpi-value">
+                {fmtH(avgBillable)}<span>%</span>
+              </p>
+              <p className="mmr-kpi-note">Average across projects</p>
+            </div>
+            <ProgressRing value={avgBillable} color={CHART_NON_BILLABLE} />
+          </button>
+        </div>
+
+        {/* ---------- Daily contribution + overall split ---------- */}
+        <div ref={lineSectionRef} className="mmr-grid-main scroll-mt-4">
+          <section className="mmr-card">
+            {sectionHead({
+              icon: BarChart3,
+              title: "Daily contribution",
+              sub:
+                dailyTotal > 0
+                  ? `Team hours by weekday · busiest day ${dailyPeak?.label} (${fmtH(dailyPeak?.hours)} hrs). Click a bar for details.`
+                  : "Team hours by weekday.",
+            })}
+            {dailyTotal > 0 ? (
+              <div className="h-64">
+                <Bar data={dailyBarData} options={dailyBarOptions} plugins={[peakLabelPlugin]} />
+              </div>
+            ) : (
+              <div className="mmr-empty">
+                <span className="mmr-empty-icon"><BarChart3 size={18} /></span>
+                <strong>No hours logged for {appliedMonthName} {appliedYear}</strong>
+                <span>Daily totals appear here once the team submits timesheets.</span>
+              </div>
+            )}
+            {dailyTotal > 0 && (
+              <div className="mmr-mini-stats">
+                <div><span>Total</span><b>{fmtH(dailyTotal)} hrs</b></div>
+                <div><span>Active days</span><b>{dailyActiveDays} / {dailyEntries.length}</b></div>
+                <div><span>Avg per active day</span><b>{fmtH(dailyActiveDays ? dailyTotal / dailyActiveDays : 0)} hrs</b></div>
+              </div>
+            )}
+          </section>
+
+          <section className="mmr-card">
+            {sectionHead({
+              icon: Scale,
+              title: "Billable vs non-billable",
+              sub: "Overall team split for the month.",
+            })}
+            <div className="flex items-baseline gap-2">
+              <span className="mmr-hero-num">{billablePct.toFixed(1)}%</span>
+              <span className="text-sm text-slate-500">billable</span>
+            </div>
+            <div className="mt-3">
+              <SplitBar billable={totalBillable} nonBillable={totalNonBillable} height={14} />
+            </div>
+            <div className="mt-4 flex flex-col gap-2">
+              <button type="button" className="mmr-split-row" onClick={showBillableUsers}>
+                <span className="mmr-split-key"><i style={{ background: CHART_BILLABLE }} />Billable</span>
+                <span className="mmr-split-val">
+                  {fmtH(totalBillable)} hrs
+                  <em>{splitTotal > 0 ? billablePct.toFixed(0) : 0}%</em>
+                </span>
+                <ArrowRight size={14} className="text-slate-400" />
+              </button>
+              <button type="button" className="mmr-split-row" onClick={showNonBillableUsers}>
+                <span className="mmr-split-key"><i style={{ background: CHART_NON_BILLABLE }} />Non-billable</span>
+                <span className="mmr-split-val">
+                  {fmtH(totalNonBillable)} hrs
+                  <em>{splitTotal > 0 ? (100 - billablePct).toFixed(0) : 0}%</em>
+                </span>
+                <ArrowRight size={14} className="text-slate-400" />
+              </button>
+            </div>
+            <p className="mt-auto pt-4 text-xs text-slate-500">
+              Select a row to see each member's hours.
+            </p>
+          </section>
+        </div>
+
+        {/* ---------- Projects: ranked hours + drill-down ---------- */}
+        <div ref={projectAllocationRef} className="mmr-grid-projects scroll-mt-4">
+          <section ref={projectBarSectionRef} className="mmr-card">
+            {sectionHead({
+              icon: FolderKanban,
+              title: "Hours by project",
+              sub: "Ranked by total hours. Click a project to inspect it.",
+              right: projectsWithTotals.length > 0 && <SplitLegend />,
+            })}
+            {projectsWithTotals.length === 0 ? (
+              <div className="mmr-empty">
+                <span className="mmr-empty-icon"><FolderKanban size={18} /></span>
+                <strong>No project hours</strong>
+                <span>No project time was logged by the team for this month.</span>
+              </div>
+            ) : (
+              <div style={{ height: projectChartHeight }}>
+                <Bar data={projectHoursData} options={projectHoursOptions} />
+              </div>
+            )}
+          </section>
+
+          <section className="mmr-card">
+            {sectionHead({
+              icon: Users,
+              title: "Project drill-down",
+              sub: "Who worked on the selected project.",
+            })}
+            {selectedProject ? (
+              <>
+                <FilterListbox
+                  options={rankedProjects.map((p) => ({ value: p.idx, label: p.project }))}
+                  value={selectedProjectIdx}
+                  onChange={(v) => setSelectedProjectIdx(Number(v))}
+                />
+                <div className="mmr-mini-stats mt-3">
+                  <div><span>Total</span><b>{fmtH(selectedProjectTotal)} hrs</b></div>
+                  <div><span>Billable</span><b>{selBillablePct.toFixed(0)}%</b></div>
+                  <div><span>Members</span><b>{selectedMembers.length}</b></div>
+                </div>
+                <div className="mt-3">
+                  <SplitBar billable={selBillable} nonBillable={selNonBillable} height={10} />
+                  <div className="mmr-kpi-foot mt-1.5">
+                    <span><i style={{ background: CHART_BILLABLE }} />{fmtH(selBillable)} billable</span>
+                    <span><i style={{ background: CHART_NON_BILLABLE }} />{fmtH(selNonBillable)} non-billable</span>
+                  </div>
+                </div>
+                <ul className="mmr-members">
+                  {selectedMembers.map((m, i) => {
+                    const b = Math.max(0, Number(m.billableHours || 0));
+                    const nb = Math.max(0, Number(m.nonBillableHours || 0));
+                    const scale = 100 / memberMax;
+                    return (
+                      <li key={`${m.name}-${i}`}>
+                        <span className="mtr-avatar-sm !w-8 !h-8 !text-[0.65rem] shrink-0">
+                          {initialsOf(m.name)}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span className="mmr-member-name" title={m.name}>{m.name}</span>
+                            <span className="mmr-member-hours">{fmtH(m.hours)} h</span>
+                          </div>
+                          <div className="mmr-member-bar" title={`${fmtH(b)}h billable · ${fmtH(nb)}h non-billable`}>
+                            {b > 0 && <span style={{ width: `${b * scale}%`, background: CHART_BILLABLE }} />}
+                            {nb > 0 && <span style={{ width: `${nb * scale}%`, background: CHART_NON_BILLABLE }} />}
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <button
+                  type="button"
+                  className="mtr-link-btn mt-3"
+                  onClick={() => showProjectAllocationDetails(selectedProject)}
+                >
+                  Member details <ArrowRight size={12} />
+                </button>
+              </>
+            ) : (
+              <div className="mmr-empty">
+                <span className="mmr-empty-icon"><Users size={18} /></span>
+                <strong>No project selected</strong>
+                <span>Projects appear here once hours are logged.</span>
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* ---------- Employee overview ---------- */}
+        <section ref={employeeOverviewRef} className="mmr-card scroll-mt-4">
+          {sectionHead({
+            icon: Users,
+            title: "Employee monthly overview",
+            sub: `Hours against the ${fmtH(expectedHours)}h monthly target. Select an employee for their timesheet.`,
+            right: teamSize > 0 && (
+              <div className="mmr-legend">
+                {HOURS_BANDS.map((b) => (
+                  <span key={b.label}><i style={{ background: b.color }} />{b.label}</span>
+                ))}
+              </div>
+            ),
+          })}
+          {teamSize > 0 ? (
+            <div className="mmr-employees">
+              {employeeMonthlyData.map((employee, idx) => {
+                const band = hoursBand(employee.totalHours);
+                const pct = Math.min(100, (Number(employee.totalHours || 0) / expectedHours) * 100);
+                return (
+                  <button
+                    type="button"
+                    key={idx}
+                    onClick={() => showEmployeeTimesheet(employee)}
+                    className="mmr-employee"
+                    title={`View ${employee.userName}'s timesheet`}
+                  >
+                    <span className="mtr-avatar-sm !w-9 !h-9 !text-[0.7rem] shrink-0">
+                      {initialsOf(employee.userName)}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="mmr-member-name">{employee.userName}</span>
+                        <span className="mmr-band" style={{ color: band.color }}>
+                          <i style={{ background: band.color }} />
+                          {band.short}
+                        </span>
+                      </span>
+                      <span className="mmr-progress">
+                        <span style={{ width: `${pct}%`, background: band.color }} />
+                      </span>
+                      <span className="mmr-employee-hours">
+                        <b>{fmtH(employee.totalHours)}</b> / {fmtH(expectedHours)} hrs
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="mmr-empty">
+              <span className="mmr-empty-icon"><Users size={18} /></span>
+              <strong>No employee data</strong>
+              <span>Employee-level monthly data is not available in this report.</span>
+            </div>
+          )}
+        </section>
+
+        {/* ---------- Team insights ---------- */}
+        <section className="mmr-card">
+          {sectionHead({
+            icon: Lightbulb,
+            title: "Team insights",
+            sub: "Capacity signals for the selected month.",
+          })}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            <div className="mtr-insight">
+              <div className="mtr-insight-head">
+                <span className="mtr-insight-icon bg-amber-50 text-amber-700"><Hourglass /></span>
+                Pending timesheets
+              </div>
+              <div>
+                <p className="mmr-kpi-value">{pendingCount}</p>
+                <p className="mtr-tile-meta mt-1">Awaiting submission</p>
+              </div>
+              <button type="button" onClick={showPendingUsers} className="mtr-link-btn">
+                View users <ArrowRight size={12} />
+              </button>
+            </div>
+
+            <div className="mtr-insight">
+              <div className="mtr-insight-head">
+                <span className="mtr-insight-icon bg-slate-100 text-slate-600"><TrendingDown /></span>
+                Underutilized
+                <span className="mtr-badge ml-auto">{underutilized.length}</span>
+              </div>
+              {underutilized.length > 0 ? (
+                <ul className="mtr-insight-list">
+                  {underutilized.map((u, idx) => (
+                    <li key={idx}><span className="truncate">{u.name}</span></li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mtr-tile-meta">None identified</p>
+              )}
+              <button type="button" onClick={showUnderutilizedUsers} className="mtr-link-btn">
+                View all <ArrowRight size={12} />
+              </button>
+            </div>
+
+            <div className="mtr-insight">
+              <div className="mtr-insight-head">
+                <span className="mtr-insight-icon bg-rose-50 text-rose-700"><TrendingUp /></span>
+                Overworked
+                <span className="mtr-badge ml-auto">{overworked.length}</span>
+              </div>
+              {overworked.length > 0 ? (
+                <ul className="mtr-insight-list">
+                  {overworked.map((u, idx) => (
+                    <li key={idx}><span className="truncate">{u.name}</span></li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mtr-tile-meta">None identified</p>
+              )}
+              <button type="button" onClick={showOverworkedUsers} className="mtr-link-btn">
                 View all <ArrowRight size={12} aria-hidden="true" />
               </button>
             </div>
-          ))}
-          <div className="flex flex-col rounded-xl border border-[#0A0082]/10 bg-indigo-50/40 px-3 py-2.5">
-            <div className="flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#0A0082]/10 text-[#0A0082]">
-                <Lightbulb size={14} aria-hidden="true" />
-              </span>
-              <p className="text-[10.5px] font-medium uppercase tracking-wider text-slate-500">Key actions</p>
+
+            <div className="mtr-insight !bg-[#f8f9fc]">
+              <div className="mtr-insight-head">
+                <span className="mtr-insight-icon bg-[#0A0082]/[0.08] text-[#0A0082]"><Lightbulb /></span>
+                Key actions
+              </div>
+              <ul className="mtr-insight-list !max-h-none">
+                {underutilized.length > 0 && (
+                  <li>Review capacity for {underutilized.length} member(s)</li>
+                )}
+                {overworked.length > 0 && (
+                  <li>Redistribute workload for {overworked.length} member(s)</li>
+                )}
+                {pendingCount > 0 && (
+                  <li>Follow up on {pendingCount} missing timesheet(s)</li>
+                )}
+                {underutilized.length === 0 && overworked.length === 0 && pendingCount === 0 && (
+                  <li>Team capacity is well-balanced — keep monitoring trends</li>
+                )}
+              </ul>
             </div>
-            <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-slate-600">
-              {underutilized.length > 0 && <li>Review capacity for {underutilized.length} member(s)</li>}
-              {overworked.length > 0 && <li>Redistribute workload for {overworked.length} member(s)</li>}
-              {pendingCount > 0 && <li>Follow up on {pendingCount} missing timesheet(s)</li>}
-              {underutilized.length === 0 && overworked.length === 0 && pendingCount === 0 && <li>Team capacity is balanced</li>}
-            </ul>
           </div>
-        </div>
-      </Section>
+        </section>
+      </div>
 
       {/* How the figures are worked out — collapsed so it doesn't dominate the page */}
       <details className="group rounded-xl border border-slate-200/80 bg-white shadow-sm">

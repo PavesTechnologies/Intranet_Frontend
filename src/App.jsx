@@ -340,6 +340,7 @@ const ExitDetailsPage = lazy(() => import("./pages/employee-exit/ExitDetailsPage
 const AccountReceivableLayout = lazy(() => import("./pages/account_receivable/pages/AccountReceivableLayout.jsx"));
 const AccountReceivableDashboard = lazy(() => import("./pages/account_receivable/dashboard/pages/ARDashboardPage.jsx"));
 const Overview = lazy(() => import("./pages/account_receivable/pages/Overview.jsx"));
+const BillingInvoiceGuide = lazy(() => import("./pages/account_receivable/pages/BillingInvoiceGuide.jsx"));
 const BillingConfigurations = lazy(() => import("./pages/account_receivable/pages/BillingConfigurations.jsx"));
 const NewConfigurationWizard = lazy(() => import("./pages/account_receivable/pages/NewConfigurationWizard.jsx"));
 const BillingApprovals = lazy(() => import("./pages/account_receivable/pages/BillingApprovals.jsx"));
@@ -1031,6 +1032,10 @@ const AppRoutes = () => {
           <Route path="/account-receivable" element={<AccountReceivableLayout />}>
             <Route index element={<Navigate to="dashboard" replace />} />
             <Route path="dashboard" element={<ProtectedRoute allowedRoles={AR_MAKER_ROLES}><AccountReceivableDashboard /></ProtectedRoute>} />
+            {/* "How it works" for the whole Billing & Invoicing chain. Open to every AR
+                user: it explains both the Maker and the Checker side of the flow. */}
+            <Route path="billing-invoicing" element={<Navigate to="how-it-works" replace />} />
+            <Route path="billing-invoicing/how-it-works" element={<BillingInvoiceGuide />} />
             <Route
               path="project-billing-setup"
               element={<Navigate to="overview" replace />}

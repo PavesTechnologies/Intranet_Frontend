@@ -1137,14 +1137,13 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                   <div
                     role="button"
                     tabIndex={0}
+                    data-ar-trigger
                     onClick={() => navigate(arLandingPath)}
-                    onKeyDown={(event) => {
-                      // A div is not a button, so Enter/Space have to be wired by hand.
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        navigate(arLandingPath);
-                      }
-                    }}
+                    // A div is not a button, so the keyboard has to be wired by hand. Enter / Space /
+                    // ArrowRight open the flyout and move focus into it — the only way a keyboard user
+                    // reaches the categories a mouse user gets on hover; every page below, the landing
+                    // page included, is reachable from there. Escape closes it again.
+                    onKeyDown={handleArTriggerKeyDown}
                     className={`flex items-center gap-3 px-4 py-3 rounded-md text-xs font-medium cursor-pointer transition-all duration-200 ${location.pathname.startsWith("/account-receivable")
                       ? "bg-[#263383] text-white border-l-4 border-[#ff3d72]"
                       : "text-gray-300 hover:bg-[#0f1536] hover:text-white"
