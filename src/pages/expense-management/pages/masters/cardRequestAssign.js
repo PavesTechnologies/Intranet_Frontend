@@ -7,17 +7,21 @@
  *               from an earlier trip), or a holder whose due-back date has come (or who is overdue). Finance records
  *               it as returned today and assigns it in the same step.
  *  - BUSY       an active card a holder still needs (due back later, or no due date). Shown, but cannot be chosen.
- * Blocked and closed cards are not offered.
+ * Blocked and closed cards are not offered, and neither are named cards: a named card stays with its one holder, so
+ * only pooled cards are issued trip by trip. A pooled card always goes out with a return due date.
  */
-import { corporateCardApi, errorMessage } from "@/pages/expense-management/api/corporateCardApi";
+import { corporateCardApi, errorMessage, parseCardAmount } from "@/pages/expense-management/api/corporateCardApi";
 
 export const CHOICE = { AVAILABLE: "AVAILABLE", TAKE_BACK: "TAKE_BACK", BUSY: "BUSY" };
+
+/** A named card is issued to one cardholder who keeps it: no trip link, no return date. */
+export const isNamedCard = (card) => card?.cardType === "INDIVIDUAL";
 const ORDER = { AVAILABLE: 0, TAKE_BACK: 1, BUSY: 2 };
 
 /** @returns {{ card: object, kind: string }[]} available first, then take-back, then busy */
 export function cardChoices(cards, request, today) {
   return (cards || [])
-    .filter((card) => card.status === "ACTIVE")
+    .filter((card) => card.status === "ACTIVE" && !isNamedCard(card))
     .map((card) => {
       const holder = card.currentHolder;
       if (!holder) return { card, kind: CHOICE.AVAILABLE };
@@ -29,20 +33,48 @@ export function cardChoices(cards, request, today) {
     .sort((a, b) => ORDER[a.kind] - ORDER[b.kind]);
 }
 
-/** The card picked when the dialog opens: the first available one, else none (taking a card back is never automatic). */
-export function defaultCardId(choices) {
+/**
+ * Pooled, active cards the requester already holds (from an earlier trip). Such a card can simply move to the requested
+ * trip: its current holding is closed today and it is issued again to the same person for this trip.
+ */
+export function cardsHeldByRequester(cards, request) {
+  return (cards || []).filter((card) =>
+    card.status === "ACTIVE" && !isNamedCard(card) && card.currentHolder?.employeeId === request.employeeId);
+}
+
+/** True when the choice is a card the requester already holds (moving it to this trip, not recalling it from someone). */
+export const isRequestersOwnCard = (choice, request) =>
+  choice?.kind === CHOICE.TAKE_BACK && choice.card.currentHolder?.employeeId === request.employeeId;
+
+/**
+ * The card picked when the dialog opens: the one asked for ({@code preferCardId}, e.g. "Move card to this trip"),
+ * else the first available one, else none (recalling a card from someone else is never automatic).
+ */
+export function defaultCardId(choices, preferCardId = null) {
+  if (preferCardId && choices.some((c) => c.card.cardId === preferCardId && c.kind !== CHOICE.BUSY)) return preferCardId;
   return choices.find((c) => c.kind === CHOICE.AVAILABLE)?.card.cardId || null;
 }
 
-/** Hand-over on the trip start (never before today); due back at the trip end. */
-export function defaultDates(request, today) {
-  const assignedFrom = request.startDate && request.startDate > today ? request.startDate : today;
+/**
+ * Hand-over on the trip start (never before today); due back at the trip end. A card the requester already holds moves
+ * today, so it never sits unissued between the two holdings.
+ */
+export function defaultDates(request, today, movingOwnCard = false) {
+  const assignedFrom = !movingOwnCard && request.startDate && request.startDate > today ? request.startDate : today;
   const expectedReturnDate = request.endDate && request.endDate >= assignedFrom ? request.endDate : "";
   return { assignedFrom, expectedReturnDate };
 }
 
-/** The assign request body: the requester, and the request's trip (none for an upcoming-trip request). */
-export function assignPayload(request, { assignedFrom, expectedReturnDate, notes }) {
+/**
+ * The spending limit the dialog opens with: the amount the employee asked for (and the manager approved), as text for
+ * the input. Finance only changes it when there is a reason, e.g. not enough credit left on the card.
+ */
+export const defaultSpendLimit = (request) =>
+  request?.amountNeeded === null || request?.amountNeeded === undefined ? "" : String(request.amountNeeded);
+
+/** The assign request body: the requester, the request's trip (none for an upcoming-trip request) and the limit. */
+export function assignPayload(request, { assignedFrom, expectedReturnDate, notes, spendLimit }) {
+  const limit = parseCardAmount(spendLimit);
   return {
     employeeId: request.employeeId,
     assignedFrom,
@@ -50,11 +82,12 @@ export function assignPayload(request, { assignedFrom, expectedReturnDate, notes
     tripReportId: request.kind === "EXPENSE_REPORT" ? request.tripId : null,
     tripCashAdvanceId: request.kind === "CASH_ADVANCE" ? request.tripId : null,
     expectedReturnDate: expectedReturnDate || null,
+    spendLimit: Number.isFinite(limit) ? limit : null,
   };
 }
 
 /** Client checks before anything is sent; empty when the form can be submitted. */
-export function validate(choice, { assignedFrom, expectedReturnDate }, today) {
+export function validate(choice, { assignedFrom, expectedReturnDate, spendLimit }, today) {
   const errors = {};
   if (!choice) errors.card = "Choose a card.";
   else if (choice.kind === CHOICE.BUSY) errors.card = "This card is still issued to someone who needs it. Choose another card.";
@@ -63,8 +96,13 @@ export function validate(choice, { assignedFrom, expectedReturnDate }, today) {
     // The card is recorded as returned today, so the new holding cannot start earlier.
     errors.assignedFrom = "A card recalled today can only be issued from today.";
   }
-  if (expectedReturnDate && assignedFrom && expectedReturnDate < assignedFrom) {
+  if (!expectedReturnDate) {
+    errors.expectedReturnDate = "Choose when the card is due back to Finance.";
+  } else if (assignedFrom && expectedReturnDate < assignedFrom) {
     errors.expectedReturnDate = "The return due date can't be before the issue date.";
+  }
+  if (Number.isNaN(parseCardAmount(spendLimit))) {
+    errors.spendLimit = "Enter a valid amount above zero with at most 2 decimals, or leave it empty for no limit.";
   }
   return errors;
 }
@@ -86,9 +124,12 @@ export async function assignForRequest({ choice, request, form, today, api = cor
   let tookBackFrom = null;
   if (choice.kind === CHOICE.TAKE_BACK) {
     const holder = card.currentHolder;
+    const ownCard = isRequestersOwnCard(choice, request);
     await api.unassign(card.cardId, {
       returnDate: today,
-      reason: `Recalled to issue to ${request.employeeName || request.employeeId} for ${request.title || "a trip"}`.slice(0, 500),
+      reason: (ownCard
+        ? `Moved to ${request.title || "a new trip"}, still with ${request.employeeName || request.employeeId}`
+        : `Recalled to issue to ${request.employeeName || request.employeeId} for ${request.title || "a trip"}`).slice(0, 500),
     });
     tookBackFrom = holder?.employeeName || holder?.employeeId || "the previous holder";
   }

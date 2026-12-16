@@ -27,6 +27,9 @@ export const corporateCardApi = {
   // Set, change or remove (both ids null) the trip of the card's current holder, without taking the card back.
   linkTrip: (cardId, payload) => api.put(`${ADMIN}/${cardId}/trip`, payload, config()).then(unwrap),
   history: (cardId) => api.get(`${ADMIN}/${cardId}/assignments`, config()).then(unwrap),
+  // Change the spending limit of the card's current holder (spendLimit null removes it); reason is shown to them.
+  changeSpendLimit: (cardId, spendLimit, reason) =>
+    api.put(`${ADMIN}/${cardId}/spend-limit`, { spendLimit, reason }, config()).then(unwrap),
   // Finance: every expense charged on the card during one issue, with the trip's requested amount and the total used.
   transactions: (assignmentId) => api.get(`${ADMIN}/assignments/${assignmentId}/transactions`, config()).then(unwrap),
   // The employee's open trips (expense reports and cash advances) a card can be given for.
@@ -36,7 +39,17 @@ export const corporateCardApi = {
   myCards: ({ reportId, date } = {}) =>
     api.get("/xms/employee/corporate-cards", config({ reportId: reportId || undefined, date: date || undefined })).then(unwrap),
 
+  // Owner, approvers and Finance: the company card on a cash advance (request, manager decision, card assigned, its
+  // limit and return). Null when no card was asked for or given.
+  advanceCardHistory: (advanceId) =>
+    api.get(`/xms/employee/corporate-cards/advances/${advanceId}/history`, config()).then(unwrap),
+
+  // Report owner, reviewers and Finance: how much of each company card's spending limit a report has used.
+  limitsForReport: (reportId) =>
+    api.get("/xms/employee/corporate-cards/limits", config({ reportId })).then(unwrap),
+
   // Employee: ask Finance for a card for one of their trips (tripType EXPENSE_REPORT | CASH_ADVANCE).
+  // Optional amountNeeded: how much they expect to spend on the card; Finance's spending limit is pre-filled with it.
   requestStatus: (tripType, tripId) =>
     api.get("/xms/employee/corporate-cards/requests", config({ tripType, tripId })).then(unwrap),
   requestCard: (payload) => api.post("/xms/employee/corporate-cards/requests", payload, config()).then(unwrap),
@@ -64,6 +77,18 @@ export const corporateCardApi = {
 };
 
 /**
+ * Card requests waiting for the caller as reporting manager. Shared by the "Company card requests" panel and the
+ * cash advance approvals list, so a card asked for with an advance is fetched once and shown on that advance's row
+ * instead of twice on the page. A failed load is an empty list: the card panel is extra, not the queue itself.
+ */
+export const MANAGER_CARD_REQUESTS_KEY = ["corporateCardManagerRequests"];
+export const managerCardRequestsQuery = {
+  queryKey: MANAGER_CARD_REQUESTS_KEY,
+  queryFn: () => corporateCardApi.managerRequests().then((d) => (Array.isArray(d) ? d : [])).catch(() => []),
+  staleTime: 30_000,
+};
+
+/**
  * What the employee is told once a card request is sent. It goes to the reporting manager first; with no manager on
  * record (or for a reminder after the manager approved) it goes straight to Finance.
  */
@@ -71,6 +96,44 @@ export const requestSentMessage = (stage, what = "this trip") =>
   stage === "PENDING_FINANCE"
     ? `Finance has been asked for a company card for ${what}.`
     : `Your reporting manager has been asked to approve a company card for ${what}. Once approved, it goes to Finance.`;
+
+/** "₹40,000.00" (or "USD 40,000.00") for a card amount in the organization base currency. Empty for no amount. */
+export const formatCardMoney = (amount, currencyCode = "INR") => {
+  if (amount === null || amount === undefined || amount === "") return "";
+  const n = Number(amount);
+  if (Number.isNaN(n)) return "";
+  const text = n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return currencyCode === "INR" ? `₹${text}` : `${currencyCode} ${text}`;
+};
+
+/**
+ * "₹11,500.00 left of ₹40,000.00" / "Over the limit by ₹3,500.00" for a holding with a spending limit; null without one.
+ * Over the limit is a warning only: the expense is still saved and reviewers see it.
+ */
+export const limitStatus = ({ spendLimit, spent, currencyCode } = {}) => {
+  if (spendLimit === null || spendLimit === undefined) return null;
+  const limit = Number(spendLimit);
+  const used = Number(spent || 0);
+  const over = used - limit;
+  return {
+    limit,
+    used,
+    over: over > 0 ? over : 0,
+    left: over > 0 ? 0 : -over,
+    isOver: over > 0,
+    text: over > 0
+      ? `Over the limit by ${formatCardMoney(over, currencyCode)} (${formatCardMoney(used, currencyCode)} used of ${formatCardMoney(limit, currencyCode)})`
+      : `${formatCardMoney(-over, currencyCode)} left of ${formatCardMoney(limit, currencyCode)} limit`,
+  };
+};
+
+/** A positive amount typed by the user as a number, or null when blank. NaN when it is not a valid positive amount. */
+export const parseCardAmount = (value) => {
+  const t = String(value ?? "").replace(/,/g, "").trim();
+  if (!t) return null;
+  const n = Number(t);
+  return Number.isFinite(n) && n > 0 && /^\d+(\.\d{1,2})?$/.test(t) ? n : NaN;
+};
 
 export const errorMessage = (err, fallback) =>
   err?.response?.data?.message || err?.response?.data?.detail || fallback;

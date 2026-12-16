@@ -2,11 +2,13 @@ import React, { useCallback, useEffect, useState } from "react";
 import { CreditCard } from "lucide-react";
 import Button from "@/components/Button/Button";
 import Modal from "@/components/Modal/modal";
+import FormInput from "@/components/forms/FormInput";
 import FormTextArea from "@/components/forms/FormTextArea";
 import { showStatusToast } from "@/components/toastfy/toast";
 import {
   corporateCardApi,
   errorMessage,
+  parseCardAmount,
   requestSentMessage,
   todayIso,
   tripDates,
@@ -21,10 +23,13 @@ import {
  * not asked in the last 24 hours unless the manager rejected it) and says why not; the button shows that. Holding a
  * general card does not stop a request: the employee can still ask for another card for this trip.
  */
-export default function RequestCardForTrip({ tripType, tripId }) {
+export default function RequestCardForTrip({ tripType, tripId, onStatus }) {
   const [status, setStatus] = useState(null);
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
+  // How much they expect to spend on the card; Finance's spending limit is pre-filled with it.
+  const [amount, setAmount] = useState("");
+  const [amountError, setAmountError] = useState("");
   const [sending, setSending] = useState(false);
 
   const load = useCallback(() => {
@@ -38,6 +43,8 @@ export default function RequestCardForTrip({ tripType, tripId }) {
   }, [tripType, tripId]);
 
   useEffect(() => load(), [load]);
+  // Lets the page show the request's progress (TripCardRequestPanel) from this same status.
+  useEffect(() => { onStatus?.(status); }, [status, onStatus]);
 
   // A card is asked for before the trip. Once it has ended (and no card is held for it) there is nothing to offer.
   const tripEnded = !!status?.trip?.endDate && status.trip.endDate < todayIso();
@@ -45,12 +52,23 @@ export default function RequestCardForTrip({ tripType, tripId }) {
 
   const send = async (ev) => {
     ev.preventDefault();
+    const needed = parseCardAmount(amount);
+    // Required on a new request; a reminder may leave it empty to keep the amount asked for before.
+    if (needed === null && !reminder) {
+      setAmountError("Enter how much you need on the card. Finance uses it as the card's spending limit.");
+      return;
+    }
+    if (Number.isNaN(needed)) {
+      setAmountError("Enter a valid amount above zero, with at most 2 decimals.");
+      return;
+    }
     try {
       setSending(true);
-      const data = await corporateCardApi.requestCard({ tripType, tripId, note: note.trim() || null });
+      const data = await corporateCardApi.requestCard({ tripType, tripId, note: note.trim() || null, amountNeeded: needed });
       setStatus(data);
       setOpen(false);
       setNote("");
+      setAmount("");
       showStatusToast(requestSentMessage(data?.stage), "success", 6000);
     } catch (err) {
       showStatusToast(errorMessage(err, "Could not send the request."), "error", 8000);
@@ -132,6 +150,22 @@ export default function RequestCardForTrip({ tripType, tripId }) {
               {" "}You will then pick it under
               <span className="font-medium text-gray-800"> How did you pay? → Company card</span> on this trip's expenses.
               Card spend is paid by the company and is not added to your reimbursement.
+            </p>
+            <FormInput
+              label={reminder ? "Amount needed on card (INR, optional)" : "Amount needed on card (INR)"}
+              name="amountNeeded"
+              type="number"
+              min="0"
+              step="0.01"
+              value={amount}
+              onChange={(e) => { setAmount(e.target.value); setAmountError(""); }}
+              disabled={sending}
+              placeholder={reminder ? "Leave empty to keep the amount you asked for" : "e.g. 40000"}
+              error={amountError}
+            />
+            <p className="-mt-1 text-xs text-gray-500">
+              Your manager sees this amount, and Finance sets it as the card&apos;s spending limit for this trip. Spend above
+              it is flagged for review.
             </p>
             <FormTextArea
               label="Note (optional)"

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CreditCard, Loader2 } from "lucide-react";
-import { corporateCardApi, errorMessage, formatCardDate } from "@/pages/expense-management/api/corporateCardApi";
+import { corporateCardApi, errorMessage, formatCardDate, formatCardMoney, limitStatus } from "@/pages/expense-management/api/corporateCardApi";
 
 /**
  * "How did you pay?" for an expense line, with the employee's company cards listed in the same dropdown.
@@ -13,6 +13,10 @@ import { corporateCardApi, errorMessage, formatCardDate } from "@/pages/expense-
  *
  * The value is two fields, as the API takes them: `method` (employeePaymentMethod) and `cardId` (corporateCardId).
  * `onChange({ method, cardId })` always sends both.
+ *
+ * Under a chosen card with a trip spending limit: what is left. `amount` in `amountCurrencyCode` warns when this
+ * expense would go over (only when that is the limit's currency; a foreign-currency line is checked on review). Over the limit is never blocked, only flagged for review.
+ * `savedAmount` is what this line already counted on the same card (when editing), so it is not counted twice.
  */
 export default function PaymentMethodField({
   id = "employeePaymentMethod",
@@ -26,6 +30,9 @@ export default function PaymentMethodField({
   cardError,
   disabled = false,
   selectClassName = "",
+  amount = null,
+  amountCurrencyCode = "",
+  savedAmount = 0,
 }) {
   const { cards, usable, loading, loadError } = useUsableCards(reportId, expenseDate, keepCardId);
 
@@ -120,8 +127,42 @@ export default function PaymentMethodField({
         prefilled={prefilled}
         heldElsewhere={heldElsewhere}
       />
+      {method === "COMPANY_CARD" && selected && (
+        <LimitHint
+          card={selected}
+          amount={amountCurrencyCode && amountCurrencyCode === selected.limitCurrencyCode ? amount : null}
+          savedAmount={keepCardId === selected.cardId ? savedAmount : 0}
+        />
+      )}
       {error && <span className="mt-0.5 block text-[11px] text-red-600">{error}</span>}
     </div>
+  );
+}
+
+/** "₹11,500.00 left of ₹40,000.00 trip limit", and a warning when this expense would take the card over it. */
+function LimitHint({ card, amount, savedAmount }) {
+  const status = limitStatus({ spendLimit: card.spendLimit, spent: card.spent, currencyCode: card.limitCurrencyCode });
+  if (!status) return null;
+  const thisLine = Number(amount) > 0 ? Number(amount) : 0;
+  // The line being edited is already inside `spent`: count only the change.
+  const after = status.used - (Number(savedAmount) || 0) + thisLine;
+  const overAfter = after - status.limit;
+  if (thisLine > 0 && overAfter > 0) {
+    return (
+      <div data-card-limit-warning className="flex gap-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-900">
+        <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+        <span>
+          This expense takes the card <b>{formatCardMoney(overAfter, card.limitCurrencyCode)}</b> over its trip limit of{" "}
+          {formatCardMoney(status.limit, card.limitCurrencyCode)}. You can still save it; it will be flagged for your manager
+          and Finance. Ask Finance if you need a higher limit.
+        </span>
+      </div>
+    );
+  }
+  return (
+    <p data-card-limit className={`text-[11px] ${status.isOver ? "font-medium text-red-700" : "text-gray-500"}`}>
+      {status.text}.
+    </p>
   );
 }
 

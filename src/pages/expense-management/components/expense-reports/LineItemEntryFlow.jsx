@@ -1192,6 +1192,8 @@ export default function LineItemEntryFlow({
                       expenseDate={ocrReviewData.expenseDate}
                       method={ocrReviewData.employeePaymentMethod}
                       cardId={ocrReviewData.corporateCardId}
+                      amount={ocrReviewData.amount}
+                      amountCurrencyCode={currencyOptions.find((o) => o.value === ocrReviewData.currencyId)?.code || ""}
                       methodError={ocrReviewErrors.employeePaymentMethod}
                       cardError={ocrReviewErrors.corporateCardId}
                       disabled={ocrSubmitting}
