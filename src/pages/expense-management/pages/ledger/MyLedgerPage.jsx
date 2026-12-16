@@ -1205,11 +1205,13 @@ export default function MyLedgerPage({ mode = "employee", initialView }) {
   const [ledger, setLedger] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-<<<<<<< HEAD
+  // "How it works" (the default) or the ledger itself (kept in the URL as ?view=data).
+  const [view, setView] = usePageView();
+  const showGuide = view === PAGE_VIEWS.GUIDE;
   // By record (one row per cash advance / direct expense, with its dated steps) or by date (one row per ledger line).
   // The choice is remembered per mode.
   const viewKey = `xms.ledger.view.${mode}`;
-  const [view, setViewState] = useState(() => {
+  const [ledgerView, setLedgerViewState] = useState(() => {
     if (initialView) return initialView;
     try {
       return localStorage.getItem(viewKey) || "record";
@@ -1217,15 +1219,15 @@ export default function MyLedgerPage({ mode = "employee", initialView }) {
       return "record";
     }
   });
-  const setView = (v) => {
-    setViewState(v);
+  const setLedgerView = (v) => {
+    setLedgerViewState(v);
     try {
       localStorage.setItem(viewKey, v);
     } catch {
       /* storage unavailable: the choice lasts for this visit only */
     }
   };
-  const byRecord = view === "record";
+  const byRecord = ledgerView === "record";
   const [expanded, setExpanded] = useState(() => new Set());
   const toggleRecord = (key) =>
     setExpanded((prev) => {
@@ -1234,11 +1236,6 @@ export default function MyLedgerPage({ mode = "employee", initialView }) {
       else next.add(key);
       return next;
     });
-=======
-  // "How it works" (the default) or the ledger itself (kept in the URL as ?view=data).
-  const [view, setView] = usePageView();
-  const showGuide = view === PAGE_VIEWS.GUIDE;
->>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1287,7 +1284,7 @@ export default function MyLedgerPage({ mode = "employee", initialView }) {
   // Back to page 1 whenever what is listed changes.
   useEffect(() => {
     setPage(1);
-  }, [filterValues, statusFilter, sortBy, pageSize, ledger, view]);
+  }, [filterValues, statusFilter, sortBy, pageSize, ledger, ledgerView]);
 
   // Linked column: which lines of this ledger belong together, and jumping to one of them inside this table.
   const links = useMemo(() => ledgerLinks(allEntries), [allEntries]);
@@ -1396,34 +1393,16 @@ export default function MyLedgerPage({ mode = "employee", initialView }) {
     <div className="space-y-3">
       <Breadcrumb items={breadcrumbs} />
 
-<<<<<<< HEAD
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#0a174e]">{cfg.title}</h1>
-          <p className="mt-1 text-sm text-gray-500">{byRecord ? cfg.recordSubtitle : cfg.subtitle}</p>
-        </div>
-        <div className="flex items-end gap-2">
-=======
-      {/* Header: the same frame as My Expenses. The period picker belongs to the ledger, so it shows only there. */}
+      {/* Header: the same frame as My Expenses. The period picker sits in the ledger's filter panel. */}
       <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
           <h1 className="text-lg font-bold text-[#0a174e]">{cfg.title}</h1>
-          <p className="mt-0.5 text-xs text-gray-500">{cfg.subtitle}</p>
+          <p className="mt-0.5 text-xs text-gray-500">{!showGuide && byRecord ? cfg.recordSubtitle : cfg.subtitle}</p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <PageViewToggle view={view} onChange={setView} dataLabel={cfg.title} />
           {!showGuide && (
           <>
-          <span className="mb-2.5 hidden text-xs font-semibold uppercase tracking-wide text-slate-400 md:block">Period</span>
-          <label className="flex flex-col text-xs font-medium text-slate-500">
-            From
-            <input type="date" aria-label="From date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={inputClass} />
-          </label>
-          <label className="flex flex-col text-xs font-medium text-slate-500">
-            To
-            <input type="date" aria-label="To date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={inputClass} />
-          </label>
->>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
           <button
             type="button"
             onClick={load}
@@ -1479,9 +1458,9 @@ export default function MyLedgerPage({ mode = "employee", initialView }) {
                       <button
                         key={v}
                         type="button"
-                        onClick={() => setView(v)}
-                        aria-pressed={view === v}
-                        className={`rounded-md px-3 text-sm font-medium transition ${view === v ? "bg-[#0A0082] text-white shadow-sm" : "text-slate-600 hover:text-[#0A0082]"}`}
+                        onClick={() => setLedgerView(v)}
+                        aria-pressed={ledgerView === v}
+                        className={`rounded-md px-3 text-sm font-medium transition ${ledgerView === v ? "bg-[#0A0082] text-white shadow-sm" : "text-slate-600 hover:text-[#0A0082]"}`}
                       >
                         {label}
                       </button>

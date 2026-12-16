@@ -14,15 +14,9 @@ export default function AdvanceCalculationPreview({ preview }) {
     <section className="space-y-3 rounded-lg border border-blue-100 bg-blue-50/40 p-4" aria-label="Calculation preview">
       <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">Calculation preview</p>
       <dl className="space-y-1.5 text-xs">
-<<<<<<< HEAD
-        {isPlus && <Row label="Carried-forward balance" value={formatMoney(preview.eligibleOutstanding, cur)} />}
         {isCard ? (
           <Row label="Corporate card amount" value={formatMoney(preview.cashRequested, cur)} strong />
-        ) : (
-          <>
-            <Row label={isPlus ? "Additional cash needed now" : "Amount required"} value={formatMoney(preview.cashRequested, cur)} />
-=======
-        {isPlus ? (
+        ) : isPlus ? (
           // Same order the employee entered it: the total, less the carry forward, is the new cash paid.
           <>
             <Row label="Total amount needed" value={formatMoney(preview.totalAdvanceAllocation, cur)} />
@@ -32,7 +26,6 @@ export default function AdvanceCalculationPreview({ preview }) {
         ) : (
           <>
             <Row label="Amount required" value={formatMoney(preview.cashRequested, cur)} />
->>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
             <Row label="Total advance amount" value={formatMoney(preview.totalAdvanceAllocation, cur)} strong />
           </>
         )}

@@ -21,16 +21,9 @@ import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-managem
 import RequestAdvanceGuide from "@/pages/expense-management/pages/cash-advance/RequestAdvanceGuide";
 
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
-<<<<<<< HEAD
-import {
-  corporateCardApi,
-  errorMessage as cardErrorMessage,
-} from "@/pages/expense-management/api/corporateCardApi";
-=======
 import { isOverdueAdvance } from "@/pages/expense-management/utils/advanceAlerts";
 import { myAdvancesLink } from "@/pages/expense-management/pages/cash-advance/advanceMovement";
 import { corporateCardApi, errorMessage as cardErrorMessage } from "@/pages/expense-management/api/corporateCardApi";
->>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
 import { lookupService } from "@/pages/expense-management/api/expenseReportsApi";
 
 /* Required label */
@@ -843,22 +836,16 @@ export default function RequestAdvancePage() {
    * Ask the server for the calculation before submitting.
    */
   // The figures the employee is confirming, taken from the server's preview.
-<<<<<<< HEAD
   const confirmMessage = preview && preview.requestType === ADVANCE_TYPE.CORPORATE_CARD
     ? `Corporate card amount: ${formatMoney(preview.cashRequested, preview.currencyCode || "INR")}. ` +
       "This sends the request to your approver. You cannot change the amount or details after it is submitted."
     : preview
-    ? `Cash requested now: ${formatMoney(preview.cashRequested, preview.currencyCode || "INR")}. ` +
-      `Total advance amount: ${formatMoney(preview.totalAdvanceAllocation, preview.currencyCode || "INR")}. ` +
-=======
-  const confirmMessage = preview
     ? (addsBalance(preview.requestType)
       ? `Total needed: ${formatMoney(preview.totalAdvanceAllocation, preview.currencyCode || "INR")}. ` +
         `Carry forward applied: ${formatMoney(preview.eligibleOutstanding, preview.currencyCode || "INR")}. ` +
         `New cash paid to you: ${formatMoney(preview.cashRequested, preview.currencyCode || "INR")}. `
       : `Cash requested now: ${formatMoney(preview.cashRequested, preview.currencyCode || "INR")}. ` +
         `Total advance amount: ${formatMoney(preview.totalAdvanceAllocation, preview.currencyCode || "INR")}. `) +
->>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
       "This sends the request to your approver. You cannot change the amount or details after it is submitted."
     : "This sends the request to your approver. You cannot change the amount or details after it is submitted.";
 
@@ -1365,15 +1352,11 @@ export default function RequestAdvancePage() {
             inputClassName="h-10"
             label={
               <RequiredLabel>
-<<<<<<< HEAD
                 {requestType === ADVANCE_TYPE.CORPORATE_CARD
                   ? "Corporate Card Amount"
-                  : requestType === ADVANCE_TYPE.ADVANCE_PLUS_CARRY_FORWARD
-                    ? "Additional Amount Required"
+                  : asksForTotal
+                    ? "Total Amount Needed for This Trip"
                     : "Amount Required"}
-=======
-                {asksForTotal ? "Total Amount Needed for This Trip" : "Amount Required"}
->>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
               </RequiredLabel>
             }
             name="amount"
@@ -1387,11 +1370,9 @@ export default function RequestAdvancePage() {
                 event.target.value
               )
             }
-<<<<<<< HEAD
-            placeholder={requestType === ADVANCE_TYPE.CORPORATE_CARD ? "Enter corporate card amount" : "Enter amount"}
-=======
-            placeholder={asksForTotal ? "Total you need, e.g. 3000" : "Enter amount"}
->>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
+            placeholder={requestType === ADVANCE_TYPE.CORPORATE_CARD
+              ? "Enter corporate card amount"
+              : asksForTotal ? "Total you need, e.g. 3000" : "Enter amount"}
             error={errors.amount}
           />
 

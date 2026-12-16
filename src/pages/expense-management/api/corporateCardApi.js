@@ -27,14 +27,11 @@ export const corporateCardApi = {
   // Set, change or remove (both ids null) the trip of the card's current holder, without taking the card back.
   linkTrip: (cardId, payload) => api.put(`${ADMIN}/${cardId}/trip`, payload, config()).then(unwrap),
   history: (cardId) => api.get(`${ADMIN}/${cardId}/assignments`, config()).then(unwrap),
-<<<<<<< HEAD
   // Change the spending limit of the card's current holder (spendLimit null removes it); reason is shown to them.
   changeSpendLimit: (cardId, spendLimit, reason) =>
     api.put(`${ADMIN}/${cardId}/spend-limit`, { spendLimit, reason }, config()).then(unwrap),
-=======
   // Finance: every expense charged on the card during one issue, with the trip's requested amount and the total used.
   transactions: (assignmentId) => api.get(`${ADMIN}/assignments/${assignmentId}/transactions`, config()).then(unwrap),
->>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
   // The employee's open trips (expense reports and cash advances) a card can be given for.
   tripOptions: (employeeId) => api.get(`${ADMIN}/trip-options`, config({ employeeId })).then(unwrap),
 
