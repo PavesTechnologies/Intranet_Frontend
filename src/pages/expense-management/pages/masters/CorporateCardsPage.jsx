@@ -4,12 +4,12 @@ import Select from "react-select";
 import {
   ArrowLeftRight,
   Ban,
-  CalendarDays,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Eye,
   CreditCard,
   History,
   Gauge,
@@ -24,7 +24,6 @@ import {
   UserCheck,
   UserMinus,
   Users,
-  XCircle,
 } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import Button from "@/components/Button/Button";
@@ -54,6 +53,8 @@ import {
   TRIP_TYPE_LABELS,
   tripDates,
   tripLabel,
+  tripTitle,
+  withoutReference,
 } from "@/pages/expense-management/api/corporateCardApi";
 import {
   assignForRequest,
@@ -136,8 +137,8 @@ const HolderTrip = ({ holder }) => {
   return (
     <>
       {holder.trip && (
-        <p className="max-w-[240px] truncate text-indigo-700" title={`${tripLabel(holder.trip)} ${tripDates(holder.trip)}`}>
-          Trip: {tripLabel(holder.trip)}
+        <p className="max-w-[240px] truncate text-indigo-700" title={`${tripTitle(holder.trip)} ${tripDates(holder.trip)}`}>
+          Trip: {tripTitle(holder.trip)}
         </p>
       )}
       {holder.expectedReturnDate && (
@@ -467,8 +468,20 @@ export default function CorporateCardsPage() {
         )}
       </div>
 
+<<<<<<< HEAD
       {canAssign && pendingRequests.length > 0 && (
         <CardRequestsPanel requests={pendingRequests} cards={cards} onAssign={openRequest} />
+=======
+      {canAssign && (
+        <CardRequestsPanel
+          requests={pendingRequests}
+          cards={cards}
+          onAssign={setRequestToAssign}
+          onReturn={setUnassignCard}
+          canAssign={canAssign}
+          version={historyVersion}
+        />
+>>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
       )}
 
       {canViewAll && (
@@ -775,18 +788,77 @@ export default function CorporateCardsPage() {
 
 const REQUEST_KIND_LABELS = { UPCOMING_TRIP: "Upcoming trip", CASH_ADVANCE: "Cash advance", EXPENSE_REPORT: "Expense report" };
 
+<<<<<<< HEAD
 /** Finance: employees' card requests still waiting for a card, oldest first. "Assign card" opens the assign dialog. */
 function CardRequestsPanel({ requests, cards, onAssign }) {
+=======
+const FINANCE_TABS = [
+  { key: "pending", label: "Pending", icon: Clock },
+  { key: "active", label: "Actively used", icon: CreditCard },
+  { key: "returned", label: "Returned", icon: History },
+];
+
+function EmployeeCell({ name, id }) {
+>>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
   return (
-    <section className="rounded-xl border border-amber-200 bg-white p-4 shadow-sm">
+    <div className="min-w-0">
+      <p className="truncate font-semibold text-gray-800">{name || id}</p>
+      {name && id && <p className="text-xs text-gray-500">{id}</p>}
+    </div>
+  );
+}
+
+/** A held card's state for Finance: cardholder says returned, overdue, or with the cardholder. */
+function issuedCardStatus(holder) {
+  if (holder.handBackReportedAt) return { label: "Cardholder says returned", tone: "bg-amber-50 text-amber-700 ring-amber-600/20" };
+  if (holder.overdue) return { label: "Overdue", tone: "bg-red-50 text-red-700 ring-red-600/20" };
+  return { label: "With cardholder", tone: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" };
+}
+
+/**
+ * Finance: card requests in three tabs - Pending (requests waiting for a card; "Issue card"), Actively used (cards with a
+ * cardholder now; "Record return") and Returned (past issues across every card, loaded when the tab is opened).
+ */
+function CardRequestsPanel({ requests, cards, onAssign, onReturn, canAssign, version }) {
+  const issued = cards.filter((c) => c.currentHolder);
+  const [tab, setTab] = useState(null);
+  const activeTab = tab ?? (requests.length > 0 ? "pending" : issued.length > 0 ? "active" : "pending");
+
+  // Returned: every card's past issues, newest return first. Loaded on first open of the tab and after changes.
+  const [returned, setReturned] = useState(null);
+  const cardKey = cards.map((c) => c.cardId).join(",");
+  useEffect(() => {
+    if (activeTab !== "returned") return undefined;
+    let live = true;
+    setReturned(null);
+    Promise.all(
+      cards.map((c) =>
+        corporateCardApi
+          .history(c.cardId)
+          .then((rows) => (Array.isArray(rows) ? rows : []).filter((r) => !r.current && r.assignedTo).map((r) => ({ ...r, card: c })))
+          .catch(() => []),
+      ),
+    ).then((lists) => {
+      if (!live) return;
+      setReturned(lists.flat().sort((a, b) => String(b.assignedTo).localeCompare(String(a.assignedTo))));
+    });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, cardKey, version]);
+
+  const counts = { pending: requests.length, active: issued.length, returned: returned ? returned.length : null };
+  const [viewing, setViewing] = useState(null); // { assignmentId, card, employeeName, employeeId }
+
+  return (
+    <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm" data-finance-card-requests>
       <h2 className="flex items-center gap-2 text-sm font-bold text-[#0a174e]">
         <UserCheck size={16} /> Card requests
-        <span className={`${pillClass} bg-amber-50 text-amber-700 ring-amber-600/20`}>{requests.length} waiting</span>
+        {requests.length > 0 && <span className={`${pillClass} bg-amber-50 text-amber-700 ring-amber-600/20`}>{requests.length} waiting</span>}
       </h2>
       <p className="mt-0.5 text-xs text-gray-500">
-        Employees asking for a company card before a trip. A request leaves this list once a card is issued against it,
-        or when its trip ends.
+        Employees asking for a company card before a trip, the cards with cardholders now, and cards already returned.
       </p>
+<<<<<<< HEAD
       <div className="mt-3 w-full overflow-x-auto rounded-lg border border-gray-100">
         <table className="min-w-full divide-y divide-gray-100 text-sm">
           <thead className="bg-gray-50 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500">
@@ -860,14 +932,283 @@ function CardRequestsPanel({ requests, cards, onAssign }) {
                         <UserCheck size={14} /> Issue card
                       </Button>
                     )}
+=======
+
+      <div className="mt-3 flex gap-1 border-b border-gray-200" role="tablist" aria-label="Card requests">
+        {FINANCE_TABS.map(({ key, label, icon: Icon }) => {
+          const selected = activeTab === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setTab(key)}
+              className={`-mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold transition ${
+                selected ? "border-[#0a174e] text-[#0a174e]" : "border-transparent text-gray-500 hover:text-gray-800"
+              }`}
+            >
+              <Icon size={14} aria-hidden="true" />
+              {label}
+              {counts[key] !== null && (
+                <span className={`rounded-full px-1.5 text-[11px] tabular-nums ${selected ? "bg-[#0a174e] text-white" : "bg-gray-100 text-gray-600"}`}>
+                  {counts[key]}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mt-4" role="tabpanel" aria-label={FINANCE_TABS.find((t) => t.key === activeTab).label}>
+        {activeTab === "pending" && (
+          <MyCardsTableShell empty={requests.length === 0} emptyText="No card requests waiting. A request leaves this list once a card is issued against it, or when its trip ends.">
+            <thead className={myThead}>
+              <tr>
+                <th className={myTh}>Employee</th>
+                <th className={myTh}>Trip</th>
+                <th className={myTh}>Trip dates</th>
+                <th className={myTh}>Requested on</th>
+                <th className={myTh}>Note</th>
+                <th className={`${myTh} text-right`}>Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 bg-white">
+              {requests.map((r) => (
+                <tr key={`${r.kind}:${r.requestId}`} className="hover:bg-gray-50/60">
+                  <td className={myTd}><EmployeeCell name={r.employeeName} id={r.employeeId} /></td>
+                  <td className={myTd}>
+                    <p className="max-w-[280px] truncate font-medium text-gray-800" title={withoutReference(r.title)}>{withoutReference(r.title)}</p>
+                    <p className="text-xs text-gray-500">{REQUEST_KIND_LABELS[r.kind] || r.kind}</p>
+                  </td>
+                  <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(r.startDate)} – {formatCardDate(r.endDate)}</td>
+                  <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate((r.requestedAt || "").slice(0, 10))}</td>
+                  <td className={`${myTd} max-w-[220px] text-xs text-gray-600`}>
+                    {r.note ? <span className="line-clamp-2" title={r.note}>{r.note}</span> : <span className="text-gray-400">—</span>}
+                  </td>
+                  <td className={`${myTd} text-right`}>
+                    <Button type="button" variant="primary" size="small" className="h-8 whitespace-nowrap px-2.5 text-xs" onClick={() => onAssign(r)}>
+                      <UserCheck size={14} /> Issue card
+                    </Button>
+>>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
                   </td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
+              ))}
+            </tbody>
+          </MyCardsTableShell>
+        )}
+
+        {activeTab === "active" && (
+          <MyCardsTableShell empty={issued.length === 0} emptyText="No card is with a cardholder right now.">
+            <thead className={myThead}>
+              <tr>
+                <th className={myTh}>Cardholder</th>
+                <th className={myTh}>Card</th>
+                <th className={myTh}>Trip</th>
+                <th className={myTh}>Issued on</th>
+                <th className={myTh}>Return by</th>
+                <th className={myTh}>Status</th>
+                <th className={`${myTh} text-right`}>Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 bg-white">
+              {issued.map((c) => {
+                const h = c.currentHolder;
+                const status = issuedCardStatus(h);
+                return (
+                  <tr key={c.cardId} className="hover:bg-gray-50/60">
+                    <td className={myTd}><EmployeeCell name={h.employeeName} id={h.employeeId} /></td>
+                    <td className={myTd}><CardCell card={c} /></td>
+                    <td className={myTd}><TripCell trip={h.trip} /></td>
+                    <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(h.assignedFrom)}</td>
+                    <td className={`${myTd} whitespace-nowrap ${h.overdue ? "font-semibold text-red-600" : "text-gray-700"}`}>
+                      {h.expectedReturnDate ? formatCardDate(h.expectedReturnDate) : <span className="font-normal text-gray-400">—</span>}
+                    </td>
+                    <td className={myTd}><span className={`${pillClass} whitespace-nowrap ${status.tone}`}>{status.label}</span></td>
+                    <td className={`${myTd} text-right`}>
+                      <div className="flex items-center justify-end gap-1.5">
+                        <IconAction title="View transactions" className="text-indigo-700 hover:bg-indigo-50" onClick={() => setViewing({ assignmentId: h.assignmentId, card: c, employeeName: h.employeeName, employeeId: h.employeeId })}>
+                          <Eye size={15} />
+                        </IconAction>
+                        {canAssign && (
+                          <Button type="button" variant="outline" size="small" className="h-8 whitespace-nowrap px-2.5 text-xs" onClick={() => onReturn(c)}>
+                            <UserMinus size={14} /> Record return
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </MyCardsTableShell>
+        )}
+
+        {activeTab === "returned" && (
+          returned === null ? (
+            <div className="flex justify-center py-8"><LoadingSpinner /></div>
+          ) : (
+            <MyCardsTableShell empty={returned.length === 0} emptyText="No card has been returned yet.">
+              <thead className={myThead}>
+                <tr>
+                  <th className={myTh}>Cardholder</th>
+                  <th className={myTh}>Card</th>
+                  <th className={myTh}>Trip</th>
+                  <th className={myTh}>Issued on</th>
+                  <th className={myTh}>Returned on</th>
+                  <th className={myTh}>Return recorded by</th>
+                  <th className={myTh}>Status</th>
+                  <th className={`${myTh} text-right`}>Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 bg-white">
+                {returned.map((r) => {
+                  const late = r.expectedReturnDate && r.assignedTo > r.expectedReturnDate;
+                  return (
+                    <tr key={r.assignmentId} className="hover:bg-gray-50/60">
+                      <td className={myTd}><EmployeeCell name={r.employeeName} id={r.employeeId} /></td>
+                      <td className={myTd}><CardCell card={r.card} /></td>
+                      <td className={myTd}><TripCell trip={r.trip} /></td>
+                      <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(r.assignedFrom)}</td>
+                      <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(r.assignedTo)}</td>
+                      <td className={`${myTd} text-gray-700`}>{r.unassignedBy || <span className="text-gray-400">—</span>}</td>
+                      <td className={myTd}>
+                        <span className={`${pillClass} whitespace-nowrap ${late ? "bg-amber-50 text-amber-700 ring-amber-600/20" : "bg-gray-100 text-gray-600 ring-gray-500/20"}`}>
+                          {late ? "Returned late" : "Returned"}
+                        </span>
+                      </td>
+                      <td className={`${myTd} text-right`}>
+                        <IconAction title="View transactions" className="text-indigo-700 hover:bg-indigo-50" onClick={() => setViewing({ assignmentId: r.assignmentId, card: r.card, employeeName: r.employeeName, employeeId: r.employeeId })}>
+                          <Eye size={15} />
+                        </IconAction>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </MyCardsTableShell>
+          )
+        )}
       </div>
+      {viewing && <CardTransactionsModal issue={viewing} onClose={() => setViewing(null)} />}
     </section>
+  );
+}
+
+/** Finance: what a cardholder charged on the card during one issue - requested vs used, then every expense line. */
+function CardTransactionsModal({ issue, onClose }) {
+  const [data, setData] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    corporateCardApi
+      .transactions(issue.assignmentId)
+      .then((d) => live && setData(d))
+      .catch((err) => {
+        if (!live) return;
+        setFailed(true);
+        showStatusToast(errorMessage(err, "Could not load the card transactions."), "error");
+      });
+    return () => { live = false; };
+  }, [issue.assignmentId]);
+
+  const cur = data?.currencyCode;
+  const requested = data?.requestedAmount;
+  const used = Number(data?.usedAmount || 0);
+  const left = requested != null ? Number(requested) - used : null;
+
+  return (
+    <Modal
+      isOpen
+      onClose={onClose}
+      title="Card transactions"
+      subtitle={`${issue.card.nickname} ${issue.card.maskedNumber} · ${issue.employeeName || issue.employeeId}`}
+      size="xl"
+    >
+      <div className="space-y-4 py-2" data-card-transactions>
+        {!data && !failed && <div className="flex justify-center py-10"><LoadingSpinner /></div>}
+        {failed && <p className="py-8 text-center text-sm text-gray-500">The transactions could not be loaded.</p>}
+        {data && (
+          <>
+            <div className="grid gap-3 sm:grid-cols-4">
+              <div className="rounded-lg border border-gray-200 p-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Trip</p>
+                <p className="mt-1 truncate text-sm font-semibold text-gray-800" title={tripTitle(data.trip)}>{data.trip ? tripTitle(data.trip) : "Not linked"}</p>
+                <p className="text-xs text-gray-500">
+                  {formatCardDate(data.assignedFrom)} – {data.assignedTo ? formatCardDate(data.assignedTo) : "now"}
+                </p>
+              </div>
+              <div className="rounded-lg border border-gray-200 p-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{data.requestedLabel || "Amount requested"}</p>
+                <p className="mt-1 text-lg font-bold tabular-nums text-[#0a174e]">{requested != null ? formatAmount(requested, cur) : "—"}</p>
+              </div>
+              <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-indigo-700">Used on the card</p>
+                <p className="mt-1 text-lg font-bold tabular-nums text-indigo-900">{formatAmount(used, cur)}</p>
+                <p className="text-xs text-indigo-700">{data.lines.length} expense{data.lines.length === 1 ? "" : "s"}</p>
+              </div>
+              <div className={`rounded-lg border p-3 ${left != null && left < 0 ? "border-red-200 bg-red-50/60" : "border-emerald-200 bg-emerald-50/50"}`}>
+                <p className={`text-[11px] font-semibold uppercase tracking-wide ${left != null && left < 0 ? "text-red-700" : "text-emerald-700"}`}>
+                  {left != null && left < 0 ? "Over the requested amount" : "Not used"}
+                </p>
+                <p className={`mt-1 text-lg font-bold tabular-nums ${left != null && left < 0 ? "text-red-800" : "text-emerald-800"}`}>
+                  {left != null ? formatAmount(Math.abs(left), cur) : "—"}
+                </p>
+              </div>
+            </div>
+
+            {data.lines.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-gray-300 py-8 text-center text-sm text-gray-500">
+                Nothing has been charged on this card for this issue yet.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded-lg border border-gray-200">
+                <table className="min-w-full divide-y divide-gray-100 text-sm">
+                  <thead className={myThead}>
+                    <tr>
+                      <th className={myTh}>Date</th>
+                      <th className={myTh}>Merchant</th>
+                      <th className={myTh}>Category</th>
+                      <th className={myTh}>Description</th>
+                      <th className={myTh}>Expense report</th>
+                      <th className={`${myTh} text-right`}>Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 bg-white">
+                    {data.lines.map((l) => (
+                      <tr key={l.lineItemId} className="align-top">
+                        <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(l.expenseDate)}</td>
+                        <td className={`${myTd} font-medium text-gray-800`}>{l.merchantName || "—"}</td>
+                        <td className={`${myTd} text-gray-700`}>{l.categoryName || "—"}</td>
+                        <td className={`${myTd} max-w-[220px] text-xs text-gray-600`}>
+                          {l.description ? <span className="line-clamp-2" title={l.description}>{l.description}</span> : <span className="text-gray-400">—</span>}
+                        </td>
+                        <td className={`${myTd} text-xs`}>
+                          <p className="font-medium text-gray-800">{l.reportTitle || l.reportNumber}</p>
+                          {l.reportStatus && <p className="text-gray-500">{l.reportStatus.replace(/_/g, " ").toLowerCase()}</p>}
+                        </td>
+                        <td className={`${myTd} whitespace-nowrap text-right tabular-nums`}>
+                          <p className="font-semibold text-gray-800">{formatAmount(l.amount, l.currencyCode)}</p>
+                          {l.baseAmount != null && l.currencyCode && cur && l.currencyCode !== cur && (
+                            <p className="text-xs text-gray-500">{formatAmount(l.baseAmount, cur)}</p>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="bg-gray-50 text-sm">
+                    <tr>
+                      <td colSpan={5} className="px-3 py-2.5 text-right font-semibold text-gray-700">Total used</td>
+                      <td className="px-3 py-2.5 text-right font-bold tabular-nums text-[#0a174e]">{formatAmount(used, cur)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </Modal>
   );
 }
 
@@ -910,60 +1251,6 @@ function EmptyState({ title, text }) {
   );
 }
 
-/** A card the employee holds right now, drawn like a physical payment card. */
-function PaymentCardVisual({ card: c, today }) {
-  const active = c.cardStatus === "ACTIVE";
-  const due = c.expectedReturnDate;
-  const overdue = due && due < today;
-  const dueToday = due && due === today;
-  return (
-    <div
-      className={`relative flex aspect-[1.586/1] w-full max-w-[420px] flex-col justify-between overflow-hidden rounded-2xl p-5 text-white shadow-lg ring-1 ring-black/5 ${
-        active ? "bg-gradient-to-br from-[#0a174e] via-[#1e1b8f] to-indigo-500" : "bg-gradient-to-br from-gray-600 to-gray-400"
-      }`}
-    >
-      {/* decorative shapes */}
-      <span aria-hidden className="pointer-events-none absolute -right-12 -top-16 h-48 w-48 rounded-full bg-white/10" />
-      <span aria-hidden className="pointer-events-none absolute -bottom-20 -left-10 h-48 w-48 rounded-full bg-white/5" />
-
-      <div className="relative flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="truncate text-base font-semibold">{c.nickname}</p>
-          <p className="truncate text-[11px] uppercase tracking-wider text-white/70">{c.issuingBank}</p>
-        </div>
-        <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${active ? "bg-emerald-400/20 text-emerald-100 ring-1 ring-emerald-300/40" : "bg-white/20"}`}>
-          {active ? "With you" : statusLabel(c.cardStatus)}
-        </span>
-      </div>
-
-      <div className="relative">
-        <span aria-hidden className="mb-3 block h-7 w-10 rounded-md bg-gradient-to-br from-amber-200 to-amber-400 shadow-inner" />
-        <p className="font-mono text-xl tracking-[0.2em]">{c.maskedNumber}</p>
-      </div>
-
-      <div className="relative flex items-end justify-between gap-3">
-        <div className="min-w-0 space-y-0.5 text-[11px]">
-          {c.trip && (
-            <p className="truncate text-white/90" title={`${tripLabel(c.trip)} ${tripDates(c.trip)}`}>Trip: {tripLabel(c.trip)}</p>
-          )}
-          <p className="text-white/70">Issued {formatCardDate(c.assignedFrom)}</p>
-          {due && (
-            <p
-              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold ${
-                overdue ? "bg-red-500/90 text-white" : dueToday ? "bg-amber-400/90 text-[#0a174e]" : "bg-white/15 text-white"
-              }`}
-            >
-              <Clock size={11} />
-              {overdue ? `Overdue · return was due ${formatCardDate(due)}` : dueToday ? "Return to Finance today" : `Return by ${formatCardDate(due)}`}
-            </p>
-          )}
-        </div>
-        <span className="shrink-0 text-lg font-extrabold italic tracking-wide text-white/90">{c.network}</span>
-      </div>
-    </div>
-  );
-}
-
 /**
  * Under a card the employee holds: how much of the trip's spending limit is used. Over the limit is allowed (the card
  * may already have been charged) but the employee sees that it is flagged for their manager and Finance.
@@ -997,7 +1284,7 @@ function MyCardLimit({ card: c }) {
  * Under a card the employee holds: "I've handed it back" tells Finance (who confirms by unassigning). Once told, shows
  * that Finance is confirming; a reminder can be sent again after 24 hours.
  */
-function HandBackAction({ card, onDone }) {
+function HandBackAction({ card, onDone, compact = false }) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
@@ -1026,6 +1313,7 @@ function HandBackAction({ card, onDone }) {
 
   return (
     <>
+<<<<<<< HEAD
       {blocked && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
           <p className="flex items-center gap-1.5 font-semibold">
@@ -1038,6 +1326,24 @@ function HandBackAction({ card, onDone }) {
         </div>
       )}
       {reportedAt ? (
+=======
+      {reportedAt && compact ? (
+        <div className="inline-flex flex-col items-end gap-0.5 text-xs text-amber-800">
+          <span className="inline-flex items-center gap-1 whitespace-nowrap font-medium">
+            <Clock size={12} /> Finance confirming return
+          </span>
+          <span className="whitespace-nowrap text-[11px] text-amber-700">
+            Notified {formatCardDate(String(card.handBackReportedAt).slice(0, 10))}
+            {canRemind && (
+              <>
+                {" · "}
+                <button type="button" onClick={() => setOpen(true)} className="font-semibold underline">Remind</button>
+              </>
+            )}
+          </span>
+        </div>
+      ) : reportedAt ? (
+>>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
         <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
           <span className="flex min-w-0 items-center gap-1.5">
             <Clock size={14} className="shrink-0" />
@@ -1050,8 +1356,12 @@ function HandBackAction({ card, onDone }) {
           )}
         </div>
       ) : (
+<<<<<<< HEAD
         <Button type="button" variant="outline" size="small" onClick={() => setOpen(true)} disabled={blocked}
           title={blocked ? "Your card expenses must be approved by your manager and Finance first" : undefined} className="w-full">
+=======
+        <Button type="button" variant="outline" size="small" onClick={() => setOpen(true)} className={compact ? "whitespace-nowrap" : "w-full"}>
+>>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
           <CheckCircle2 size={14} /> I've returned the card
         </Button>
       )}
@@ -1093,16 +1403,88 @@ function HandBackAction({ card, onDone }) {
   );
 }
 
+const MY_CARD_TABS = [
+  { key: "pending", label: "Pending", icon: Clock },
+  { key: "active", label: "Actively used", icon: CreditCard },
+  { key: "returned", label: "Returned", icon: History },
+];
+
+const myTh = "px-3 py-2.5 whitespace-nowrap";
+const myTd = "px-3 py-2.5 align-top";
+
+/** Where a card request stands: manager first, then Finance. Requests that already got a card are under Actively used / Returned. */
+function requestStage(r) {
+  if (r.stage === "MANAGER_REJECTED") return { label: "Rejected by manager", tone: "bg-rose-50 text-rose-700 ring-rose-600/20" };
+  if (r.stage === "PENDING_FINANCE") return { label: "Approved · waiting for Finance", tone: "bg-sky-50 text-sky-700 ring-sky-600/20" };
+  return { label: "Waiting for manager approval", tone: "bg-amber-50 text-amber-700 ring-amber-600/20" };
+}
+
+/** A held card's state: overdue, due today, hotlisted, or simply with the employee. */
+function activeCardStatus(c, today) {
+  const due = c.expectedReturnDate;
+  if (c.cardStatus && c.cardStatus !== "ACTIVE") return { label: statusLabel(c.cardStatus), tone: "bg-gray-100 text-gray-700 ring-gray-500/20" };
+  if (due && due < today) return { label: "Overdue", tone: "bg-red-50 text-red-700 ring-red-600/20" };
+  if (due && due === today) return { label: "Return today", tone: "bg-amber-50 text-amber-700 ring-amber-600/20" };
+  return { label: "With you", tone: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" };
+}
+
+function MyCardsTableShell({ children, empty, emptyText }) {
+  if (empty) {
+    return (
+      <div className="flex flex-col items-center rounded-xl border border-dashed border-gray-300 bg-gray-50/60 px-4 py-8 text-center">
+        <CreditCard className="mb-2 h-9 w-9 text-gray-300" />
+        <p className="max-w-md text-sm text-gray-600">{emptyText}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="overflow-x-auto rounded-lg border border-gray-200">
+      <table className="min-w-full divide-y divide-gray-100 text-sm">{children}</table>
+    </div>
+  );
+}
+
+const myThead = "bg-gray-50 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500";
+
+function CardCell({ card: c }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2.5">
+      <span className="flex h-7 w-10 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-[#0a174e] to-indigo-500 text-white">
+        <CreditCard size={13} />
+      </span>
+      <div className="min-w-0">
+        <p className="truncate font-semibold text-gray-800">{c.nickname}</p>
+        <p className="font-mono text-xs text-gray-500">{c.maskedNumber}</p>
+      </div>
+    </div>
+  );
+}
+
+function TripCell({ trip }) {
+  if (!trip) return <span className="text-gray-400">Not linked</span>;
+  return (
+    <div className="min-w-0 max-w-[260px]">
+      <p className="truncate text-gray-800" title={tripTitle(trip)}>{tripTitle(trip)}</p>
+      {tripDates(trip) && <p className="text-xs text-gray-500">{tripDates(trip)}</p>}
+    </div>
+  );
+}
+
 /**
- * "My cards": the caller's own cards, requests and history. {@code compact} (Admin / Finance, who manage cards above)
- * shrinks it to one line while they have no card, request or history of their own.
+ * "My cards": the caller's own cards in three tabs - Pending (requests not yet given a card), Actively used (cards with
+ * them now) and Returned (cards they held before). {@code compact} (Admin / Finance, who manage cards above) shrinks it to
+ * one line while they have no card, request or history of their own.
  */
 function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
   const current = cards.filter((c) => c.current);
   const past = cards.filter((c) => !c.current);
   const [requests, setRequests] = useState([]);
   const [requestOpen, setRequestOpen] = useState(false);
+<<<<<<< HEAD
   const navigate = useNavigate();
+=======
+  const [tab, setTab] = useState(null);
+>>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
 
   const loadRequests = useCallback(() => {
     corporateCardApi
@@ -1112,10 +1494,16 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
   }, []);
   useEffect(() => { loadRequests(); }, [loadRequests, liveVersion]);
 
+  // A request that already got a card shows as that card (Actively used / Returned), not as a pending request.
+  const pending = requests.filter((r) => !r.assignedCard);
   const today = todayIso();
-  const subheading = "mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-gray-500";
+  const counts = { pending: pending.length, active: current.length, returned: past.length };
+  // Opens on the first tab with something in it, active cards first.
+  const activeTab = tab ?? (current.length > 0 ? "active" : pending.length > 0 ? "pending" : past.length > 0 ? "returned" : "active");
+
   const requestModal = requestOpen && (
-    <UpcomingTripRequestModal heldCards={current} onClose={() => setRequestOpen(false)} onSent={() => { setRequestOpen(false); loadRequests(); }} />
+    <UpcomingTripRequestModal heldCards={current} onClose={() => setRequestOpen(false)} onSent={() => { setRequestOpen(false); loadRequests(); setTab("pending"); }} />
+
   );
 
   if (compact && current.length === 0 && past.length === 0 && requests.length === 0) {
@@ -1134,7 +1522,7 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
   }
 
   return (
-    <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+    <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5" data-my-cards>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700">
@@ -1163,6 +1551,7 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
         </ul>
       </div>
 
+<<<<<<< HEAD
       {/* Cards with you */}
       <div className="mt-5">
         <p className={subheading}><CreditCard size={13} /> Cards with you</p>
@@ -1253,39 +1642,131 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
           </ul>
         </div>
       )}
+=======
+      <div className="mt-5 flex gap-1 border-b border-gray-200" role="tablist" aria-label="My cards">
+        {MY_CARD_TABS.map(({ key, label, icon: Icon }) => {
+          const selected = activeTab === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setTab(key)}
+              className={`-mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold transition ${
+                selected ? "border-[#0a174e] text-[#0a174e]" : "border-transparent text-gray-500 hover:text-gray-800"
+              }`}
+            >
+              <Icon size={14} aria-hidden="true" />
+              {label}
+              <span className={`rounded-full px-1.5 text-[11px] tabular-nums ${selected ? "bg-[#0a174e] text-white" : "bg-gray-100 text-gray-600"}`}>
+                {counts[key]}
+              </span>
+            </button>
+          );
+        })}
+      </div>
 
-      {/* History */}
-      {past.length > 0 && (
-        <div className="mt-5">
-          <p className={subheading}><History size={13} /> Previously held</p>
-          <ul className="divide-y divide-gray-100 overflow-hidden rounded-lg border border-gray-200">
-            {past.map((c) => (
-              <li key={c.assignmentId} className="flex flex-col gap-1.5 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="flex h-8 w-12 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-gray-400 to-gray-300 text-white">
-                    <CreditCard size={14} />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-gray-700">
-                      {c.nickname} <span className="font-mono font-normal text-gray-500">{c.maskedNumber}</span>
-                    </p>
-                    <p className="truncate text-xs text-gray-500">
-                      {c.issuingBank} · {c.network}
-                      {c.trip ? ` · ${tripLabel(c.trip)}` : ""}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 pl-[60px] sm:pl-0">
-                  <span className="text-xs text-gray-500">
-                    {formatCardDate(c.assignedFrom)} – {c.assignedTo ? formatCardDate(c.assignedTo) : "now"}
-                  </span>
-                  <span className={`${pillClass} bg-gray-100 text-gray-600 ring-gray-500/20`}>Returned</span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <div className="mt-4" role="tabpanel" aria-label={MY_CARD_TABS.find((t) => t.key === activeTab).label}>
+        {activeTab === "pending" && (
+          <MyCardsTableShell
+            empty={pending.length === 0}
+            emptyText={<>No pending card requests. Going on a trip? Click <b>Request card for a trip</b>, or use <b>Request company card</b> on the trip's cash advance.</>}
+          >
+            <thead className={myThead}>
+              <tr>
+                <th className={myTh}>Trip</th>
+                <th className={myTh}>Trip dates</th>
+                <th className={myTh}>Requested on</th>
+                <th className={myTh}>Status</th>
+                <th className={myTh}>Remarks</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 bg-white">
+              {pending.map((r) => {
+                const stage = requestStage(r);
+                return (
+                  <tr key={r.requestId} className="hover:bg-gray-50/60">
+                    <td className={myTd}>
+                      <p className="max-w-[320px] truncate font-semibold text-gray-800" title={withoutReference(r.purpose)}>{withoutReference(r.purpose)}</p>
+                      {r.kind && REQUEST_KIND_LABELS[r.kind] && <p className="text-xs text-gray-500">{REQUEST_KIND_LABELS[r.kind]}</p>}
+                    </td>
+                    <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(r.startDate)} – {formatCardDate(r.endDate)}</td>
+                    <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate((r.requestedAt || "").slice(0, 10))}</td>
+                    <td className={myTd}><span className={`${pillClass} whitespace-nowrap ${stage.tone}`}>{stage.label}</span></td>
+                    <td className={`${myTd} max-w-[260px] text-xs text-gray-600`}>
+                      {r.stageNote ? <span className="line-clamp-2" title={r.stageNote}>{r.stageNote}</span> : <span className="text-gray-400">—</span>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </MyCardsTableShell>
+        )}
+>>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
+
+        {activeTab === "active" && (
+          <MyCardsTableShell
+            empty={current.length === 0}
+            emptyText="No company card is issued to you right now. A card Finance gives you appears here until you return it."
+          >
+            <thead className={myThead}>
+              <tr>
+                <th className={myTh}>Card</th>
+                <th className={myTh}>Bank · Network</th>
+                <th className={myTh}>Trip</th>
+                <th className={myTh}>Issued on</th>
+                <th className={myTh}>Return by</th>
+                <th className={myTh}>Status</th>
+                <th className={`${myTh} text-right`}>Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 bg-white">
+              {current.map((c) => {
+                const status = activeCardStatus(c, today);
+                return (
+                  <tr key={c.assignmentId} className="hover:bg-gray-50/60">
+                    <td className={myTd}><CardCell card={c} /></td>
+                    <td className={`${myTd} whitespace-nowrap text-gray-700`}>{c.issuingBank} · {c.network}</td>
+                    <td className={myTd}><TripCell trip={c.trip} /></td>
+                    <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(c.assignedFrom)}</td>
+                    <td className={`${myTd} whitespace-nowrap text-gray-700`}>{c.expectedReturnDate ? formatCardDate(c.expectedReturnDate) : <span className="text-gray-400">—</span>}</td>
+                    <td className={myTd}><span className={`${pillClass} whitespace-nowrap ${status.tone}`}>{status.label}</span></td>
+                    <td className={`${myTd} text-right`}><HandBackAction card={c} onDone={onChanged} compact /></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </MyCardsTableShell>
+        )}
+
+        {activeTab === "returned" && (
+          <MyCardsTableShell empty={past.length === 0} emptyText="No returned cards yet. Cards you hand back to Finance are listed here.">
+            <thead className={myThead}>
+              <tr>
+                <th className={myTh}>Card</th>
+                <th className={myTh}>Bank · Network</th>
+                <th className={myTh}>Trip</th>
+                <th className={myTh}>Issued on</th>
+                <th className={myTh}>Returned on</th>
+                <th className={myTh}>Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 bg-white">
+              {past.map((c) => (
+                <tr key={c.assignmentId} className="hover:bg-gray-50/60">
+                  <td className={myTd}><CardCell card={c} /></td>
+                  <td className={`${myTd} whitespace-nowrap text-gray-700`}>{c.issuingBank} · {c.network}</td>
+                  <td className={myTd}><TripCell trip={c.trip} /></td>
+                  <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(c.assignedFrom)}</td>
+                  <td className={`${myTd} whitespace-nowrap text-gray-700`}>{c.assignedTo ? formatCardDate(c.assignedTo) : <span className="text-gray-400">—</span>}</td>
+                  <td className={myTd}><span className={`${pillClass} bg-gray-100 text-gray-600 ring-gray-500/20`}>Returned</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </MyCardsTableShell>
+        )}
+      </div>
 
       {requestModal}
     </section>
@@ -2527,7 +3008,7 @@ function AssignmentHistory({ card, version }) {
                   <td className="max-w-[220px] px-2 py-2">
                     {r.trip ? (
                       <>
-                        <p className={`truncate ${r.trip.removed ? "text-gray-400" : "font-medium text-indigo-700"}`} title={tripLabel(r.trip)}>{tripLabel(r.trip)}</p>
+                        <p className={`truncate ${r.trip.removed ? "text-gray-400" : "font-medium text-indigo-700"}`} title={tripTitle(r.trip)}>{tripTitle(r.trip)}</p>
                         <p className="text-[11px] text-gray-400">
                           {TRIP_TYPE_LABELS[r.trip.type]}{tripDates(r.trip) ? ` · ${tripDates(r.trip)}` : ""}
                         </p>

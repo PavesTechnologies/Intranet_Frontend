@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertCircle, CheckCircle2, Download, FileStack, Hourglass, Landmark, ListChecks, Users, Wallet } from "lucide-react";
+import { AlertCircle, CheckCircle2, Download, FileStack, Hourglass, Landmark, ListChecks, Scale, Users, Wallet } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import { PageCard, PageCardContent } from "@/components/Cards/PageCard";
 import StatCard from "@/components/Cards/StatCard";
@@ -199,7 +199,7 @@ export default function ExpenseReportsPage() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7">
             {kpis.map((k) => (
               <StatCard key={k.title} {...k} />
             ))}

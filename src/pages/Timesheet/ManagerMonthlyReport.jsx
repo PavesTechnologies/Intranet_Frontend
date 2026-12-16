@@ -39,6 +39,7 @@ import {
   Hourglass,
   Info,
   Lightbulb,
+  Loader2,
   Mail,
   Percent,
   Scale,
@@ -50,6 +51,18 @@ import {
 import "./ReportTheme.css";
 import "./ManagerDashboard.css";
 import { useAuth } from "../../contexts/AuthContext.jsx";
+import Breadcrumb from "../../components/Breadcrumb/Breadcrumb";
+import GenericTable from "../../components/Table/table";
+import { GoalCard } from "./components/TsFigures";
+import HoursBreakdown from "./components/HoursBreakdown";
+import { Col, EmptyState, Hrs, PctBar, Person, Section, Table, fmtNum, num } from "./components/ReportParts";
+import { fmtWeekRange } from "./historyStats";
+
+// Only finished months have a report; by default show last month.
+const currentYear = new Date().getFullYear();
+const currentMonth = new Date().getMonth() + 1; // 1-indexed
+const defaultMonth = currentMonth > 1 ? currentMonth - 1 : 12;
+const defaultYear = currentMonth > 1 ? currentYear : currentYear - 1;
 
 ChartJS.register(
   ArcElement,
@@ -242,11 +255,10 @@ const ManagerMonthlyReport = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [projectInfo, setProjectInfo] = useState([]);
-  const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
-  const [appliedMonth, setAppliedMonth] = useState(new Date().getMonth());
-  const [appliedYear, setAppliedYear] = useState(new Date().getFullYear());
-  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  // The pickers change the period directly; `appliedMonth` is 1-12.
+  const [appliedMonth, setAppliedMonth] = useState(defaultMonth);
+  const [appliedYear, setAppliedYear] = useState(defaultYear);
+  const [retryKey, setRetryKey] = useState(0);
   const [mailLoading, setMailLoading] = useState(false);
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -274,35 +286,36 @@ const ManagerMonthlyReport = () => {
 
   // --- DATA FETCHING ---
   useEffect(() => {
+    // A slow answer for a month the user has already left must not overwrite the
+    // month they picked, so each request checks it is still the current one.
+    let cancelled = false;
     const fetchData = async () => {
       setIsLoading(true);
+      setError(null);
       try {
-        // Fetch data from the endpoint
-        const response = await api.get(
-          `${TS_BASE_URL}/api/report/managerMonthly`,
-          {
-            params: {
-              month: appliedMonth,
-              year: appliedYear,
-            },
-          },
-        );
+        const response = await api.get(`${TS_BASE_URL}/api/report/managerMonthly`, {
+          params: { month: appliedMonth, year: appliedYear },
+        });
+        if (cancelled) return;
         setApiData(response.data);
-        setSelectedMonth(response.data.month);
-        setSelectedYear(response.data.year);
       } catch (err) {
-        setError(err);
+        if (cancelled) return;
+        const body = err?.response?.data;
+        // Never leave the previous month's figures on screen under the new month's name.
+        setApiData(null);
+        setError({
+          status: err?.response?.status,
+          message: typeof body === "string" ? body : body?.message || err?.message || "",
+        });
       } finally {
-        setIsLoading(false);
+        if (!cancelled) setIsLoading(false);
       }
     };
     fetchData();
-  }, [appliedMonth, appliedYear]);
-  const handleFilterApply = () => {
-    setAppliedMonth(selectedMonth); // update API month
-    setAppliedYear(selectedYear); // update API year
-    setIsFilterOpen(false); // close dropdown
-  };
+    return () => {
+      cancelled = true;
+    };
+  }, [appliedMonth, appliedYear, retryKey]);
   const monthOptions = [
     { name: "January", value: 1 },
     { name: "February", value: 2 },
@@ -317,18 +330,16 @@ const ManagerMonthlyReport = () => {
     { name: "November", value: 11 },
     { name: "December", value: 12 },
   ];
-  const currentYear = new Date().getFullYear();
   // Cap the month list at the real current month (1-indexed) taken from today's date,
   // NOT from the applied `appliedMonth` selection — otherwise picking an earlier month
   // would shrink the list the next time the filter is opened.
-  const currentMonth = new Date().getMonth() + 1;
   const yearOptions = [currentYear, currentYear - 1];
 
   const totalBillable = apiData?.billableHours ?? 0;
   const totalNonBillable = apiData?.nonBillableHours ?? 0;
 
   const filteredMonths =
-    selectedYear === currentYear
+    appliedYear === currentYear
       ? monthOptions.filter((m) => m.value < currentMonth)
       : monthOptions;
 
@@ -1942,15 +1953,15 @@ const ManagerMonthlyReport = () => {
               </div>
               {overworked.length > 0 ? (
                 <ul className="mtr-insight-list">
-                  {overworked.map((o, idx) => (
-                    <li key={idx}><span className="truncate">{o.name}</span></li>
+                  {overworked.map((u, idx) => (
+                    <li key={idx}><span className="truncate">{u.name}</span></li>
                   ))}
                 </ul>
               ) : (
                 <p className="mtr-tile-meta">None identified</p>
               )}
               <button type="button" onClick={showOverworkedUsers} className="mtr-link-btn">
-                View all <ArrowRight size={12} />
+                View all <ArrowRight size={12} aria-hidden="true" />
               </button>
             </div>
 
@@ -1976,28 +1987,24 @@ const ManagerMonthlyReport = () => {
             </div>
           </div>
         </section>
-
-        {/* ---------- Notes ---------- */}
-        <details className="mtr-card mtr-notes">
-          <summary>
-            <span className="mtr-card-title">
-              <span className="mtr-card-title-icon">
-                <Info aria-hidden="true" />
-              </span>
-              Report notes &amp; definitions
-            </span>
-            <ChevronDown size={18} className="mtr-notes-chevron" />
-          </summary>
-          <dl className="mt-4 border-t border-slate-100 pt-4 grid gap-x-10 gap-y-3.5 md:grid-cols-2">
-            {MANAGER_REPORT_NOTES.map(([term, desc]) => (
-              <div key={term} className="border-l-2 border-slate-200 pl-3">
-                <dt>{term}</dt>
-                <dd>{desc}</dd>
-              </div>
-            ))}
-          </dl>
-        </details>
       </div>
+
+      {/* How the figures are worked out — collapsed so it doesn't dominate the page */}
+      <details className="group rounded-xl border border-slate-200/80 bg-white shadow-sm">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-xs font-bold uppercase tracking-wider text-[#0a174e]">
+          <span className="flex items-center gap-1.5">
+            <Info size={14} className="text-blue-600" aria-hidden="true" /> How these figures are calculated
+          </span>
+          <ChevronDown size={16} className="text-slate-400 transition group-open:rotate-180" aria-hidden="true" />
+        </summary>
+        <ul className="grid gap-x-6 gap-y-1.5 border-t border-slate-100 px-4 py-3 text-xs text-slate-600 md:grid-cols-2">
+          {MANAGER_REPORT_NOTES.map(([k, v]) => (
+            <li key={k}>
+              <span className="font-semibold text-slate-800">{k}</span> — {v}
+            </li>
+          ))}
+        </ul>
+      </details>
 
       {/* Employee Timesheet Modal (richer per-day layout) */}
       {/* This modal will only open if employeeMonthlyData (userEntriesSummary) is populated */}

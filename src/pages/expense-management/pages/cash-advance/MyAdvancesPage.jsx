@@ -42,7 +42,9 @@ import TableFilterBar, {
   inAmountRange,
   inDateRange,
 } from "@/pages/expense-management/components/common/TableFilterBar";
-import { ADVANCE_ROUND_BLOCK } from "./RequestAdvancePage";
+import { isValidAdvanceAmount, ADVANCE_AMOUNT_ERROR } from "./RequestAdvancePage";
+import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
+import MyAdvancesGuide from "./MyAdvancesGuide";
 // Re-exported so existing imports from this page keep working.
 export { advanceMoney, advanceMovementLines, advanceMovementHint };
 
@@ -300,6 +302,9 @@ export default function MyAdvancesPage() {
   // Column filters. Status starts at "Open", so closed and cancelled advances are hidden until asked for.
   const [searchParams] = useSearchParams();
   const focusAdvanceId = searchParams.get("advance");
+  // "How it works" (the default) or "My advances" (the data). A link that opens one advance shows the data.
+  const [view, setView] = usePageView();
+  const showGuide = view === PAGE_VIEWS.GUIDE && !focusAdvanceId;
   const [filterValues, setFilterValues] = useState(() =>
     focusAdvanceId
       // Opened for one advance (from My Expenses): show just that one, whatever its status.
@@ -534,9 +539,8 @@ export default function MyAdvancesPage() {
     if (!editingAdvance) return;
     const advanceId = editingAdvance.advanceId || editingAdvance.id;
     // Same amount and date rules as the request form, so a draft can't be saved in a state it couldn't be created in.
-    const amount = Number(editingAdvance.amount);
-    if (!(amount > 0) || amount % ADVANCE_ROUND_BLOCK !== 0) {
-      showStatusToast(`The advance amount must be a positive multiple of ${ADVANCE_ROUND_BLOCK}.`, "error");
+    if (!isValidAdvanceAmount(editingAdvance.amount)) {
+      showStatusToast(ADVANCE_AMOUNT_ERROR, "error");
       return;
     }
     const neededBy = (editingAdvance.neededByDate || "").split("T")[0];
@@ -559,36 +563,43 @@ export default function MyAdvancesPage() {
   };
 
   return (
-    <div className="space-y-4 p-4 sm:p-6">
+    <div className="space-y-3">
       <Breadcrumb items={breadcrumbs} />
 
-      {/* Page Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#0a174e]">My Advances</h1>
-          <p className="mt-1 text-sm text-gray-500">Track your cash advance requests and manage drafts.</p>
+      {/* Page header: the same frame as My Expenses. */}
+      <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold text-[#0a174e]">My Advances</h1>
+          <p className="mt-0.5 text-xs text-gray-500">Track your cash advance requests and manage drafts.</p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <SelectControl
-            ariaLabel="Sort advances"
-            icon={ArrowUpDown}
-            value={sortBy}
-            onChange={setSortBy}
-            options={SORT_OPTIONS}
-            className="sm:w-52"
-          />
-
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          <PageViewToggle view={showGuide ? PAGE_VIEWS.GUIDE : PAGE_VIEWS.DATA} onChange={setView} dataLabel="My advances" />
+          {!showGuide && (
+            <SelectControl
+              ariaLabel="Sort advances"
+              icon={ArrowUpDown}
+              value={sortBy}
+              onChange={setSortBy}
+              options={SORT_OPTIONS}
+              className="sm:w-52"
+            />
+          )}
           <Button
             variant="primary"
+            size="small"
             onClick={() => navigate("/expense-management/cash-advance/request")}
-            className="h-10 text-sm"
+            className="w-full whitespace-nowrap shadow-sm !py-1.5 !text-xs sm:w-auto"
           >
-            <Plus className="mr-1.5 h-4 w-4" /> Request Advance
+            <Plus className="mr-1 h-3.5 w-3.5" /> Request Advance
           </Button>
         </div>
       </div>
 
+      {showGuide ? (
+        <MyAdvancesGuide onRequestAdvance={() => navigate("/expense-management/cash-advance/request")} />
+      ) : (
+      <>
       <KpiCards cards={kpiCards} />
 
       <TableFilterBar
@@ -793,6 +804,8 @@ export default function MyAdvancesPage() {
           </div>
         )}
       </div>
+      </>
+      )}
 
       {/* Edit Draft Modal */}
       {editingAdvance && (
@@ -818,11 +831,12 @@ export default function MyAdvancesPage() {
               />
 
               <FormInput
-                label="Amount"
+                // A Carry Forward draft stores only the new cash; say so, so it is not read as the trip total.
+                label={editingAdvance.requestType === "ADVANCE_PLUS_CARRY_FORWARD" ? "New cash needed (carry forward is added on top)" : "Amount"}
                 name="amount"
                 type="number"
-                min={ADVANCE_ROUND_BLOCK}
-                step={ADVANCE_ROUND_BLOCK}
+                min="0.01"
+                step="0.01"
                 value={editingAdvance.amount || ""}
                 onChange={(e) => setEditingAdvance({ ...editingAdvance, amount: e.target.value })}
                 required

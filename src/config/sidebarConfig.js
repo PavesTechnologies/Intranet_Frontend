@@ -485,5 +485,5 @@ export const TS_SUBMENU = [
   { label: "Approvals", to: "/managerapproval", requiredPermissions: ["APPROVE_TIMESHEET"] },
   { label: "Team dashboard", to: "/timesheets/managerdashboard", requiredPermissions: ["APPROVE_TIMESHEET"] },
   { label: "Team monthly report", to: "/timesheets/managermonthlyreport", requiredPermissions: ["APPROVE_TIMESHEET"] },
-  { label: "Finance report", to: "/timesheets/managerreport", requiredPermissions: ["VIEW_FINANCE_REPORT"] },
+  { label: "Finance report", to: "/timesheets/reportdashboard", requiredPermissions: ["VIEW_FINANCE_REPORT"] },
 ];

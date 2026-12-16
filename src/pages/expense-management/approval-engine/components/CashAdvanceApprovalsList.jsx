@@ -596,7 +596,8 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
   };
 
   // Client-side checks mirror the server. The server re-checks everything and is the source of truth.
-  const ROUND_BLOCK = 500;
+  // Any amount with at most 2 decimals, the same rule as the request itself.
+  const twoDecimals = (v) => /^\d+(\.\d{1,2})?$/.test(String(v ?? "").trim());
   const decisionError = () => {
     if (!approvingAdvance) return "No request selected.";
     const requested = Number(approvingAdvance.amount) || 0;
@@ -610,7 +611,7 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
       const amt = Number(reducedAmount);
       if (!(amt > 0)) return "Enter the reduced amount.";
       if (amt >= requested) return `A reduced amount must be less than the requested ${formatMoney(requested, approvingAdvance.currencyCode || "INR")}.`;
-      if (amt % ROUND_BLOCK !== 0) return `The amount must be a multiple of ${ROUND_BLOCK}.`;
+      if (!twoDecimals(reducedAmount)) return "Use at most 2 decimals.";
     }
     if (decision === "SET_OFF") {
       const source = (approvalBalance?.otherOpenAdvances || []).find((o) => o.advanceId === setOffSourceId);
@@ -832,11 +833,11 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
         const totalExposure = Number(approvalBalance?.potentialExposure) || 0;
         const limit = approvalBalance?.exposureLimit != null ? Number(approvalBalance.exposureLimit) : null;
         const reducedNum = Number(reducedAmount);
-        const reducedValid = reducedAmount !== "" && reducedNum > 0 && reducedNum < requested && reducedNum % ROUND_BLOCK === 0;
+        const reducedValid = reducedAmount !== "" && reducedNum > 0 && reducedNum < requested && twoDecimals(reducedAmount);
         const reducedProblem = reducedAmount === "" ? null
           : !(reducedNum > 0) ? "Enter an amount above zero."
           : reducedNum >= requested ? `Must be less than the requested ${money(requested)}.`
-          : reducedNum % ROUND_BLOCK !== 0 ? `Must be a multiple of ${ROUND_BLOCK} (for example ${money(Math.floor(reducedNum / ROUND_BLOCK) * ROUND_BLOCK)}).`
+          : !twoDecimals(reducedAmount) ? "Use at most 2 decimals."
           : null;
         // A Cash Advance + Outstanding request carries the employee's balance into this one; a new request is just its cash.
         const includesCarryForward = approvingAdvance.requestType === "ADVANCE_PLUS_CARRY_FORWARD";
@@ -902,7 +903,14 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
 
                 {/* 2. The money. A new request is one figure; a request with outstanding shows how the total is made. */}
                 <div className="rounded-xl border border-gray-200 bg-gray-50/70 px-4 py-2 text-xs">
-                  {includesOutstanding ? (
+                  {includesCarryForward ? (
+                    // The employee entered the total they need; the carry forward is taken off it, the rest is new cash.
+                    <>
+                      <Row sign="" label="Total amount needed" value={newCash + broughtIn} />
+                      <Row sign="−" label="Carry forward applied" help="Balance brought forward by Finance; credited on final approval, not disbursed" value={broughtIn} />
+                      <Row sign="=" label="New cash to be paid" value={newCash} strong />
+                    </>
+                  ) : includesOutstanding ? (
                     <>
                       <Row sign="" label="New cash requested" value={newCash} />
                       {includesCarryForward ? (
@@ -983,13 +991,13 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
                       id="reduced-amount"
                       type="number"
                       min="0"
-                      step="500"
+                      step="0.01"
                       value={reducedAmount}
                       onChange={(e) => setReducedAmount(e.target.value)}
                       className={`w-full rounded-md border p-2 text-xs ${reducedProblem ? "border-rose-400" : "border-gray-300"}`}
                     />
                     <p className={`mt-1 text-[11px] ${reducedProblem ? "text-rose-600" : "text-gray-500"}`}>
-                      {reducedProblem || `Less than ${money(requested)}, in multiples of ${ROUND_BLOCK}.`}
+                      {reducedProblem || `Any amount less than ${money(requested)}.`}
                     </p>
                   </div>
                 )}

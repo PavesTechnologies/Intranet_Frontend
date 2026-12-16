@@ -44,7 +44,7 @@ describe("DashboardPage: live refresh", () => {
   it("reloads the figures when one of the user's reports changes status", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/expense-management/dashboard?view=data"]}>
         <QueryClientProvider client={client}>
           <DashboardPage />
         </QueryClientProvider>

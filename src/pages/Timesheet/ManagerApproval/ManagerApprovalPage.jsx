@@ -209,7 +209,7 @@ const ManagerApprovalPage = () => {
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-6 pb-6 pt-3">
+    <div className="space-y-3 px-3 pb-4 pt-3 sm:px-4">
       <ApprovalBanner
         icon={ClipboardCheck}
         eyebrow="Timesheets · Manager view"

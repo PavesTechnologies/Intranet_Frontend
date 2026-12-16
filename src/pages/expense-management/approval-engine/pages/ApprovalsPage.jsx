@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, ClipboardCheck, Clock, Inbox, Layers, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, Inbox, Layers, XCircle } from "lucide-react";
 
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import Pagination from "@/components/Pagination/pagination";
@@ -13,10 +13,12 @@ import MyDelegateCard from "../components/MyDelegateCard";
 import CardRequestApprovals from "../components/CardRequestApprovals";
 import { useMyQueue, useMyHistory } from "../hooks/useApprovalWorkflow";
 import TableFilterBar from "@/pages/expense-management/components/common/TableFilterBar";
-import { HeroQuickActions } from "@/pages/expense-management/components/dashboard/DashboardHero";
 import { APPROVAL_STATUS_OPTIONS } from "../components/approvalStatus";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
+import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
+import ApprovalsGuide from "./ApprovalsGuide";
 import { CASH_ADVANCE_APPROVALS_KEY, cashAdvanceApprovalsQuery } from "../components/CashAdvanceApprovalsList";
 
 // Same page and size the embedded Pending / History lists ask for, so the cards and the lists share one cached
@@ -46,14 +48,6 @@ const PENDING_SORT_OPTIONS = [
   { label: "Amount, high to low", value: "AMOUNT_DESC" },
 ];
 
-// Quick actions in the banner. Each reuses an existing route; `roles` mirrors that route's guard.
-const APPROVER_QUICK_ACTIONS = [
-  { key: "myExpenses", label: "My Expenses", hint: "Your own expense reports", icon: "FileText", to: "/expense-management/expenses/my", primary: true },
-  { key: "submit", label: "Submit expense", hint: "Create an expense report", icon: "ReceiptText", to: "/expense-management/expenses/create", roles: ["GENERAL", "MANAGER"] },
-  { key: "myAdvances", label: "My Advances", hint: "Your cash advances and balances", icon: "Wallet", to: "/expense-management/cash-advance/my" },
-  { key: "team", label: "Team expenses", hint: "Expense reports from your team", icon: "FileText", to: "/expense-management/expenses/all", roles: ["MANAGER"] },
-  { key: "supplementary", label: "Supplementary review", hint: "Supplementary claims waiting for you", icon: "ClipboardCheck", to: "/expense-management/manager/supplementary-claims", roles: ["MANAGER"] },
-];
 
 // `embedded`: rendered inside another page (the Finance dashboard), so the page's own breadcrumb and banner are
 // dropped and a compact summary line with its own refresh takes their place. Queries, tabs and actions are unchanged.
@@ -73,6 +67,11 @@ function NewDot() {
 export default function ApprovalsPage({ embedded = false }) {
   const { hasRole, user } = useAuth();
   const queryClient = useQueryClient();
+  // "How it works" (the default) or "My approvals" (the data, ?view=data). A notification link that opens the card
+  // requests (?cardRequests=1) goes straight to the data; an embedded copy never shows the guide.
+  const [view, setView] = usePageView();
+  const [searchParams] = useSearchParams();
+  const showGuide = !embedded && view === PAGE_VIEWS.GUIDE && searchParams.get("cardRequests") !== "1";
 
   // -----------------------------
   // State
@@ -379,7 +378,7 @@ export default function ApprovalsPage({ embedded = false }) {
   // Render
   // -----------------------------
   return (
-    <div className={embedded ? "space-y-4" : "space-y-4 p-4 sm:p-6"} data-approvals-embedded={embedded || undefined}>
+    <div className={embedded ? "space-y-4" : "space-y-3"} data-approvals-embedded={embedded || undefined}>
       {!embedded && <Breadcrumb items={breadcrumbs} />}
 
       {embedded && (
@@ -395,44 +394,27 @@ export default function ApprovalsPage({ embedded = false }) {
         </div>
       )}
 
-      {/* Banner: what is waiting, and how decisions have gone so far */}
+      {/* Page header: the same frame as My Expenses. */}
       {!embedded && (
-      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0A0082] via-[#18208f] to-[#2f3f9e] px-5 py-6 text-white shadow-[0_18px_40px_-24px_rgba(10,0,130,0.7)] sm:px-6">
-        <span aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/[0.06]" />
-        <span aria-hidden="true" className="pointer-events-none absolute -bottom-24 right-48 h-56 w-56 rounded-full bg-[#ff3d72]/[0.12] blur-2xl" />
-
-        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex min-w-0 items-start gap-4">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/15">
-              <ClipboardCheck size={22} aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <h1 className="text-xl font-bold tracking-tight sm:text-2xl">My Approvals</h1>
-              <p className="mt-0.5 text-sm text-white/70">Expense reports and cash advances your team has sent you.</p>
-              <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-medium ring-1 ring-white/15">
-                {loadingCounts ? (
-                  "Checking your queue..."
-                ) : pendingCount > 0 ? (
-                  <>
-                    <span className="h-2 w-2 animate-pulse rounded-full bg-amber-300" aria-hidden="true" />
-                    {pendingCount} request{pendingCount === 1 ? "" : "s"} waiting for your decision
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 size={14} className="text-emerald-300" aria-hidden="true" />
-                    You&apos;re all caught up
-                  </>
-                )}
-              </p>
-            </div>
+        <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <h1 className="text-lg font-bold text-[#0a174e]">My Approvals</h1>
+            <p className="mt-0.5 text-xs text-gray-500">
+              {loadingCounts
+                ? "Checking your queue..."
+                : pendingCount > 0
+                  ? `${pendingCount} request${pendingCount === 1 ? "" : "s"} waiting for your decision.`
+                  : "You're all caught up."}
+            </p>
           </div>
-
+          <PageViewToggle view={showGuide ? PAGE_VIEWS.GUIDE : PAGE_VIEWS.DATA} onChange={setView} dataLabel="My approvals" />
         </div>
-        {/* Quick actions, as on the dashboard: the approver's own expenses and advances are one click away. */}
-        <HeroQuickActions actions={APPROVER_QUICK_ACTIONS} />
-      </section>
       )}
 
+      {showGuide ? (
+        <ApprovalsGuide isManager={isManager} isFinance={isFinance} />
+      ) : (
+      <>
       {/* Summary cards; the first three also switch the list below */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[...tabs.slice(1), tabs[0]].map((tab) => {
@@ -664,6 +646,8 @@ export default function ApprovalsPage({ embedded = false }) {
         )}
         </div>
       </section>
+      </>
+      )}
     </div>
   );
 }

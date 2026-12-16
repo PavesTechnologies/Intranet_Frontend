@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Inbox, FileCheck2, Receipt, Building2, RotateCcw, Wallet, BadgeCheck } from "lucide-react";
+import { AlertTriangle, Inbox, FileCheck2, Building2, RotateCcw, Wallet, BadgeCheck } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
-import PageHeader from "@/components/ui/PageHeader";
 import FilterCard from "@/components/ui/FilterCard";
 import StatCard from "@/components/Cards/StatCard";
 import Button from "@/components/Button/Button";
@@ -16,6 +15,8 @@ import EmployeeLabel from "@/pages/expense-management/approval-engine/components
 import { formatMoney, formatDate, formatDateTime } from "@/pages/expense-management/approval-engine/constants/approvalLabels";
 import { useEligibleExpenses, useHandedOff, useHandoffSummary, useMarkHandedOff } from "./hooks/useInvoiceHandoff";
 import Pagination from "@/components/Pagination/pagination";
+import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
+import ClientBillingGuide from "./ClientBillingGuide";
 
 // Both lists are read in full (up to the server's cap of 100 each) and shown as one table, so one pager covers them.
 const LIST_FETCH_SIZE = 100;
@@ -47,6 +48,9 @@ const StatusBadge = ({ status }) =>
  * handed-off expenses stay in the same table with a status badge. Independent of employee reimbursement (AP Payments).
  */
 export default function ClientBillingPage() {
+  // "How it works" (the default) or "Billable expenses" (the data, ?view=data).
+  const [view, setView] = usePageView();
+  const showGuide = view === PAGE_VIEWS.GUIDE;
   const [page, setPage] = useState(0);
   const [searchTerm, setSearchTerm] = useState("");
   const [startDate, setStartDate] = useState("");
@@ -186,14 +190,24 @@ export default function ClientBillingPage() {
   const isError = listQueries.some((q) => q.isError);
 
   return (
-    <div className="p-4 sm:p-6 space-y-4">
+    <div className="space-y-3">
       <Breadcrumb items={[{ label: "Expense Management", to: "/expense-management/dashboard" }, { label: "Client Billing" }]} />
 
-      <PageHeader
-        icon={Receipt}
-        title="Client Billing"
-        subtitle="Expenses employees incurred for a client project. Once Finance has verified them, hand them to the invoicing team so the client can be billed."
-      />
+      {/* Page header: the same frame as My Expenses. */}
+      <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold text-[#0a174e]">Client Billing</h1>
+          <p className="mt-0.5 text-xs text-gray-500">
+            Expenses employees incurred for a client project. Once Finance has verified them, hand them to the invoicing team so the client can be billed.
+          </p>
+        </div>
+        <PageViewToggle view={view} onChange={setView} dataLabel="Billable expenses" />
+      </div>
+
+      {showGuide ? (
+        <ClientBillingGuide onOpenList={() => setView(PAGE_VIEWS.DATA)} />
+      ) : (
+      <>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
@@ -297,6 +311,8 @@ export default function ClientBillingPage() {
             </div>
           )}
         </div>
+      )}
+      </>
       )}
 
       {target && (

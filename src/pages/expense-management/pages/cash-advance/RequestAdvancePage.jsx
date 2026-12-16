@@ -10,19 +10,27 @@ import FormSelect from "@/components/forms/FormSelect";
 import FormTextArea from "@/components/forms/FormTextArea";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import { showStatusToast } from "@/components/toastfy/toast";
-import AdvanceTypeSelector, { ADVANCE_TYPE } from "@/pages/expense-management/pages/cash-advance/components/request/AdvanceTypeSelector";
+import AdvanceTypeSelector, { ADVANCE_TYPE, addsBalance } from "@/pages/expense-management/pages/cash-advance/components/request/AdvanceTypeSelector";
 import { CARRY_FORWARD_CLAIM_STATUSES, claimedCarryForward } from "@/pages/expense-management/pages/cash-advance/carryForwardRequest";
 import EmployeeProfileCard from "@/pages/expense-management/pages/cash-advance/components/request/EmployeeProfileCard";
 import OutstandingBalanceSummary from "@/pages/expense-management/pages/cash-advance/components/request/OutstandingBalanceSummary";
 import SupportingDocumentsUpload from "@/pages/expense-management/pages/cash-advance/components/request/SupportingDocumentsUpload";
 import AdvanceCalculationPreview from "@/pages/expense-management/pages/cash-advance/components/request/AdvanceCalculationPreview";
 import { useLocation, useNavigate } from "react-router-dom";
+import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
+import RequestAdvanceGuide from "@/pages/expense-management/pages/cash-advance/RequestAdvanceGuide";
 
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
+<<<<<<< HEAD
 import {
   corporateCardApi,
   errorMessage as cardErrorMessage,
 } from "@/pages/expense-management/api/corporateCardApi";
+=======
+import { isOverdueAdvance } from "@/pages/expense-management/utils/advanceAlerts";
+import { myAdvancesLink } from "@/pages/expense-management/pages/cash-advance/advanceMovement";
+import { corporateCardApi, errorMessage as cardErrorMessage } from "@/pages/expense-management/api/corporateCardApi";
+>>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
 import { lookupService } from "@/pages/expense-management/api/expenseReportsApi";
 
 /* Required label */
@@ -89,53 +97,33 @@ const isValidDate = (value) => {
   return !Number.isNaN(date.getTime());
 };
 
-const isOverdueAdvance = (advance) => {
-  if (!advance) return false;
-
-  const status = String(advance.status || "").toUpperCase();
-
-  if (
-    ["SETTLED", "CLOSED", "CANCELLED", "REJECTED"].includes(
-      status
-    )
-  ) {
-    return false;
-  }
-
-  const balance =
-    Number(
-      advance.outstandingBalance ??
-        advance.outstanding_balance ??
-        advance.balance ??
-        0
-    ) || 0;
-
-  if (balance <= 0) return false;
-
-  const dueDate =
-    advance.settlementDueDate ||
-    advance.settlement_due_date ||
-    advance.expectedSettlementDate;
-
-  if (!dueDate) return false;
-
-  const due = new Date(
-    `${String(dueDate).slice(0, 10)}T00:00:00`
-  );
-
-  if (Number.isNaN(due.getTime())) return false;
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  return due < today;
-};
-
 // Settlement must fall within this many days after the needed-by date.
 const SETTLEMENT_WINDOW_DAYS = 30;
 
-// Advances are requested in whole blocks of this amount. Keep in step with the server's ADVANCE_ROUND_BLOCK.
-export const ADVANCE_ROUND_BLOCK = 500;
+/**
+ * Any amount above zero with at most 2 decimals (paise), e.g. 1,234 or 1,234.50. Same rule as the server.
+ */
+export const isValidAdvanceAmount = (value) => {
+  const text = String(value ?? "").trim();
+  return /^\d+(\.\d{1,2})?$/.test(text) && Number(text) > 0;
+};
+export const ADVANCE_AMOUNT_ERROR = "Enter an amount above zero, with at most 2 decimals.";
+
+/**
+ * Cash Advance + Carry Forward: the employee enters the TOTAL they need for the trip, and the carried-forward balance is
+ * taken off it here. Only the rest is new cash (what is sent to the server and paid out). Rounded to paise.
+ *   total 3,000, carry forward 1,200  ->  new cash 1,800
+ */
+export const newCashFromTotal = (total, carryForward) =>
+  Math.round(((Number(total) || 0) - (Number(carryForward) || 0)) * 100) / 100;
+
+/** The message when the carried-forward balance already covers the total, so no new cash is needed. Null otherwise. */
+export const carryCoversTotalError = (total, carryForward, currency = "INR") => {
+  if (!(Number(carryForward) > 0) || !isValidAdvanceAmount(total)) return null;
+  return newCashFromTotal(total, carryForward) > 0
+    ? null
+    : `Your carried-forward ${formatMoney(carryForward, currency)} already covers this. No new advance is needed; use it for your trip expenses, or enter a total above ${formatMoney(carryForward, currency)}.`;
+};
 
 /** Today on the employee's calendar, as yyyy-mm-dd. Dates on or before this are refused. */
 const todayIso = () => toIsoDate(new Date());
@@ -169,10 +157,7 @@ export const draftProblem = (form, today = todayIso()) => {
   if (form.settlementDueDate < form.neededByDate) return "Settlement expected date cannot be before the needed by date.";
   const afterTrip = settlementAfterTripError(form.settlementDueDate, form.expectedTripEndDate);
   if (afterTrip) return afterTrip;
-  const amount = Number(form.amount);
-  if (!(amount > 0) || amount % ADVANCE_ROUND_BLOCK !== 0) {
-    return `The advance amount must be a positive multiple of ${ADVANCE_ROUND_BLOCK}.`;
-  }
+  if (!isValidAdvanceAmount(form.amount)) return ADVANCE_AMOUNT_ERROR;
   return "";
 };
 
@@ -247,6 +232,9 @@ export default function RequestAdvancePage() {
   // "Request again" from a rejected or deferred advance passes the earlier details here. Dates are never copied: they must be new.
   const location = useLocation();
   const prefill = location.state?.prefill ?? {};
+  // "How it works" (the default) or the form. Arriving with details to fill in (e.g. "request again") opens the form.
+  const [view, setView] = usePageView();
+  const showGuide = view === PAGE_VIEWS.GUIDE && Object.keys(prefill).length === 0;
   // The draft created by a submit attempt. A retry updates this draft instead of creating a second one.
   const draftIdRef = useRef(null);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -529,6 +517,11 @@ export default function RequestAdvancePage() {
   const carryForwardInCurrency = selectedCurrencyCode ? carryForwardByCurrency[selectedCurrencyCode] || 0 : 0;
   const carryForwardCurrencyMismatch =
     !!selectedCurrencyCode && carryForwardCurrencies.length > 0 && !carryForwardByCurrency[selectedCurrencyCode];
+  // Carry Forward requests ask for the total needed; the carried-forward balance is taken off to get the new cash.
+  const asksForTotal = requestType === ADVANCE_TYPE.ADVANCE_PLUS_CARRY_FORWARD;
+  const carryApplied = asksForTotal && !carryForwardCurrencyMismatch ? carryForwardInCurrency : 0;
+  const newCashAmount = asksForTotal ? newCashFromTotal(formData.amount, carryApplied) : Number(formData.amount);
+  const carryCoversProblem = asksForTotal ? carryCoversTotalError(formData.amount, carryApplied, selectedCurrencyCode || "INR") : null;
 
   const typeChosenRef = useRef(false);
   useEffect(() => {
@@ -738,9 +731,10 @@ export default function RequestAdvancePage() {
     ) {
       newErrors.amount =
         "Enter a valid advance amount.";
-    } else if (Number(formData.amount) % ADVANCE_ROUND_BLOCK !== 0) {
-      newErrors.amount =
-        `The advance amount must be a multiple of ${ADVANCE_ROUND_BLOCK} (for example 2,000 or 2,500).`;
+    } else if (!isValidAdvanceAmount(formData.amount)) {
+      newErrors.amount = ADVANCE_AMOUNT_ERROR;
+    } else if (carryCoversProblem) {
+      newErrors.amount = carryCoversProblem;
     }
 
     if (!formData.currencyId) {
@@ -835,10 +829,11 @@ export default function RequestAdvancePage() {
    */
   const buildPayload = () => ({
     ...formData,
-    amount: Number(formData.amount),
+    // For Cash Advance + Carry Forward the employee typed the total; the server is sent only the new cash (total less
+    // the carried-forward balance), as amount and additionalAmount, which it checks match.
+    amount: newCashAmount,
     requestType,
-    // For Cash Advance + Carry Forward the amount is the additional cash; the server checks they match.
-    additionalAmount: requestType === ADVANCE_TYPE.ADVANCE_PLUS_CARRY_FORWARD ? Number(formData.amount) : null,
+    additionalAmount: asksForTotal ? newCashAmount : null,
     // Sent only when asked for: the server also checks the length of a reason it did not need.
     employeeJustification:
       justificationRequired && employeeJustification.trim() ? employeeJustification.trim() : null,
@@ -848,12 +843,22 @@ export default function RequestAdvancePage() {
    * Ask the server for the calculation before submitting.
    */
   // The figures the employee is confirming, taken from the server's preview.
+<<<<<<< HEAD
   const confirmMessage = preview && preview.requestType === ADVANCE_TYPE.CORPORATE_CARD
     ? `Corporate card amount: ${formatMoney(preview.cashRequested, preview.currencyCode || "INR")}. ` +
       "This sends the request to your approver. You cannot change the amount or details after it is submitted."
     : preview
     ? `Cash requested now: ${formatMoney(preview.cashRequested, preview.currencyCode || "INR")}. ` +
       `Total advance amount: ${formatMoney(preview.totalAdvanceAllocation, preview.currencyCode || "INR")}. ` +
+=======
+  const confirmMessage = preview
+    ? (addsBalance(preview.requestType)
+      ? `Total needed: ${formatMoney(preview.totalAdvanceAllocation, preview.currencyCode || "INR")}. ` +
+        `Carry forward applied: ${formatMoney(preview.eligibleOutstanding, preview.currencyCode || "INR")}. ` +
+        `New cash paid to you: ${formatMoney(preview.cashRequested, preview.currencyCode || "INR")}. `
+      : `Cash requested now: ${formatMoney(preview.cashRequested, preview.currencyCode || "INR")}. ` +
+        `Total advance amount: ${formatMoney(preview.totalAdvanceAllocation, preview.currencyCode || "INR")}. `) +
+>>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
       "This sends the request to your approver. You cannot change the amount or details after it is submitted."
     : "This sends the request to your approver. You cannot change the amount or details after it is submitted.";
 
@@ -941,9 +946,9 @@ export default function RequestAdvancePage() {
     if (!validateForm()) {
       return null;
     }
-    const amountNumber = Number(formData.amount);
+    const amountNumber = newCashAmount;
     if (!(amountNumber > 0)) {
-      setErrors((previous) => ({ ...previous, amount: "Enter a valid advance amount." }));
+      setErrors((previous) => ({ ...previous, amount: carryCoversProblem || "Enter a valid advance amount." }));
       return null;
     }
     setPreviewing(true);
@@ -983,6 +988,19 @@ export default function RequestAdvancePage() {
     // now; the confirmation dialog then shows its figures. (Submit used to stay disabled until Preview was pressed.)
     const calculated = preview ?? (await handlePreview());
     if (!calculated) {
+      return;
+    }
+
+    // The server decides the carry forward. If its figure differs from the one shown here (it changed meanwhile), the
+    // total would not be what the employee typed: stop and show the server's figures instead of sending it.
+    if (asksForTotal && Math.abs((Number(calculated.totalAdvanceAllocation) || 0) - Number(formData.amount)) > 0.005) {
+      const cur = calculated.currencyCode || selectedCurrencyCode || "INR";
+      setErrors((previous) => ({
+        ...previous,
+        amount: `Your carried-forward balance is now ${formatMoney(calculated.eligibleOutstanding, cur)}, so the total would be ` +
+          `${formatMoney(calculated.totalAdvanceAllocation, cur)}. Check the total and submit again.`,
+      }));
+      setPreview(null);
       return;
     }
 
@@ -1117,6 +1135,8 @@ export default function RequestAdvancePage() {
     ) {
       draftErrors.amount =
         "Enter a valid advance amount.";
+    } else if (carryCoversProblem) {
+      draftErrors.amount = carryCoversProblem;
     }
 
     const problem = draftProblem(formData);
@@ -1174,21 +1194,22 @@ export default function RequestAdvancePage() {
   };
 
   return (
-    <div className="space-y-4 p-4 sm:p-6">
+    <div className="space-y-3">
       <Breadcrumb items={breadcrumbs} />
 
-      {/* Page Header */}
-      <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-        <h1 className="text-xl font-bold text-[#0a174e]">
-          Request Cash Advance
-        </h1>
-
-        <p className="mt-0.5 text-xs text-gray-500">
-          Submit a cash advance request for upcoming
-          business expenses.
-        </p>
+      {/* Page header: the same frame as My Expenses. */}
+      <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold text-[#0a174e]">Request Cash Advance</h1>
+          <p className="mt-0.5 text-xs text-gray-500">Submit a cash advance request for upcoming business expenses.</p>
+        </div>
+        <PageViewToggle view={showGuide ? PAGE_VIEWS.GUIDE : PAGE_VIEWS.DATA} onChange={setView} dataLabel="Request form" />
       </div>
 
+      {showGuide ? (
+        <RequestAdvanceGuide onStart={() => setView(PAGE_VIEWS.DATA)} />
+      ) : (
+      <>
       {/* Outstanding Balance (compact) */}
       <OutstandingBalanceSummary
         loading={balanceLoading}
@@ -1196,6 +1217,7 @@ export default function RequestAdvancePage() {
         openCount={activeAdvances.length}
         hasOverdue={hasOverdueAdvance}
         overdueMessage="You have an overdue cash advance. Resolve it before requesting another advance."
+        overdueLink={overdueAdvances[0] ? myAdvancesLink(overdueAdvances[0].advanceId || overdueAdvances[0].id) : null}
         currency="INR"
       />
 
@@ -1269,8 +1291,8 @@ export default function RequestAdvancePage() {
                 </p>
               ) : requestType === ADVANCE_TYPE.ADVANCE_PLUS_CARRY_FORWARD ? (
                 <p className="text-violet-800">
-                  Enter only the new cash you need. The carried-forward balance is added to this request now and is credited to it
-                  when Finance gives final approval. Only the new cash is disbursed.
+                  Enter the total amount you need for this trip. Your carried-forward balance is taken off automatically, and
+                  only the rest is paid to you as new cash after Finance gives final approval.
                 </p>
               ) : (
                 <p className="text-amber-800">
@@ -1343,11 +1365,15 @@ export default function RequestAdvancePage() {
             inputClassName="h-10"
             label={
               <RequiredLabel>
+<<<<<<< HEAD
                 {requestType === ADVANCE_TYPE.CORPORATE_CARD
                   ? "Corporate Card Amount"
                   : requestType === ADVANCE_TYPE.ADVANCE_PLUS_CARRY_FORWARD
                     ? "Additional Amount Required"
                     : "Amount Required"}
+=======
+                {asksForTotal ? "Total Amount Needed for This Trip" : "Amount Required"}
+>>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
               </RequiredLabel>
             }
             name="amount"
@@ -1361,9 +1387,31 @@ export default function RequestAdvancePage() {
                 event.target.value
               )
             }
+<<<<<<< HEAD
             placeholder={requestType === ADVANCE_TYPE.CORPORATE_CARD ? "Enter corporate card amount" : "Enter amount"}
+=======
+            placeholder={asksForTotal ? "Total you need, e.g. 3000" : "Enter amount"}
+>>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
             error={errors.amount}
           />
+
+          {/* Carry Forward: how the total is made up, as the employee types, so there is only one way to read it. */}
+          {asksForTotal && carryApplied > 0 && isValidAdvanceAmount(formData.amount) && !carryCoversProblem && (
+            <dl className="-mt-1 space-y-1 rounded-lg border border-violet-200 bg-violet-50/60 p-3 text-xs" data-total-breakdown>
+              <div className="flex items-baseline justify-between gap-4">
+                <dt className="text-gray-600">Total amount needed</dt>
+                <dd className="tabular-nums text-gray-900">{formatMoney(Number(formData.amount), selectedCurrencyCode || "INR")}</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-4">
+                <dt className="text-gray-600">− Carry forward applied</dt>
+                <dd className="tabular-nums text-violet-700">{formatMoney(carryApplied, selectedCurrencyCode || "INR")}</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-4 border-t border-violet-200 pt-1">
+                <dt className="font-semibold text-gray-900">New cash to be paid to you</dt>
+                <dd className="tabular-nums text-sm font-bold text-gray-900">{formatMoney(newCashAmount, selectedCurrencyCode || "INR")}</dd>
+              </div>
+            </dl>
+          )}
 
           {justificationRequired && (
             <div>
@@ -1630,6 +1678,8 @@ export default function RequestAdvancePage() {
           </Button>
         </div>
       </form>
+      </>
+      )}
 
       <ConfirmationModal
         isOpen={confirmSubmitOpen}

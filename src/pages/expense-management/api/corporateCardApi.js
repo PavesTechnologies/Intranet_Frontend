@@ -27,9 +27,14 @@ export const corporateCardApi = {
   // Set, change or remove (both ids null) the trip of the card's current holder, without taking the card back.
   linkTrip: (cardId, payload) => api.put(`${ADMIN}/${cardId}/trip`, payload, config()).then(unwrap),
   history: (cardId) => api.get(`${ADMIN}/${cardId}/assignments`, config()).then(unwrap),
+<<<<<<< HEAD
   // Change the spending limit of the card's current holder (spendLimit null removes it); reason is shown to them.
   changeSpendLimit: (cardId, spendLimit, reason) =>
     api.put(`${ADMIN}/${cardId}/spend-limit`, { spendLimit, reason }, config()).then(unwrap),
+=======
+  // Finance: every expense charged on the card during one issue, with the trip's requested amount and the total used.
+  transactions: (assignmentId) => api.get(`${ADMIN}/assignments/${assignmentId}/transactions`, config()).then(unwrap),
+>>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
   // The employee's open trips (expense reports and cash advances) a card can be given for.
   tripOptions: (employeeId) => api.get(`${ADMIN}/trip-options`, config({ employeeId })).then(unwrap),
 
@@ -169,6 +174,20 @@ export const tripLabel = (trip) => {
   if (!trip) return "";
   if (trip.removed) return "Trip removed";
   return [trip.reference, trip.title].filter(Boolean).join(" · ") || TRIP_TYPE_LABELS[trip.type] || "Trip";
+};
+
+/** The trip's own title, without its reference number (e.g. "visit to hyderabad"); the reference only when there is no title. */
+export const tripTitle = (trip) => {
+  if (!trip) return "";
+  if (trip.removed) return "Trip removed";
+  return trip.title || trip.reference || TRIP_TYPE_LABELS[trip.type] || "Trip";
+};
+
+/** A request's label without the leading reference number: "ADV-2026-2027-BC0C533C (visit to kk)" becomes "visit to kk". */
+export const withoutReference = (text) => {
+  if (!text) return text;
+  const match = String(text).match(/^[A-Z]{2,}-[\w-]*\d[\w-]*\s*[(·-]\s*(.+?)\)?\s*$/);
+  return match ? match[1].trim() : text;
 };
 
 /** "05 Dec 2026 – 09 Dec 2026", or "" when the trip has no dates. */

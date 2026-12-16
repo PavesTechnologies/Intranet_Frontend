@@ -24,7 +24,12 @@ const ledger = (entries) => ({
 
 // The table rows only (the mobile card list repeats each entry as an <li>).
 const tableRows = (container) => [...container.querySelectorAll("tr[data-direction]")];
+<<<<<<< HEAD
 const renderPage = () => render(<MemoryRouter><MyLedgerPage initialView="date" /></MemoryRouter>);
+=======
+// The page opens on "How it works"; these tests are about the ledger, so they open the data view.
+const renderPage = (entry = "/expense-management/ledger/my?view=data") => render(<MemoryRouter initialEntries={[entry]}><MyLedgerPage /></MemoryRouter>);
+>>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
 
 describe("MyLedgerPage", () => {
   beforeEach(() => {
@@ -206,7 +211,11 @@ describe("Team Ledger (Finance)", () => {
     ledgerApi.getTeamLedger.mockResolvedValue({ data: { data: { ...ledger(TEAM), totalIn: 13700, totalOut: 1500, closingBalance: 12200 } } });
   });
 
+<<<<<<< HEAD
   const renderTeam = () => render(<MemoryRouter><MyLedgerPage mode="team" initialView="date" /></MemoryRouter>);
+=======
+  const renderTeam = (entry = "/expense-management/ledger/team?view=data") => render(<MemoryRouter initialEntries={[entry]}><MyLedgerPage mode="team" /></MemoryRouter>);
+>>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
   const whose = (container) => [...container.querySelectorAll("tr [data-whose]")].map((n) => n.textContent);
 
   it("says in words whose money each line is, and who processed it", async () => {
@@ -287,6 +296,7 @@ describe("whoseMoney", () => {
   });
 });
 
+<<<<<<< HEAD
 describe("linked items", () => {
   beforeEach(() => {
     ledgerApi.getMyLedger.mockReset();
@@ -489,5 +499,32 @@ describe("what is done with the remaining balance", () => {
     expect(row.querySelector("[data-balance]").textContent).toBe("INR 500.00 Dr");
     fireEvent.click(row);
     expect(container.querySelector("tr[data-scheduled]").textContent).toContain("Jan 2027");
+=======
+describe("Ledger: How it works view", () => {
+  beforeEach(() => {
+    ledgerApi.getMyLedger.mockReset();
+    ledgerApi.getMyLedger.mockResolvedValue({ data: { data: ledger(ENTRIES) } });
+    ledgerApi.getTeamLedger.mockReset();
+    ledgerApi.getTeamLedger.mockResolvedValue({ data: { data: ledger(ENTRIES) } });
+  });
+
+  it("opens on the guide, hides the period picker, and switches to the ledger", async () => {
+    render(<MemoryRouter initialEntries={["/expense-management/ledger/my"]}><MyLedgerPage /></MemoryRouter>);
+
+    expect(screen.getByRole("heading", { name: "Get started with your Ledger" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "How It Works" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("From date")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: /My Ledger/ }));
+    expect(await screen.findByLabelText("From date")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Get started with your Ledger" })).toBeNull();
+  });
+
+  it("explains the team views to Finance", () => {
+    render(<MemoryRouter initialEntries={["/expense-management/ledger/team"]}><MyLedgerPage mode="team" /></MemoryRouter>);
+
+    expect(screen.getByRole("heading", { name: "Get started with the Team Ledger" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Team views/ })).toBeInTheDocument();
+>>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
   });
 });
