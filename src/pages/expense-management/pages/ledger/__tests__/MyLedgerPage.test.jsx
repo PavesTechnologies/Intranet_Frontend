@@ -238,7 +238,8 @@ describe("Team Ledger (Finance)", () => {
   it("has no whose-entries tabs and no By employee panel", async () => {
     const { container } = renderTeam();
     await screen.findAllByText("Advance paid to Asha Rao");
-    expect(screen.queryByRole("tab")).toBeNull();
+    // The only tabs are the page's "How it works" / ledger toggle.
+    expect(screen.queryByRole("tab", { name: /Whole team|Processed by me|My own money/ })).toBeNull();
     expect(screen.queryByText("Processed by me")).toBeNull();
     expect(container.querySelector("[data-employee-totals]")).toBeNull();
     expect(whose(container)).toHaveLength(4);
@@ -510,7 +511,8 @@ describe("Ledger: How it works view", () => {
     expect(screen.queryByLabelText("From date")).toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: /My Ledger/ }));
-    expect(await screen.findByLabelText("From date")).toBeInTheDocument();
+    // The period picker sits in the ledger's filter panel; the ledger (and its refresh button) is now shown.
+    expect(await screen.findByRole("button", { name: "Refresh ledger" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Get started with your Ledger" })).toBeNull();
   });
 

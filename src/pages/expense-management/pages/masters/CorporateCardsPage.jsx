@@ -1435,11 +1435,8 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
   const past = cards.filter((c) => !c.current);
   const [requests, setRequests] = useState([]);
   const [requestOpen, setRequestOpen] = useState(false);
-<<<<<<< HEAD
   const navigate = useNavigate();
-=======
   const [tab, setTab] = useState(null);
->>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
 
   const loadRequests = useCallback(() => {
     corporateCardApi
@@ -1506,98 +1503,6 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
         </ul>
       </div>
 
-<<<<<<< HEAD
-      {/* Cards with you */}
-      <div className="mt-5">
-        <p className={subheading}><CreditCard size={13} /> Cards with you</p>
-        {current.length === 0 ? (
-          <div className="flex flex-col items-center rounded-xl border border-dashed border-gray-300 bg-gray-50/60 px-4 py-8 text-center">
-            <CreditCard className="mb-2 h-9 w-9 text-gray-300" />
-            <p className="text-sm font-semibold text-gray-700">No company card issued to you</p>
-            <p className="mt-1 max-w-md text-xs text-gray-500">
-              Going on a trip? Click <b>Request card for a trip</b> before you travel, or use <b>Request company card</b> on the
-              trip's cash advance.
-            </p>
-          </div>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {current.map((c) => (
-              <div key={c.assignmentId} className="flex w-full max-w-[420px] flex-col gap-2">
-                <PaymentCardVisual card={c} today={today} />
-                <MyCardLimit card={c} />
-                <HandBackAction card={c} onDone={onChanged} />
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Requests */}
-      {requests.length > 0 && (
-        <div className="mt-5">
-          <p className={subheading}><CalendarDays size={13} /> My card requests</p>
-          <ul className="divide-y divide-gray-100 overflow-hidden rounded-lg border border-gray-200">
-            {requests.map((r) => {
-              // Manager first, then Finance. A card assigned since the request wins over the stage.
-              const asked = formatCardDate((r.requestedAt || "").slice(0, 10));
-              const rejected = !r.assignedCard && r.stage === "MANAGER_REJECTED";
-              const tone = r.assignedCard ? "emerald" : rejected ? "rose" : "amber";
-              const label = r.assignedCard
-                ? `Issued: ${r.assignedCard}`
-                : rejected
-                  ? "Rejected by your manager"
-                  : r.stage === "PENDING_FINANCE"
-                    ? `Approved · waiting for Finance · asked ${asked}`
-                    : `Waiting for your manager's approval · asked ${asked}`;
-              const toneClass = {
-                emerald: ["bg-emerald-50 text-emerald-600", "bg-emerald-50 text-emerald-700 ring-emerald-600/20"],
-                rose: ["bg-rose-50 text-rose-600", "bg-rose-50 text-rose-700 ring-rose-600/20"],
-                amber: ["bg-amber-50 text-amber-600", "bg-amber-50 text-amber-700 ring-amber-600/20"],
-              }[tone];
-              // A request made on a cash advance or report opens that trip; an upcoming-trip request has none.
-              const tripPath = r.tripType === "CASH_ADVANCE"
-                ? `/expense-management/cash-advance/${r.requestId}`
-                : r.tripType === "EXPENSE_REPORT"
-                  ? `/expense-management/expenses/reports/${r.requestId}`
-                  : null;
-              const open = tripPath ? () => navigate(tripPath) : undefined;
-              return (
-                <li
-                  key={r.requestId}
-                  role={tripPath ? "link" : undefined}
-                  tabIndex={tripPath ? 0 : undefined}
-                  title={tripPath ? (r.tripType === "CASH_ADVANCE" ? "Open the cash advance" : "Open the expense report") : undefined}
-                  onClick={open}
-                  onKeyDown={tripPath ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } } : undefined}
-                  className={`flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between ${
-                    tripPath ? "cursor-pointer transition-colors hover:bg-gray-50 focus:outline-none focus-visible:bg-indigo-50" : ""
-                  }`}
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${toneClass[0]}`}>
-                      {r.assignedCard ? <CheckCircle2 size={16} /> : rejected ? <XCircle size={16} /> : <Clock size={16} />}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-gray-800" title={r.purpose}>{r.purpose}</p>
-                      <p className="text-xs text-gray-500">{formatCardDate(r.startDate)} – {formatCardDate(r.endDate)}</p>
-                      {rejected && r.stageNote && (
-                        <p className="truncate text-xs text-rose-700" title={r.stageNote}>Reason: {r.stageNote}</p>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex max-w-full shrink-0 items-center gap-2 self-start sm:self-center">
-                    <span className={`${pillClass} max-w-full truncate ${toneClass[1]}`}>
-                      {label}
-                    </span>
-                    {tripPath && <ChevronRight size={16} className="shrink-0 text-gray-400" aria-hidden="true" />}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-=======
       <div className="mt-5 flex gap-1 border-b border-gray-200" role="tablist" aria-label="My cards">
         {MY_CARD_TABS.map(({ key, label, icon: Icon }) => {
           const selected = activeTab === key;
@@ -1640,8 +1545,23 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
             <tbody className="divide-y divide-gray-100 bg-white">
               {pending.map((r) => {
                 const stage = requestStage(r);
+                // A request made on a cash advance or report opens that trip; an upcoming-trip request has none.
+                const tripPath = r.tripType === "CASH_ADVANCE"
+                  ? `/expense-management/cash-advance/${r.requestId}`
+                  : r.tripType === "EXPENSE_REPORT"
+                    ? `/expense-management/expenses/reports/${r.requestId}`
+                    : null;
+                const open = tripPath ? () => navigate(tripPath) : undefined;
                 return (
-                  <tr key={r.requestId} className="hover:bg-gray-50/60">
+                  <tr
+                    key={r.requestId}
+                    role={tripPath ? "link" : undefined}
+                    tabIndex={tripPath ? 0 : undefined}
+                    title={tripPath ? (r.tripType === "CASH_ADVANCE" ? "Open the cash advance" : "Open the expense report") : undefined}
+                    onClick={open}
+                    onKeyDown={tripPath ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } } : undefined}
+                    className={`hover:bg-gray-50/60 ${tripPath ? "cursor-pointer focus:outline-none focus-visible:bg-indigo-50" : ""}`}
+                  >
                     <td className={myTd}>
                       <p className="max-w-[320px] truncate font-semibold text-gray-800" title={withoutReference(r.purpose)}>{withoutReference(r.purpose)}</p>
                       {r.kind && REQUEST_KIND_LABELS[r.kind] && <p className="text-xs text-gray-500">{REQUEST_KIND_LABELS[r.kind]}</p>}
@@ -1658,7 +1578,6 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
             </tbody>
           </MyCardsTableShell>
         )}
->>>>>>> cb13e4a70b3330b712aa907fafde2b2166d3d8c5
 
         {activeTab === "active" && (
           <MyCardsTableShell
@@ -1681,7 +1600,10 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
                 const status = activeCardStatus(c, today);
                 return (
                   <tr key={c.assignmentId} className="hover:bg-gray-50/60">
-                    <td className={myTd}><CardCell card={c} /></td>
+                    <td className={myTd}>
+                      <CardCell card={c} />
+                      <div className="mt-1.5 min-w-[220px] max-w-[300px]"><MyCardLimit card={c} /></div>
+                    </td>
                     <td className={`${myTd} whitespace-nowrap text-gray-700`}>{c.issuingBank} · {c.network}</td>
                     <td className={myTd}><TripCell trip={c.trip} /></td>
                     <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(c.assignedFrom)}</td>
