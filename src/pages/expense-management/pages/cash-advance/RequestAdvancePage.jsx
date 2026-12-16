@@ -225,9 +225,12 @@ export default function RequestAdvancePage() {
   // "Request again" from a rejected or deferred advance passes the earlier details here. Dates are never copied: they must be new.
   const location = useLocation();
   const prefill = location.state?.prefill ?? {};
+  // Opened from Corporate Cards ("Request card for a trip"): start on the Corporate Card type and go back there after.
+  const startAsCard = location.state?.requestType === ADVANCE_TYPE.CORPORATE_CARD;
+  const backTo = location.state?.returnTo || "/expense-management/cash-advance/my";
   // "How it works" (the default) or the form. Arriving with details to fill in (e.g. "request again") opens the form.
   const [view, setView] = usePageView();
-  const showGuide = view === PAGE_VIEWS.GUIDE && Object.keys(prefill).length === 0;
+  const showGuide = view === PAGE_VIEWS.GUIDE && Object.keys(prefill).length === 0 && !startAsCard;
   // The draft created by a submit attempt. A retry updates this draft instead of creating a second one.
   const draftIdRef = useRef(null);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -256,7 +259,7 @@ export default function RequestAdvancePage() {
 
   const [errors, setErrors] = useState({});
   // Request type and the justification for a separate advance. The total and the cash are calculated by the server.
-  const [requestType, setRequestType] = useState(ADVANCE_TYPE.COMPLETE_NEW);
+  const [requestType, setRequestType] = useState(startAsCard ? ADVANCE_TYPE.CORPORATE_CARD : ADVANCE_TYPE.COMPLETE_NEW);
   const [employeeJustification, setEmployeeJustification] = useState("");
   const [profile, setProfile] = useState(null);
   const [profileLoading, setProfileLoading] = useState(true);
@@ -291,8 +294,9 @@ export default function RequestAdvancePage() {
   }, [requestType, formData.amount, formData.currencyId]);
 
   const [submitting, setSubmitting] = useState(false);
-  // A "Corporate Card" request: on submit a company card request is sent for it, with the amount entered as the card's
-  // spending limit, so Finance assigns a card linked to this request. A failure here never undoes the request.
+  // A "Corporate Card" request is ONE company card request, not a cash advance: it goes to the reporting manager, then
+  // Finance assigns a card for the trip dates with the amount entered as its spending limit. No cash advance, budget,
+  // payout or settlement is created for it.
   const isCardRequest = requestType === ADVANCE_TYPE.CORPORATE_CARD;
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
@@ -516,7 +520,7 @@ export default function RequestAdvancePage() {
   const newCashAmount = asksForTotal ? newCashFromTotal(formData.amount, carryApplied) : Number(formData.amount);
   const carryCoversProblem = asksForTotal ? carryCoversTotalError(formData.amount, carryApplied, selectedCurrencyCode || "INR") : null;
 
-  const typeChosenRef = useRef(false);
+  const typeChosenRef = useRef(startAsCard);
   useEffect(() => {
     if (!typeChosenRef.current && waitingCarryForwards.length > 0) {
       setRequestType(ADVANCE_TYPE.ADVANCE_PLUS_CARRY_FORWARD);
@@ -711,7 +715,54 @@ export default function RequestAdvancePage() {
   /*
    * Validate form
    */
+  // Corporate Card: only what the card request needs (title, amount, purpose and the trip dates).
+  const validateCardForm = () => {
+    const newErrors = {};
+    if (!formData.title.trim()) newErrors.title = "Title is required.";
+    if (!formData.amount || Number(formData.amount) <= 0) {
+      newErrors.amount = "Enter the amount you need on the card.";
+    } else if (!isValidAdvanceAmount(formData.amount)) {
+      newErrors.amount = ADVANCE_AMOUNT_ERROR;
+    }
+    if (!formData.purpose.trim()) newErrors.purpose = "Purpose / business justification is required.";
+    const start = formData.expectedTripStartDate;
+    const end = formData.expectedTripEndDate;
+    if (!start) newErrors.expectedTripStartDate = "Trip start date is required for a card.";
+    if (!end) {
+      newErrors.expectedTripEndDate = "Trip end date is required for a card.";
+    } else if (start && end < start) {
+      newErrors.expectedTripEndDate = "Trip end date cannot be before the start date.";
+    } else if (end < todayIso()) {
+      newErrors.expectedTripEndDate = "This trip has already ended. A card is requested before the trip.";
+    }
+    // The physical card must reach the employee by the trip start.
+    const neededBy = formData.neededByDate;
+    if (!neededBy) {
+      newErrors.neededByDate = "Needed By Date is required: when the card must reach you.";
+    } else if (neededBy < todayIso()) {
+      newErrors.neededByDate = "Needed By Date cannot be in the past.";
+    } else if (start && neededBy > start) {
+      newErrors.neededByDate = "The card must reach you by the trip start, so Needed By Date cannot be after it.";
+    }
+    // The trip's expenses are submitted after the trip, within the settlement window.
+    const settlement = formData.settlementDueDate;
+    if (!settlement) {
+      newErrors.settlementDueDate = "Settlement Expected Date is required: when you will submit the trip's expenses.";
+    } else if (end && settlement <= end) {
+      newErrors.settlementDueDate = settlementAfterTripError(settlement, end);
+    } else if (end && settlement > getSettlementDateRange(end, end).max) {
+      newErrors.settlementDueDate = `Settlement Expected Date must be within ${SETTLEMENT_WINDOW_DAYS} days of the trip end.`;
+    }
+    setErrors(newErrors);
+    if (Object.keys(newErrors).length > 0) {
+      focusFirstError(newErrors);
+      return false;
+    }
+    return true;
+  };
+
   const validateForm = () => {
+    if (isCardRequest) return validateCardForm();
     const newErrors = {};
 
     if (!formData.title.trim()) {
@@ -836,9 +887,11 @@ export default function RequestAdvancePage() {
    * Ask the server for the calculation before submitting.
    */
   // The figures the employee is confirming, taken from the server's preview.
-  const confirmMessage = preview && preview.requestType === ADVANCE_TYPE.CORPORATE_CARD
-    ? `Corporate card amount: ${formatMoney(preview.cashRequested, preview.currencyCode || "INR")}. ` +
-      "This sends the request to your approver. You cannot change the amount or details after it is submitted."
+  const confirmMessage = isCardRequest
+    ? `Corporate card for ${formData.expectedTripStartDate || "?"} to ${formData.expectedTripEndDate || "?"}, amount needed on the card: ` +
+      `${formatMoney(Number(formData.amount) || 0, "INR")}. ` +
+      `Card needed by ${formData.neededByDate || "?"}; expenses to be submitted by ${formData.settlementDueDate || "?"}. ` +
+      "This sends one card request to your reporting manager; once approved, Finance assigns the card. No cash advance is created."
     : preview
     ? (addsBalance(preview.requestType)
       ? `Total needed: ${formatMoney(preview.totalAdvanceAllocation, preview.currencyCode || "INR")}. ` +
@@ -971,6 +1024,12 @@ export default function RequestAdvancePage() {
       return;
     }
 
+    // A card request has no cash calculation: confirm and send it.
+    if (isCardRequest) {
+      setConfirmSubmitOpen(true);
+      return;
+    }
+
     // The employee must see the calculation before the request is sent. If it has not been run yet, Submit runs it
     // now; the confirmation dialog then shows its figures. (Submit used to stay disabled until Preview was pressed.)
     const calculated = preview ?? (await handlePreview());
@@ -1004,7 +1063,43 @@ export default function RequestAdvancePage() {
   /*
    * Create the request, then send it for approval. Confirmed by the user in the dialog.
    */
+  // Corporate Card: send the one card request (no cash advance). Any draft this page saved earlier is removed.
+  const submitCardRequest = async () => {
+    setSubmitting(true);
+    try {
+      const details = [formData.purpose.trim(), formData.notes?.trim()].filter(Boolean).join(" · ");
+      const sent = await corporateCardApi.requestUpcomingTrip({
+        startDate: formData.expectedTripStartDate,
+        endDate: formData.expectedTripEndDate,
+        purpose: formData.title.trim().slice(0, 200),
+        note: details ? details.slice(0, 500) : null,
+        amountNeeded: Number(formData.amount),
+        neededByDate: formData.neededByDate,
+        settlementDueDate: formData.settlementDueDate,
+      });
+      await discardAutoDraft();
+      keepDraftRef.current = true;
+      showStatusToast(
+        sent?.stage === "PENDING_FINANCE"
+          ? "Corporate card request sent to Finance, who will assign the card."
+          : "Corporate card request sent to your reporting manager. Once approved, Finance assigns the card.",
+        "success",
+        6000
+      );
+      setConfirmSubmitOpen(false);
+      navigate(location.state?.returnTo || "/expense-management/corporate-cards");
+    } catch (error) {
+      showStatusToast(cardErrorMessage(error, "Could not send the corporate card request."), "error", 8000);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const confirmSubmit = async () => {
+    if (isCardRequest) {
+      await submitCardRequest();
+      return;
+    }
     setSubmitting(true);
 
     try {
@@ -1031,32 +1126,10 @@ export default function RequestAdvancePage() {
       keepDraftRef.current = true;
       draftIdRef.current = null;
 
-      let cardProblem = null;
-      if (isCardRequest) {
-        try {
-          await corporateCardApi.requestCard({
-            tripType: "CASH_ADVANCE",
-            tripId: advanceId,
-            note: formData.notes?.trim() || null,
-            amountNeeded: Number(formData.amount),
-          });
-        } catch (cardErr) {
-          cardProblem = cardErrorMessage(cardErr, "The company card request could not be sent.");
-        }
-      }
-
-      showStatusToast(
-        isCardRequest && !cardProblem
-          ? "Corporate card request submitted. It goes to your reporting manager first, then to Finance."
-          : "Cash advance request submitted for approval.",
-        "success"
-      );
-      if (cardProblem) {
-        showStatusToast(`${cardProblem} You can ask again from the advance's page (Request company card).`, "error", 10000);
-      }
+      showStatusToast("Cash advance request submitted for approval.", "success");
 
       setConfirmSubmitOpen(false);
-      navigate("/expense-management/cash-advance/my");
+      navigate(backTo);
     } catch (error) {
       console.error(
         "Failed to submit cash advance:",
@@ -1092,7 +1165,7 @@ export default function RequestAdvancePage() {
       showStatusToast("The request was cancelled, but its unsaved draft could not be removed. Delete it from My Advances.", "error", 8000);
     }
     keepDraftRef.current = true; // handled here; the unmount cleanup must not try again
-    navigate("/expense-management/cash-advance/my");
+    navigate(backTo);
   };
   const handleCancel = () => {
     const changed =
@@ -1187,8 +1260,12 @@ export default function RequestAdvancePage() {
       {/* Page header: the same frame as My Expenses. */}
       <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
-          <h1 className="text-lg font-bold text-[#0a174e]">Request Cash Advance</h1>
-          <p className="mt-0.5 text-xs text-gray-500">Submit a cash advance request for upcoming business expenses.</p>
+          <h1 className="text-lg font-bold text-[#0a174e]">{isCardRequest ? "Request Corporate Card" : "Request Cash Advance"}</h1>
+          <p className="mt-0.5 text-xs text-gray-500">
+            {isCardRequest
+              ? "Ask for a company card for an upcoming trip. Your approver reviews it, then Finance issues the card to you."
+              : "Submit a cash advance request for upcoming business expenses."}
+          </p>
         </div>
         <PageViewToggle view={showGuide ? PAGE_VIEWS.GUIDE : PAGE_VIEWS.DATA} onChange={setView} dataLabel="Request form" />
       </div>
@@ -1197,7 +1274,8 @@ export default function RequestAdvancePage() {
         <RequestAdvanceGuide onStart={() => setView(PAGE_VIEWS.DATA)} />
       ) : (
       <>
-      {/* Outstanding Balance (compact) */}
+      {/* Outstanding Balance (compact): cash advances only; a card request takes no cash */}
+      {!isCardRequest && (
       <OutstandingBalanceSummary
         loading={balanceLoading}
         totalOutstanding={outstandingBalance}
@@ -1207,6 +1285,7 @@ export default function RequestAdvancePage() {
         overdueLink={overdueAdvances[0] ? myAdvancesLink(overdueAdvances[0].advanceId || overdueAdvances[0].id) : null}
         currency="INR"
       />
+      )}
 
       <EmployeeProfileCard profile={profile} loading={profileLoading} />
 
@@ -1296,8 +1375,9 @@ export default function RequestAdvancePage() {
           </h2>
 
           <p className="mt-0.5 text-[11px] text-gray-500">
-            Provide the details required for your cash
-            advance request.
+            {isCardRequest
+              ? "Provide the trip details for your corporate card request."
+              : "Provide the details required for your cash advance request."}
           </p>
         </div>
 
@@ -1323,7 +1403,8 @@ export default function RequestAdvancePage() {
             error={errors.title}
           />
 
-          {/* Cost Center - Optional */}
+          {/* Cost Center - Optional (not for a card request: no budget is used) */}
+          {!isCardRequest && (
           <FormSelect
             label={
               <OptionalLabel>
@@ -1345,6 +1426,7 @@ export default function RequestAdvancePage() {
                 : "-- Select Cost Center --"
             }
           />
+          )}
 
           {/* Amount */}
           <FormInput
@@ -1353,7 +1435,7 @@ export default function RequestAdvancePage() {
             label={
               <RequiredLabel>
                 {requestType === ADVANCE_TYPE.CORPORATE_CARD
-                  ? "Corporate Card Amount"
+                  ? "Amount Needed on Card (INR)"
                   : asksForTotal
                     ? "Total Amount Needed for This Trip"
                     : "Amount Required"}
@@ -1394,7 +1476,7 @@ export default function RequestAdvancePage() {
             </dl>
           )}
 
-          {justificationRequired && (
+          {!isCardRequest && justificationRequired && (
             <div>
               <label htmlFor="employee-justification" className="block text-sm font-medium leading-5 text-gray-700">
                 Reason for Separate Advance <span className="text-red-500">*</span>
@@ -1413,7 +1495,8 @@ export default function RequestAdvancePage() {
             </div>
           )}
 
-          {/* Currency */}
+          {/* Currency (a card's spending limit is in the company's base currency) */}
+          {!isCardRequest && (
           <FormSelect
             label={
               <RequiredLabel>
@@ -1436,6 +1519,7 @@ export default function RequestAdvancePage() {
             }
             error={errors.currencyId}
           />
+          )}
         </div>
 
         {/* Purpose */}
@@ -1453,7 +1537,7 @@ export default function RequestAdvancePage() {
               event.target.value
             )
           }
-          placeholder="Explain why the cash advance is required."
+          placeholder={isCardRequest ? "Explain why you need a company card for this trip." : "Explain why the cash advance is required."}
           rows={4}
           error={errors.purpose}
         />
@@ -1461,17 +1545,18 @@ export default function RequestAdvancePage() {
         {/* Dates */}
         <div>
           <h2 className="text-sm font-bold text-gray-900">
-            Dates & Settlement Timeline
+            {isCardRequest ? "Trip Dates & Settlement" : "Dates & Settlement Timeline"}
           </h2>
 
           <p className="mt-0.5 text-[11px] text-gray-500">
-            Enter when the funds are required and when
-            settlement is expected.
+            {isCardRequest
+              ? "When the card must reach you, your trip dates, and when you will submit the trip's expenses."
+              : "Enter when the funds are required and when settlement is expected."}
           </p>
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {/* Needed By Date */}
+          {/* Needed By Date (for a card: when the physical card must reach the employee) */}
           <FormInput
             label={
               <RequiredLabel>
@@ -1480,6 +1565,7 @@ export default function RequestAdvancePage() {
             }
             name="neededByDate"
             type="date"
+            max={isCardRequest && formData.expectedTripStartDate ? formData.expectedTripStartDate : undefined}
             value={getDateValue(
               formData.neededByDate
             )}
@@ -1493,7 +1579,7 @@ export default function RequestAdvancePage() {
           />
 
           <FormInput
-            label="Expected event start date"
+            label={isCardRequest ? <RequiredLabel>Trip start date</RequiredLabel> : "Expected event start date"}
             name="expectedTripStartDate"
             type="date"
             value={getDateValue(formData.expectedTripStartDate)}
@@ -1502,7 +1588,7 @@ export default function RequestAdvancePage() {
           />
 
           <FormInput
-            label="Expected event end date"
+            label={isCardRequest ? <RequiredLabel>Trip end date</RequiredLabel> : "Expected event end date"}
             name="expectedTripEndDate"
             type="date"
             value={getDateValue(formData.expectedTripEndDate)}
@@ -1510,7 +1596,7 @@ export default function RequestAdvancePage() {
             error={errors.expectedTripEndDate}
           />
 
-          {/* Settlement Date */}
+          {/* Settlement Date (for a card: when the trip's expenses will be submitted) */}
           <FormInput
             label={
               <RequiredLabel>
@@ -1577,7 +1663,8 @@ export default function RequestAdvancePage() {
           </div>
         )}
 
-        {/* Supporting documents (optional) */}
+        {/* Supporting documents and the cash calculation: cash advances only */}
+        {!isCardRequest && (<>
         <SupportingDocumentsUpload
           advanceId={draftId}
           ensureDraft={ensureDraftId}
@@ -1604,6 +1691,7 @@ export default function RequestAdvancePage() {
             </p>
           )}
         </div>
+        </>)}
 
         {/* Buttons */}
         <div className="flex flex-col-reverse gap-2 border-t border-gray-100 pt-4 sm:flex-row sm:justify-end">
@@ -1617,6 +1705,7 @@ export default function RequestAdvancePage() {
             Cancel
           </Button>
 
+          {!isCardRequest && (
           <Button
             type="button"
             variant="outline"
@@ -1635,6 +1724,7 @@ export default function RequestAdvancePage() {
 
             Save Draft
           </Button>
+          )}
 
           <Button
             type="submit"
@@ -1655,7 +1745,7 @@ export default function RequestAdvancePage() {
               />
             ) : null}
 
-            {previewing ? "Calculating..." : "Submit Request"}
+            {previewing ? "Calculating..." : isCardRequest ? "Send Card Request" : "Submit Request"}
           </Button>
         </div>
       </form>
@@ -1664,9 +1754,9 @@ export default function RequestAdvancePage() {
 
       <ConfirmationModal
         isOpen={confirmSubmitOpen}
-        title="Submit cash advance request"
+        title={isCardRequest ? "Send corporate card request" : "Submit cash advance request"}
         message={confirmMessage}
-        confirmText="Submit for approval"
+        confirmText={isCardRequest ? "Send request" : "Submit for approval"}
         cancelText="Cancel"
         onConfirm={confirmSubmit}
         onCancel={() => setConfirmSubmitOpen(false)}

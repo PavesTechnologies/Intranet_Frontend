@@ -34,8 +34,8 @@ const renderPage = (outcomes) => {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <CardRequestApprovals advanceOutcomes={outcomes} />
         <table>
+          <CardRequestApprovals advanceOutcomes={outcomes} />
           {outcomes.map((o) => <CashAdvanceApprovalsList key={o} activeTab={o} embedded />)}
         </table>
       </MemoryRouter>
@@ -56,24 +56,25 @@ describe('company card requests are not listed twice', () => {
     ]);
   });
 
-  it('All tab: cards for advances in the table move to their rows; others stay in the panel', async () => {
+  it('All tab: cards for advances in the table move to their rows; others are their own rows', async () => {
     renderPage(['pending', 'approved', 'rejected']);
     await waitFor(() => expect(screen.getByText('Mid-December short trip')).toBeInTheDocument());
     await waitFor(() => expect(screen.queryByText(/ADV-2 \(Mid-December short trip\)/)).not.toBeInTheDocument());
     expect(screen.queryByText(/ADV-1 \(corporate card check\)/)).not.toBeInTheDocument();
     expect(screen.getByText(/Pune visit/)).toBeInTheDocument();
-    expect(screen.getByText('1 waiting')).toBeInTheDocument();
+    // The remaining card request is one row of the table, not a separate panel.
+    expect(document.querySelectorAll('tbody[data-card-requests] tr')).toHaveLength(1);
     expect(screen.getByText(/Company card requested/)).toBeInTheDocument();
     expect(screen.getByText(/Company card waiting · Decide/)).toBeInTheDocument();
   });
 
-  it('Pending tab: a card whose advance is already decided stays in the panel', async () => {
+  it('Pending tab: a card whose advance is already decided is its own row', async () => {
     renderPage(['pending']);
     await waitFor(() => expect(screen.getByText(/ADV-2 \(Mid-December short trip\)/)).toBeInTheDocument());
     expect(screen.queryByText(/ADV-1 \(corporate card check\)/)).not.toBeInTheDocument();
   });
 
-  it('does not show a card in the panel first while the advances table is still loading', async () => {
+  it('does not show a card row first while the advances table is still loading', async () => {
     let release;
     cashAdvanceApi.getMyApprovals.mockImplementation(() => new Promise((resolve) => { release = () => resolve({ data: { data: [pendingAdvance] } }); }));
     renderPage(['pending']);

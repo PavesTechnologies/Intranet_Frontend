@@ -65,6 +65,14 @@ export const corporateCardApi = {
   pendingRequests: () => api.get(`${ADMIN}/requests`, config()).then(unwrap),
   // Finance: one upcoming-trip request, opened from the notification.
   cardRequest: (requestId) => api.get(`${ADMIN}/requests/${requestId}`, config()).then(unwrap),
+  // Employee, their reporting manager, Finance: one request on its own page (stage, card story, card's line items).
+  requestDetails: (requestId) =>
+    api.get(`/xms/employee/corporate-cards/requests/${requestId}/details`, config()).then(unwrap),
+  // Finance: requests still with the employees' reporting managers (read only: what is coming).
+  awaitingManagerRequests: () => api.get(`${ADMIN}/requests/awaiting-manager`, config()).then(unwrap),
+  // Finance: decline a request the manager approved; the reason is shown to the employee, who may ask again.
+  declineRequest: (requestId, reason) =>
+    api.post(`${ADMIN}/requests/${requestId}/decline`, { note: reason }, config()).then(unwrap),
 
   // Manager: cards their direct reports hold now.
   teamCards: () => api.get("/xms/manager/corporate-cards", config()).then(unwrap),
@@ -149,7 +157,11 @@ export const CARD_NETWORKS = [
 
 export const CARD_TYPES = [
   { value: "SHARED_POOL", label: "Pooled card", hint: "Kept in Finance custody and issued trip by trip." },
-  { value: "INDIVIDUAL", label: "Named card", hint: "Issued to one cardholder, who keeps it." },
+  {
+    value: "INDIVIDUAL",
+    label: "Named card",
+    hint: "Permanently mapped to one employee (frequent travellers, managers, executives), who keeps it until they leave or their role changes. One named card per employee.",
+  },
 ];
 
 export const CARD_STATUS_STYLE = {

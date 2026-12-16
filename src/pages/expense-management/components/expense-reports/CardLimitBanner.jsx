@@ -22,6 +22,7 @@ export default function CardLimitBanner({ reportId, version = null, enabled = tr
   const limited = rows.filter((r) => r.spendLimit !== null && r.spendLimit !== undefined);
   if (limited.length === 0) return null;
   const anyOver = limited.some((r) => r.overLimit);
+  const overLimitReason = rows.find((r) => r.overLimitReason)?.overLimitReason;
 
   return (
     <div
@@ -51,9 +52,15 @@ export default function CardLimitBanner({ reportId, version = null, enabled = tr
           </li>
         ))}
       </ul>
+      {anyOver && overLimitReason && (
+        <p className="mt-1.5 rounded border border-red-200 bg-white/70 px-2 py-1 text-xs text-red-900">
+          <span className="font-semibold">Employee&apos;s reason:</span> {overLimitReason}
+        </p>
+      )}
       {anyOver && (
         <p className="mt-1 text-[11px] opacity-90">
-          The expenses were saved because the card was already charged. Check the reason with the employee before approving.
+          The expenses were saved because the card was already charged.{" "}
+          {overLimitReason ? "Check the reason above before approving." : "Check the reason with the employee before approving."}
           Spend counts every expense on the card during the trip, on any of the employee&apos;s reports.
         </p>
       )}

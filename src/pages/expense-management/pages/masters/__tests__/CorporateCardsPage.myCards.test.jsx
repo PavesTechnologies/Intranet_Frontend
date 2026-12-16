@@ -24,6 +24,7 @@ vi.mock("@/pages/expense-management/api/corporateCardApi", async (importOriginal
       myCards: vi.fn(),
       teamCards: vi.fn(),
       pendingRequests: vi.fn(),
+      awaitingManagerRequests: vi.fn(() => Promise.resolve([])), declineRequest: vi.fn(),
       myUpcomingTripRequests: vi.fn(),
     },
   };

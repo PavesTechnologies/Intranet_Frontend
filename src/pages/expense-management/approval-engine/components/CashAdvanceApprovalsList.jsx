@@ -492,8 +492,8 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
   const loadFailed = advancesQuery.isError && !advancesQuery.data;
   const fetchAdvances = () => queryClient.invalidateQueries({ queryKey: CASH_ADVANCE_APPROVALS_KEY });
 
-  // Company card requests asked for with an advance in this list are shown on the advance's row, not repeated in the
-  // "Company card requests" panel (which leaves out every advance the table shows, see CardRequestApprovals). An advance
+  // Company card requests asked for with an advance in this list are shown on the advance's row, not repeated as a
+  // separate "Corporate card" row (CardRequestApprovals leaves out every advance the table shows). An advance
   // still waiting for the manager decides its card in the same dialog; on any other row the chip opens the card's own
   // decision (cardDeciding).
   const cardRequestsQuery = useQuery(managerCardRequestsQuery);
@@ -644,8 +644,8 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
           await corporateCardApi.approveRequest(cardRequest.requestId, approvalRemarks.trim() || null);
           cardNote = " Company card approved; Finance will assign one.";
         } catch (cardErr) {
-          // The advance decision stands. The card request stays in "Company card requests" to approve from there.
-          showStatusToast(cardErrorMessage(cardErr, "The company card request could not be approved. Approve it under Company card requests."), "error", 8000);
+          // The advance decision stands. The card request stays in the approvals table to decide on its own.
+          showStatusToast(cardErrorMessage(cardErr, "The company card request could not be approved. It stays in your approvals to decide on its own."), "error", 8000);
         }
       }
       queryClient.invalidateQueries({ queryKey: MANAGER_CARD_REQUESTS_KEY });
@@ -1074,8 +1074,8 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
                         )}
                         <span className="mt-0.5 block text-[11px] leading-snug text-gray-600">
                           {approveCard
-                            ? "Finance will assign a card once you confirm. Untick to decide the card separately under Company card requests."
-                            : "The card request stays under Company card requests for you to decide separately."}
+                            ? "Finance will assign a card once you confirm. Untick to decide the card separately later."
+                            : "The card request stays in your approvals for you to decide separately."}
                         </span>
                         {cardRequest.note && (
                           <span className="mt-1 block truncate text-[11px] text-gray-600" title={cardRequest.note}>Employee's note: {cardRequest.note}</span>

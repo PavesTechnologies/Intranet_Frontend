@@ -50,6 +50,7 @@ import SummaryPanel from "@/pages/expense-management/components/expense-reports/
 
 import { useSubmitReport } from "@/pages/expense-management/approval-engine/hooks/useApprovalWorkflow";
 import LateSubmissionReasonModal from "@/pages/expense-management/components/expense-reports/LateSubmissionReasonModal";
+import OverLimitReasonModal, { overLimitRowsNeedingReason } from "@/pages/expense-management/components/expense-reports/OverLimitReasonModal";
 
 import api from "@/api/axiosInstance";
 import { isJustified } from "@/pages/expense-management/components/expense-reports/PolicyStatusBadge";
@@ -1842,14 +1843,29 @@ export default function CreateExpensePage() {
   // Step 3: Handle Final Submission for Approval
   // Past the deadline the employee submits with a reason for the delay (the backend requires and records it).
   const submitDeadlineInfo = getSubmissionDeadlineInfo({ reportStatus: "DRAFT", tripEndDate: formData.tripEndDate });
-  const submitNow = (lateSubmissionReason) => {
+  // Company card spend over the trip's limit: the employee says why (asked once per report; the backend requires it).
+  const [overLimitPrompt, setOverLimitPrompt] = useState(null); // { rows, lateSubmissionReason }
+  const [checkingOverLimit, setCheckingOverLimit] = useState(false);
+
+  const submitNow = async ({ lateSubmissionReason, overLimitReason } = {}) => {
     if (submitDeadlineInfo?.isOverdue && !lateSubmissionReason) {
       setLateReasonOpen(true);
       return;
     }
-    submitMutation.mutate(lateSubmissionReason ? { reportId, lateSubmissionReason } : reportId, {
+    if (!overLimitReason) {
+      setCheckingOverLimit(true);
+      const overRows = await overLimitRowsNeedingReason(reportId);
+      setCheckingOverLimit(false);
+      if (overRows.length > 0) {
+        setLateReasonOpen(false);
+        setOverLimitPrompt({ rows: overRows, lateSubmissionReason });
+        return;
+      }
+    }
+    submitMutation.mutate({ reportId, lateSubmissionReason, overLimitReason }, {
       onSuccess: () => {
         setLateReasonOpen(false);
+        setOverLimitPrompt(null);
         showStatusToast("Expense report submitted for approval successfully!", "success");
         navigate(`/expense-management/expenses/reports/${reportId}`);
       },
@@ -3338,9 +3354,17 @@ export default function CreateExpensePage() {
       <LateSubmissionReasonModal
         isOpen={lateReasonOpen}
         deadline={submitDeadlineInfo?.deadline}
-        submitting={submitMutation.isPending}
+        submitting={submitMutation.isPending || checkingOverLimit}
         onCancel={() => setLateReasonOpen(false)}
-        onSubmit={(reason) => submitNow(reason)}
+        onSubmit={(reason) => submitNow({ lateSubmissionReason: reason })}
+      />
+
+      <OverLimitReasonModal
+        isOpen={!!overLimitPrompt}
+        rows={overLimitPrompt?.rows || []}
+        submitting={submitMutation.isPending}
+        onCancel={() => setOverLimitPrompt(null)}
+        onSubmit={(reason) => submitNow({ lateSubmissionReason: overLimitPrompt?.lateSubmissionReason, overLimitReason: reason })}
       />
 
     </div>
