@@ -106,14 +106,16 @@ describe("Corporate Cards: assigning from a card request", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: /issue card/i }));
+    // The requester already holds this pooled card: the row offers "Move" or "Issue a different card".
+    await user.click(await screen.findByRole("button", { name: /issue a different card/i }));
     const dialog = await screen.findByRole("dialog");
     const radio = within(dialog).getByRole("radio");
     expect(radio).not.toBeChecked(); // taking a card back is never preselected
 
     await user.click(radio);
-    expect(within(dialog).getByText(/will be recorded as returned today/i)).toBeInTheDocument();
-    await user.click(within(dialog).getByRole("button", { name: "Recall & issue" }));
+    // Their own card: it stays with them, its current holding is closed today and it is issued again for this trip.
+    expect(within(dialog).getByText(/stays with/i)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Move to this trip" }));
 
     await waitFor(() => expect(corporateCardApi.assign).toHaveBeenCalled());
     expect(corporateCardApi.unassign).toHaveBeenCalledWith("card-ttk", expect.objectContaining({ returnDate: "2026-12-07" }));
@@ -129,10 +131,11 @@ describe("Corporate Cards: assigning from a card request", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: /issue card/i }));
+    // The requester already holds this pooled card: the row offers "Move" or "Issue a different card".
+    await user.click(await screen.findByRole("button", { name: /issue a different card/i }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("radio"));
-    await user.click(within(dialog).getByRole("button", { name: "Recall & issue" }));
+    await user.click(within(dialog).getByRole("button", { name: "Move to this trip" }));
 
     const alert = await within(dialog).findByRole("alert");
     expect(alert).toHaveTextContent(/Employee is not active/);
