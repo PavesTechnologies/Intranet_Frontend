@@ -34,6 +34,8 @@ import TableFilterBar, {
   emptyFilterValues,
   inAmountRange,
 } from "@/pages/expense-management/components/common/TableFilterBar";
+import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
+import MyExpensesGuide from "@/pages/expense-management/pages/expenses/MyExpensesGuide";
  
 const ITEMS_PER_PAGE = 10;
  
@@ -473,6 +475,9 @@ export default function MyExpensesPage() {
   // Manager is read-only on the backend for report writes (ExpenseReportController
   // allows only ADMIN/GENERAL to create/update/delete/submit) — don't show write actions.
   const canManage = hasRole(["General", "Manager"]);
+  // "How it works" (the guide, shown first) or "My reports" (the data, kept in the URL as ?view=data).
+  const [view, setView] = usePageView();
+  const showGuide = view === PAGE_VIEWS.GUIDE;
  
   // All of the employee's own reports, loaded once; filters, KPI cards and paging all work on this list.
   const [reports, setReports] = useState([]);
@@ -803,7 +808,9 @@ export default function MyExpensesPage() {
           <h1 className="text-lg font-bold text-[#0a174e]">My Expense Reports</h1>
           <p className="text-xs text-gray-500 mt-0.5">Track and manage the expense reports you've created.</p>
         </div>
- 
+
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+        <PageViewToggle view={view} onChange={setView} dataLabel="My reports" />
         {canManage && (
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
             <Button
@@ -825,8 +832,13 @@ export default function MyExpensesPage() {
             </Button>
           </div>
         )}
+        </div>
       </div>
- 
+
+      {showGuide ? (
+        <MyExpensesGuide canManage={canManage} onCreateReport={handleCreateClick} />
+      ) : (
+      <>
       {/* KPI cards: the same filtered reports the table shows, so they always agree with it. */}
       <KpiCards cards={kpiCards} />
  
@@ -888,6 +900,8 @@ export default function MyExpensesPage() {
           </>
         )}
       </div>
+      </>
+      )}
  
       {isModalOpen && createPortal(
         <>

@@ -36,6 +36,8 @@ import { APPROVAL_STATUS_OPTIONS, ApprovalStatusBadge, cashStatusKey, expenseSta
 import { supplementaryApprovalsQuery } from "../../approval-engine/components/SupplementaryApprovalsList";
 import { WithHint, useReportColumns } from "../../approval-engine/components/ReportMoneyCells";
 import SplitHint from "@/pages/expense-management/components/common/SplitHint";
+import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
+import FinanceGuide from "./FinanceGuide";
 
 const EMPTY_TEXT = {
   ALL: ["Nothing to show yet.", "Reports and cash advances at every stage appear here, newest first."],
@@ -251,6 +253,11 @@ function FinanceTable({ rows }) {
 export default function FinancePage() {
   // ?tab=QUERIED / VERIFIED / PENDING / ADVANCES opens that view (the Finance dashboard's cards link here).
   const [searchParams] = useSearchParams();
+  // "How it works" (the default) or "Review queue" (the data). A link that opens a stage, payment state, type or the
+  // tax filter (the Finance dashboard's cards) opens the data straight away.
+  const [view, setView] = usePageView();
+  const deepLinked = ["tab", "payment", "type", "tax"].some((key) => searchParams.get(key));
+  const showGuide = view === PAGE_VIEWS.GUIDE && !deepLinked;
   const [activeTab, setActiveTab] = useState(() => {
     const t = String(searchParams.get("tab") || "").toUpperCase();
     return ["ALL", "PENDING", "ADVANCES", "QUERIED", "VERIFIED"].includes(t) ? t : "ALL";
@@ -642,22 +649,33 @@ export default function FinancePage() {
   const [emptyTitle, emptyDescription] = EMPTY_TEXT[activeTab];
 
   return (
-    <div className="p-4 sm:p-6 space-y-4">
+    <div className="space-y-3">
       <Breadcrumb items={[{ label: "Expense Management", to: "/expense-management/dashboard" }, { label: "Finance" }]} />
 
-      {/* Banner: what is waiting for Finance right now */}
-      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0A0082] via-[#18208f] to-[#2f3f9e] px-5 py-6 text-white shadow-[0_18px_40px_-24px_rgba(10,0,130,0.7)] sm:px-6">
+      {/* Page header: the same frame as My Expenses. */}
+      <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold text-[#0a174e]">Finance</h1>
+          <p className="mt-0.5 text-xs text-gray-500">Verify expense reports, approve cash advances and track AP payments.</p>
+        </div>
+        <PageViewToggle view={showGuide ? PAGE_VIEWS.GUIDE : PAGE_VIEWS.DATA} onChange={setView} dataLabel="Review queue" />
+      </div>
+
+      {showGuide ? (
+        <FinanceGuide onOpenQueue={() => setView(PAGE_VIEWS.DATA)} />
+      ) : (
+      <>
+      {/* Banner: what is waiting for Finance right now, and the quick actions. */}
+      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0A0082] via-[#18208f] to-[#2f3f9e] px-5 py-4 text-white shadow-[0_18px_40px_-24px_rgba(10,0,130,0.7)] sm:px-6">
         <span aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/[0.06]" />
         <span aria-hidden="true" className="pointer-events-none absolute -bottom-24 right-48 h-56 w-56 rounded-full bg-[#ff3d72]/[0.12] blur-2xl" />
         <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex min-w-0 items-start gap-4">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/15">
-              <ClipboardCheck size={22} aria-hidden="true" />
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/15">
+              <ClipboardCheck size={20} aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Finance</h1>
-              <p className="mt-0.5 text-sm text-white/70">Verify expense reports, approve cash advances and track AP payments.</p>
-              <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-medium ring-1 ring-white/15">
+              <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-medium ring-1 ring-white/15">
                 {waitingCount > 0 ? (
                   <>
                     <span className="h-2 w-2 animate-pulse rounded-full bg-amber-300" aria-hidden="true" />
@@ -787,6 +805,8 @@ export default function FinancePage() {
         </div>
       )}
       </section>
+      </>
+      )}
 
       {reviewingReport && (
         <FinanceReviewPanel

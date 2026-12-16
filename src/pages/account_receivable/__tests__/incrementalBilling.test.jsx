@@ -156,6 +156,56 @@ describe("incremental billing service", () => {
     expect(result).toMatchObject({ success: false, noNewItems: true, snapshot: null });
   });
 
+  it("returns the already-claimed days of a refused batch as rows, with their claim state", async () => {
+    api.post.mockResolvedValueOnce({
+      data: {
+        success: false,
+        message: "No new approved, billable timesheets or eligible expenses were found for billing period 2026-11-04 to 2026-11-10 (2 approved timesheet(s) are already claimed...); no billing batch was created.",
+        data: {
+          acquisitionStatus: "NO_NEW_ITEMS",
+          billingPeriodStart: "2026-11-04",
+          billingPeriodEnd: "2026-11-10",
+          excludedAlreadyBilledTimesheetCount: 2,
+          claimedTimesheets: [
+            {
+              employee: "Asha", workDate: "2026-11-04", hours: 8, rate: 1500, amount: 12000, currencyCode: "INR",
+              sourceReferenceId: "TS-1", claimed: true, claimState: "INVOICED", releasable: false,
+              snapshotId: "s-1", snapshotNumber: "BS-1", snapshotStatus: "INVOICED", batchSequence: 1,
+              sameBillingConfiguration: true, invoiceId: "i-1", invoiceNumber: "INV-1", invoiceStatus: "SENT",
+            },
+            {
+              employee: "Ravi", workDate: "2026-11-05", hours: 4, rate: 1500, amount: 6000, currencyCode: "INR",
+              sourceReferenceId: "TS-2", claimed: true, claimState: "CLAIMED", releasable: true,
+              snapshotId: "s-2", snapshotNumber: "BS-2", snapshotStatus: "READY_FOR_TAX", batchSequence: 2,
+              sameBillingConfiguration: false,
+            },
+          ],
+          claimingSnapshots: [
+            { snapshotId: "s-1", snapshotNumber: "BS-1", timesheetCount: 1, hours: 8, amount: 12000, claimState: "INVOICED", releasable: false, invoiceNumber: "INV-1" },
+            { snapshotId: "s-2", snapshotNumber: "BS-2", timesheetCount: 1, hours: 4, amount: 6000, claimState: "CLAIMED", releasable: true },
+          ],
+        },
+      },
+    });
+    const result = await createIncrementalBatch(CONFIG_ID, {
+      billingPeriodStart: "2026-11-04",
+      billingPeriodEnd: "2026-11-10",
+      idempotencyKey: "key-2",
+    });
+
+    expect(result).toMatchObject({ success: false, noNewItems: true, snapshot: null, claimedTimesheetCount: 2 });
+    expect(result.claimedTimesheets).toHaveLength(2);
+    expect(result.claimedTimesheets[0]).toMatchObject({
+      employee: "Asha", hours: 8, rate: 1500, amount: 12000, claimed: true,
+      claimState: "INVOICED", releasable: false, invoiceNumber: "INV-1", sameBillingConfiguration: true,
+    });
+    // Held by a snapshot of another configuration, not invoiced: still releasable by cancelling it.
+    expect(result.claimedTimesheets[1]).toMatchObject({
+      claimState: "CLAIMED", releasable: true, sameBillingConfiguration: false, invoiceNumber: null,
+    });
+    expect(result.claimingSnapshots.map((s) => s.snapshotNumber)).toEqual(["BS-1", "BS-2"]);
+  });
+
   it("marks a network failure as an unknown outcome", async () => {
     api.post.mockRejectedValueOnce(new Error("Network Error"));
     const err = await createIncrementalBatch(CONFIG_ID, {

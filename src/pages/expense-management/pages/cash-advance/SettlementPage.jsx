@@ -44,6 +44,8 @@ import { useEmployeeDirectory } from "@/pages/expense-management/approval-engine
 import { settlementTotals } from "@/pages/expense-management/pages/cash-advance/settlementFigures";
 import { useAdvanceFigures, isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 import { reportPath } from "@/pages/expense-management/pages/cash-advance/components/AdvanceRowDetails";
+import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
+import SettlementGuide from "@/pages/expense-management/pages/cash-advance/SettlementGuide";
 
 const formatMoney = (amount, currencyCode = "INR") => {
   const num = Number(amount) || 0;
@@ -248,6 +250,9 @@ export default function SettlementPage() {
     { label: "Cash Advance", to: "/expense-management/cash-advance/my" },
     { label: "Settlement" },
   ];
+  // "How it works" (the default) or "Settlement list" (the data, kept in the URL as ?view=data).
+  const [view, setView] = usePageView();
+  const showGuide = view === PAGE_VIEWS.GUIDE;
 
   const fetchSettlementAdvances = async () => {
     setLoading(true);
@@ -613,21 +618,24 @@ export default function SettlementPage() {
   }, [user]);
 
   return (
-    <div className="space-y-4 p-4 sm:p-6">
+    <div className="space-y-3">
       <Breadcrumb items={breadcrumbs} />
 
-      {/* Header Card */}
-      <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-[#0a174e]">Cash Advance Settlement & Closure</h1>
+      {/* Header: the same frame as My Expenses. */}
+      <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold text-[#0a174e]">Cash Advance Settlement & Closure</h1>
           <p className="mt-0.5 text-xs text-gray-500">
-            Signed in as <span className="font-semibold text-gray-700">{roleLabel}</span>
-          </p>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Settle outstanding cash advance balances against submitted expenses, record repayments/reimbursements, and achieve zero-balance closure.
+            Signed in as <span className="font-semibold text-gray-700">{roleLabel}</span> · Settle outstanding advance balances against expenses and close each advance at zero.
           </p>
         </div>
+        <PageViewToggle view={view} onChange={setView} dataLabel="Settlement list" />
       </div>
+
+      {showGuide ? (
+        <SettlementGuide isFinance={isFinanceExecutive} onShowList={() => setView(PAGE_VIEWS.DATA)} />
+      ) : (
+      <>
 
       {/* Money summary: where the disbursed cash went, for the advances on the list */}
       {/* Until the advances and their figures are loaded, the global spinner instead of a summary full of zeros. */}
@@ -894,6 +902,8 @@ export default function SettlementPage() {
           </>
         )}
       </div>
+      </>
+      )}
 
 
       {/* Settle Advance Details Modal / Panel */}

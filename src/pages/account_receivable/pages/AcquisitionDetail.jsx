@@ -48,6 +48,7 @@ import { calculateTax, getTaxCalculationErrorMessage } from "../services/taxCalc
 import SnapshotWorkspace from "../components/acquisition/SnapshotWorkspace";
 import NextBillingPeriodCard from "../components/acquisition/NextBillingPeriodCard";
 import IncrementalBillingPanel from "../components/acquisition/IncrementalBillingPanel";
+import ClaimedTimesheetsTable from "../components/acquisition/ClaimedTimesheetsTable";
 
 // The workspace state for one snapshot (batch), in the same shape the page
 // already builds when it loads an existing snapshot. `snap` is the output of
@@ -310,6 +311,9 @@ export default function AcquisitionDetail() {
   const [discoveryLoading, setDiscoveryLoading] = useState(false);
   const [discoveryError, setDiscoveryError] = useState(null);
   const [creatingPeriodKey, setCreatingPeriodKey] = useState(null);
+  // What the last "create batch" attempt found already claimed, with the period it was asked for.
+  // A NO_NEW_ITEMS answer is data, not just a toast: these are the days and the snapshots holding them.
+  const [claimedResult, setClaimedResult] = useState(null);
   const [openingSnapshotId, setOpeningSnapshotId] = useState(null);
   const discoveryRequestRef = useRef(0);
   // Synchronous guards: a state flag alone lets a fast double click through before re-render.
@@ -416,6 +420,20 @@ export default function AcquisitionDetail() {
       });
       keys.delete(period.key); // a definitive answer: the next click is a new action
 
+      // Whatever the outcome, the response just said what of this period is held elsewhere.
+      setClaimedResult(
+        (result.claimedTimesheets || []).length > 0
+          ? {
+              rows: result.claimedTimesheets,
+              snapshots: result.claimingSnapshots || [],
+              currency: result.currencyCode || config.currency,
+              periodStart: result.billingPeriodStart || period.billingPeriodStart,
+              periodEnd: result.billingPeriodEnd || period.billingPeriodEnd,
+              claimedCount: result.claimedTimesheetCount ?? result.claimedTimesheets.length,
+            }
+          : null,
+      );
+
       if (result.success && result.snapshot) {
         const snap = mapBillingSnapshotResponse(result.snapshot, {
           projectId: Number(config.projectId) || null,
@@ -441,7 +459,13 @@ export default function AcquisitionDetail() {
         });
         showStatusToast(result.message || `Billing batch ${snap.snapshotNumber || ""} created.`, "success");
       } else if (result.noNewItems) {
-        showStatusToast(result.message || "No new records are available for this billing period.", "info");
+        const claimedCount = result.claimedTimesheetCount ?? (result.claimedTimesheets || []).length;
+        showStatusToast(
+          claimedCount > 0
+            ? `Nothing new to acquire — ${claimedCount} approved day${claimedCount === 1 ? " is" : "s are"} already claimed. See "Already claimed" below.`
+            : result.message || "No new records are available for this billing period.",
+          "info",
+        );
       } else {
         showStatusToast(result.message || "The billing batch could not be created.", "error");
       }
@@ -1680,6 +1704,19 @@ export default function AcquisitionDetail() {
         onOpenBatch={handleOpenBatch}
         onBatchInvoice={handleBatchInvoice}
       />
+
+      {/* The days the last acquire attempt had to skip, and what holds them. Only the attempt knows
+          this — the discovery call does not carry it — so it is kept until the next attempt. */}
+      {claimedResult && (
+        <ClaimedTimesheetsTable
+          rows={claimedResult.rows}
+          snapshots={claimedResult.snapshots}
+          currency={claimedResult.currency}
+          periodLabel={formatBillingPeriod(claimedResult.periodStart, claimedResult.periodEnd)}
+          periodStart={claimedResult.periodStart}
+          periodEnd={claimedResult.periodEnd}
+        />
+      )}
 
       {/* Main Workspace */}
       <SnapshotWorkspace

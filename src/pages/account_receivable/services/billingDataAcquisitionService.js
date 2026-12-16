@@ -1183,14 +1183,90 @@ export function generateIdempotencyKey() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-// Backend wording for "nothing new" (BillingSnapshotServiceImpl: no batch is created).
+// Backend wording for "nothing new" (BillingSnapshotServiceImpl: no batch is created). Only a
+// fallback now: the response carries acquisitionStatus, which says the same thing without parsing
+// English.
 const NO_NEW_ITEMS_MESSAGE = /^no new approved, billable timesheets or eligible expenses/i;
+
+/**
+ * `acquisitionStatus` on the batch response: the backend's own verdict on the attempt.
+ *   NO_NEW_ITEMS   — every approved day of the period is already claimed, or none exists. No batch.
+ *   ALREADY_BILLED — the period is fully billed.
+ * Anything else (READY, PARTIAL, …) means a batch was written.
+ */
+const NON_CREATING_ACQUISITION_STATUSES = new Set(["NO_NEW_ITEMS", "ALREADY_BILLED", "NO_DATA"]);
+
+/**
+ * One already-claimed timesheet of the requested period, as the backend returns it when no batch could
+ * be created: the same columns as a billable Labor Charges row, plus the claim that explains it.
+ *
+ * `claimState` is the distinction to render: CLAIMED (a snapshot holds the day, no invoice — cancelling
+ * that snapshot releases it), INVOICED (calculated into an invoice) or SENT_TO_CLIENT (that invoice
+ * reached the client). The flags are recomputed from the ids so an older backend still behaves.
+ */
+function normalizeClaimedTimesheet(t) {
+  const invoiceId = t?.invoiceId ?? null;
+  const invoiceStatus = t?.invoiceStatus || null;
+  return {
+    employee: t?.employee || null,
+    resourceId: t?.resourceId ?? null,
+    workDate: toIsoDateOnly(t?.workDate) || null,
+    hours: toOptionalNumber(t?.hours),
+    rate: toOptionalNumber(t?.rate),
+    amount: toOptionalNumber(t?.amount),
+    currencyCode: t?.currencyCode || null,
+    sourceReferenceId: t?.sourceReferenceId != null ? String(t.sourceReferenceId) : null,
+    claimed: true,
+    claimState: t?.claimState || (invoiceId === null ? "CLAIMED" : invoiceStatus === "SENT" ? "SENT_TO_CLIENT" : "INVOICED"),
+    releasable: typeof t?.releasable === "boolean" ? t.releasable : invoiceId === null,
+    snapshotId: t?.snapshotId ?? null,
+    snapshotNumber: t?.snapshotNumber || null,
+    snapshotStatus: t?.snapshotStatus || null,
+    batchSequence: toOptionalNumber(t?.batchSequence),
+    claimedPeriodStart: toIsoDateOnly(t?.claimedPeriodStart) || null,
+    claimedPeriodEnd: toIsoDateOnly(t?.claimedPeriodEnd) || null,
+    billingConfigurationId: t?.billingConfigurationId ?? null,
+    // False means another billing configuration of the same project billed the day — invisible from
+    // this one, though a timesheet is claimed once whichever configuration billed it.
+    sameBillingConfiguration: t?.sameBillingConfiguration !== false,
+    invoiceId,
+    invoiceNumber: t?.invoiceNumber || null,
+    invoiceStatus,
+  };
+}
+
+/** The claimed rows rolled up per claiming snapshot, as sent by the backend. */
+function normalizeClaimingSnapshot(s) {
+  const invoiceId = s?.invoiceId ?? null;
+  const invoiceStatus = s?.invoiceStatus || null;
+  return {
+    snapshotId: s?.snapshotId ?? null,
+    snapshotNumber: s?.snapshotNumber || null,
+    snapshotStatus: s?.snapshotStatus || null,
+    batchSequence: toOptionalNumber(s?.batchSequence),
+    claimedPeriodStart: toIsoDateOnly(s?.claimedPeriodStart) || null,
+    claimedPeriodEnd: toIsoDateOnly(s?.claimedPeriodEnd) || null,
+    billingConfigurationId: s?.billingConfigurationId ?? null,
+    sameBillingConfiguration: s?.sameBillingConfiguration !== false,
+    timesheetCount: toOptionalNumber(s?.timesheetCount) ?? 0,
+    hours: toOptionalNumber(s?.hours),
+    amount: toOptionalNumber(s?.amount),
+    currencyCode: s?.currencyCode || null,
+    claimState: s?.claimState || (invoiceId === null ? "CLAIMED" : invoiceStatus === "SENT" ? "SENT_TO_CLIENT" : "INVOICED"),
+    releasable: typeof s?.releasable === "boolean" ? s.releasable : invoiceId === null,
+    invoiceId,
+    invoiceNumber: s?.invoiceNumber || null,
+    invoiceStatus,
+  };
+}
 
 /**
  * POST /api/billing-data-acquisition/configurations/{id}/batches
  * Body: { billingPeriodStart, billingPeriodEnd, idempotencyKey }.
- * Returns { success, message, noNewItems, snapshot } where snapshot is the raw
- * BillingSnapshotResponseDto. success=false arrives as HTTP 200 and creates nothing.
+ * Returns { success, message, noNewItems, snapshot, claimedTimesheets, claimingSnapshots } where
+ * snapshot is the raw BillingSnapshotResponseDto. success=false arrives as HTTP 200 and creates
+ * nothing; when nothing was left to acquire, the claimed rows say why, so the UI can show the period's
+ * days with their claim state instead of only the message.
  * HTTP failures throw with a safe message; err.outcomeUnknown marks failures
  * where the batch may still have been created (network / 5xx).
  */
@@ -1210,11 +1286,45 @@ export async function createIncrementalBatch(billingConfigurationId, { billingPe
     });
     const json = response?.data || {};
     const message = typeof json.message === "string" ? json.message : "";
+    const payload = json.data && typeof json.data === "object" ? json.data : null;
+    const claimedTimesheets = Array.isArray(payload?.claimedTimesheets)
+      ? payload.claimedTimesheets.map(normalizeClaimedTimesheet)
+      : [];
+    const claimingSnapshots = Array.isArray(payload?.claimingSnapshots)
+      ? payload.claimingSnapshots.map(normalizeClaimingSnapshot)
+      : [];
+    // The period the backend actually read, and the currency it priced it in — a no-batch response
+    // still carries both, so the claimed rows can be labelled without guessing from the request.
+    const context = {
+      acquisitionStatus: payload?.acquisitionStatus || null,
+      currencyCode: payload?.currencyCode || null,
+      billingPeriodStart: toIsoDateOnly(payload?.billingPeriodStart) || start,
+      billingPeriodEnd: toIsoDateOnly(payload?.billingPeriodEnd) || end,
+      claimedTimesheets,
+      claimingSnapshots,
+      claimedTimesheetCount: toOptionalNumber(payload?.excludedAlreadyBilledTimesheetCount) ?? claimedTimesheets.length,
+    };
+    const statusSaysNoBatch =
+      typeof payload?.acquisitionStatus === "string" &&
+      NON_CREATING_ACQUISITION_STATUSES.has(payload.acquisitionStatus.trim().toUpperCase());
     if (json.success === false) {
-      return { success: false, message, noNewItems: NO_NEW_ITEMS_MESSAGE.test(message), snapshot: null };
+      return {
+        success: false,
+        message,
+        // The status field is the answer when the backend sends one; the message is the old fallback.
+        noNewItems: payload?.acquisitionStatus ? statusSaysNoBatch : NO_NEW_ITEMS_MESSAGE.test(message),
+        snapshot: null,
+        // Nothing was created; these say what holds the period's days.
+        ...context,
+      };
     }
-    const snapshot = json.data && typeof json.data === "object" ? json.data : null;
-    return { success: Boolean(snapshot), message, noNewItems: false, snapshot };
+    return {
+      success: Boolean(payload) && !statusSaysNoBatch,
+      message,
+      noNewItems: statusSaysNoBatch,
+      snapshot: statusSaysNoBatch ? null : payload,
+      ...context,
+    };
   } catch (err) {
     const wrapped = wrapBackendError(err, "The billing batch could not be created. Please try again.");
     wrapped.outcomeUnknown = !err?.response || (err.response.status >= 500);

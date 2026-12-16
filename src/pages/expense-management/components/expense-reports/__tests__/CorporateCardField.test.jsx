@@ -111,3 +111,49 @@ describe("payment method labels", () => {
     expect(paymentMethodText({})).toBe("—");
   });
 });
+
+describe("PaymentMethodField spending limit", () => {
+  beforeEach(() => myCards.mockReset());
+
+  const limited = card({ spendLimit: 40000, spent: 28500, limitCurrencyCode: "INR" });
+  const renderWith = (props) =>
+    render(
+      <PaymentMethodField
+        reportId="r1"
+        expenseDate="2026-12-05"
+        method="COMPANY_CARD"
+        cardId="c1"
+        onChange={() => {}}
+        {...props}
+      />
+    );
+
+  it("shows what is left of the trip limit under the chosen card", async () => {
+    myCards.mockResolvedValue([limited]);
+    renderWith({ amount: "5000", amountCurrencyCode: "INR" });
+    expect(await screen.findByText(/₹11,500.00 left of ₹40,000.00 limit/)).toBeTruthy();
+  });
+
+  it("warns, without blocking, when this expense goes over the limit", async () => {
+    myCards.mockResolvedValue([limited]);
+    renderWith({ amount: "15000", amountCurrencyCode: "INR" });
+    expect(await screen.findByText(/₹3,500.00/)).toBeTruthy();
+    expect(screen.getByText(/You can still save it/)).toBeTruthy();
+  });
+
+  it("does not count an edited line twice", async () => {
+    myCards.mockResolvedValue([limited]);
+    // 28,500 already includes this line's saved 10,000: changing it to 20,000 adds 10,000 -> 38,500, within the limit.
+    renderWith({ amount: "20000", amountCurrencyCode: "INR", keepCardId: "c1", savedAmount: 10000 });
+    expect(await screen.findByText(/left of ₹40,000.00 limit/)).toBeTruthy();
+    expect(screen.queryByText(/You can still save it/)).toBeNull();
+  });
+
+  it("skips the warning for a line in another currency", async () => {
+    myCards.mockResolvedValue([limited]);
+    renderWith({ amount: "15000", amountCurrencyCode: "USD" });
+    expect(await screen.findByText(/left of ₹40,000.00 limit/)).toBeTruthy();
+    expect(screen.queryByText(/You can still save it/)).toBeNull();
+  });
+});
+

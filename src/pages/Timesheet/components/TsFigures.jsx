@@ -31,7 +31,7 @@ export const Delta = ({ current, previous, unit = "%", invert = false, className
 
 const BAR_TONES = {
   navy: { tile: "bg-[#0A0082]/10 text-[#0A0082]", bar: "from-[#0A0082] to-[#4f63c9]" },
-  pink: { tile: "bg-[#ff3d72]/10 text-[#ff3d72]", bar: "from-[#ff3d72] to-[#ff7aa0]" },
+  pink: { tile: "bg-[#B83280]/10 text-[#B83280]", bar: "from-[#B83280] to-[#e57bb5]" },
   teal: { tile: "bg-teal-500/10 text-teal-700", bar: "from-emerald-500 to-teal-400" },
   amber: { tile: "bg-amber-400/15 text-amber-700", bar: "from-amber-400 to-orange-300" },
 };

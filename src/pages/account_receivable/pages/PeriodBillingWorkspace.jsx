@@ -35,6 +35,8 @@ import {
   Tags,
   Coins,
   Check,
+  Lock,
+  Table2,
 } from "lucide-react";
 
 import Button from "../../../components/Button/Button";
@@ -42,6 +44,7 @@ import Loader from "../../../components/ui/Loader";
 import Modal from "../../../components/Modal/modal";
 import { showStatusToast } from "../../../components/toastfy/toast";
 import SnapshotTimesheetTable from "../components/acquisition/SnapshotTimesheetTable";
+import ClaimedTimesheetsTable from "../components/acquisition/ClaimedTimesheetsTable";
 import BackIconButton from "../components/common/BackIconButton";
 
 import {
@@ -287,6 +290,50 @@ function PeriodProgress({ status }) {
   );
 }
 
+/**
+ * The tabs of a period's detail. One period holds three different readings of the same week — what was
+ * acquired, what it cost outside labour, and what could not be acquired because something else already
+ * holds it — and stacking them made the last one invisible below the fold.
+ */
+function TabBar({ tabs, active, onSelect }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1 border-b border-slate-200" role="tablist" aria-label="Period detail">
+      {tabs.map((tab) => {
+        const isActive = tab.key === active;
+        const { Icon } = tab;
+        return (
+          <button
+            key={tab.key}
+            type="button"
+            role="tab"
+            id={`period-tab-${tab.key}`}
+            aria-selected={isActive}
+            aria-controls={`period-panel-${tab.key}`}
+            onClick={() => onSelect(tab.key)}
+            className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition-colors ${
+              isActive
+                ? "border-[#0A0082] text-[#0A0082]"
+                : "border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700"
+            }`}
+          >
+            {Icon && <Icon className="h-3.5 w-3.5" />}
+            {tab.label}
+            {tab.count !== null && tab.count !== undefined && (
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
+                  isActive ? "bg-[#0A0082]/10 text-[#0A0082]" : "bg-slate-100 text-slate-500"
+                }`}
+              >
+                {tab.count}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function num(value, digits = 2) {
   if (value === null || value === undefined || value === "") return "—";
   const n = Number(value);
@@ -461,6 +508,15 @@ export default function PeriodBillingWorkspace() {
   const [detail, setDetail] = useState(null); // mapped snapshot of the selected period
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  // Which reading of the selected period is on screen: acquired labour, expenses, or claimed days.
+  const [activeTab, setActiveTab] = useState("TIMESHEETS");
+
+  /* ── already-claimed days, per period ──
+     The backend reports them on the acquire call (it is the acquisition that
+     finds out what is already held), so they are kept per period key for as long
+     as the page is open rather than re-fetched. Keyed by period, never merged:
+     a claim belongs to the week it was found in. */
+  const [claimedByPeriod, setClaimedByPeriod] = useState({});
 
   /* ── confirm-and-refresh ──
      A snapshot that is still READY_FOR_TAX has no tax calculated and no invoice,
@@ -585,6 +641,12 @@ export default function PeriodBillingWorkspace() {
     return (selected.snapshots || []).filter((s) => snapshotStatusOf(s) !== "CANCELLED");
   }, [selected]);
 
+  // What of the selected period is held elsewhere, as the last acquire attempt on it reported.
+  const claimed = useMemo(
+    () => (selectedKey ? claimedByPeriod[selectedKey] : null) || { rows: [], snapshots: [], currency: null },
+    [claimedByPeriod, selectedKey],
+  );
+
   const selectedSnapshot = useMemo(() => {
     if (!selected) return null;
     if (selectedBatchId) {
@@ -602,9 +664,11 @@ export default function PeriodBillingWorkspace() {
     return periodStatusOf({ ...selected, snapshots: [selectedSnapshot] });
   }, [selected, selectedSnapshot]);
 
-  // Moving to another period drops the batch selection back to the newest.
+  // Moving to another period drops the batch selection back to the newest, and starts on the
+  // acquired records rather than on whichever tab the previous period happened to be showing.
   useEffect(() => {
     setSelectedBatchId(null);
+    setActiveTab("TIMESHEETS");
   }, [selectedKey]);
 
   /* ── detail of the selected period ── */
@@ -655,6 +719,25 @@ export default function PeriodBillingWorkspace() {
       // A definite answer either way retires the key; the next action starts fresh.
       idempotencyKeysRef.current.delete(period.key);
 
+      // Whatever the outcome, the call just told us what of this period is held elsewhere. Keep it
+      // (and clear a stale answer when nothing is claimed any more) so the tab reflects this attempt.
+      const claimedRows = result.claimedTimesheets || [];
+      setClaimedByPeriod((prev) => {
+        if (claimedRows.length === 0 && !prev[period.key]) return prev;
+        const next = { ...prev };
+        if (claimedRows.length === 0) {
+          delete next[period.key];
+        } else {
+          next[period.key] = {
+            rows: claimedRows,
+            snapshots: result.claimingSnapshots || [],
+            // The backend prices the claims itself; prefer its currency over the configuration's.
+            currency: result.currencyCode || null,
+          };
+        }
+        return next;
+      });
+
       if (result.success) {
         const newId = result.snapshot?.snapshotId || result.snapshot?.id || null;
         if (newId) setSelectedBatchId(String(newId));
@@ -665,12 +748,22 @@ export default function PeriodBillingWorkspace() {
           "success"
         );
       } else if (result.noNewItems) {
-        showStatusToast(
-          topUp
-            ? "No new approved timesheets or expenses since the last acquisition — nothing to add."
-            : "No approved, billable timesheets or eligible expenses were found for this period.",
-          "info"
-        );
+        // Nothing new is two different answers: the period is fully accounted for elsewhere, or there
+        // is genuinely nothing approved yet. Say which, and open the tab that shows the evidence.
+        if (claimedRows.length > 0) {
+          setActiveTab("CLAIMED");
+          showStatusToast(
+            `Nothing new to acquire — all ${claimedRows.length} approved day${claimedRows.length === 1 ? " is" : "s are"} already claimed. See the "Already claimed" tab.`,
+            "info"
+          );
+        } else {
+          showStatusToast(
+            topUp
+              ? "No new approved timesheets or expenses since the last acquisition — nothing to add."
+              : "No approved, billable timesheets or eligible expenses were found for this period.",
+            "info"
+          );
+        }
       } else {
         showStatusToast(result.message || "Timesheets could not be acquired for this period.", "error");
       }
@@ -1136,35 +1229,91 @@ export default function PeriodBillingWorkspace() {
                         ))}
                       </ul>
                     )}
+
+                    {/* A period with no snapshot of its own can still be fully billed — by another
+                        configuration of the same project. That is worth seeing here, not only in a toast. */}
+                    {claimed.rows.length > 0 && (
+                      <div className="mt-4">
+                        <ClaimedTimesheetsTable
+                          rows={claimed.rows}
+                          snapshots={claimed.snapshots}
+                          currency={claimed.currency || currency}
+                          periodLabel={formatBillingPeriod(selected.startDate, selected.endDate)}
+                          periodStart={selected.startDate}
+                          periodEnd={selected.endDate}
+                        />
+                      </div>
+                    )}
                   </div>
                 ) : loadingDetail || !detail ? (
                   <div className="flex items-center justify-center rounded-xl border border-slate-200 bg-white p-10 shadow-sm">
                     <Loader />
                   </div>
                 ) : (
-                  <>
-                    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                      <Metric label="Timesheets" value={num(detail.laborRecords?.length, 0)} />
-                      <Metric label="Billable Hours" value={num(detail.readiness?.approvedHours ?? detail.laborRecords?.reduce((s, r) => s + Number(r.hours || 0), 0))} />
-                      <Metric label="Labour" value={formatCurrency(detail.laborAmount || 0, currency)} />
-                      <Metric label="Expenses" value={formatCurrency(detail.expenseAmount || 0, currency)} />
-                      <Metric label="Total" value={formatCurrency(detail.totalAmount || 0, currency)} />
-                    </dl>
+                  (() => {
+                    /* The three readings of this period. Expenses and claimed days appear only when
+                       there are any, and the claimed tab can be the one on screen when an acquire
+                       attempt found nothing new — so an empty tab is never selectable. */
+                    const tabs = [
+                      { key: "TIMESHEETS", label: "Timesheets", Icon: Table2, count: detail.laborRecords?.length ?? 0 },
+                      ...(detail.expenseRecords?.length > 0
+                        ? [{ key: "EXPENSES", label: "Expenses", Icon: Wallet, count: detail.expenseRecords.length }]
+                        : []),
+                      ...(claimed.rows.length > 0
+                        ? [{ key: "CLAIMED", label: "Already claimed", Icon: Lock, count: claimed.rows.length }]
+                        : []),
+                    ];
+                    const current = tabs.some((t) => t.key === activeTab) ? activeTab : "TIMESHEETS";
 
-                    <SnapshotTimesheetTable records={detail.laborRecords} currency={currency} />
+                    return (
+                      <>
+                        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                          <Metric label="Timesheets" value={num(detail.laborRecords?.length, 0)} />
+                          <Metric label="Billable Hours" value={num(detail.readiness?.approvedHours ?? detail.laborRecords?.reduce((s, r) => s + Number(r.hours || 0), 0))} />
+                          <Metric label="Labour" value={formatCurrency(detail.laborAmount || 0, currency)} />
+                          <Metric label="Expenses" value={formatCurrency(detail.expenseAmount || 0, currency)} />
+                          <Metric label="Total" value={formatCurrency(detail.totalAmount || 0, currency)} />
+                        </dl>
 
-                    {detail.expenseRecords?.length > 0 && (
-                      <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-                        <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
-                          <Wallet className="h-4 w-4 text-slate-500" />
-                          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                            Expenses ({detail.expenseRecords.length})
-                          </h3>
+                        <div>
+                          <TabBar tabs={tabs} active={current} onSelect={setActiveTab} />
+                          <div
+                            role="tabpanel"
+                            id={`period-panel-${current}`}
+                            aria-labelledby={`period-tab-${current}`}
+                            className="pt-4"
+                          >
+                            {current === "TIMESHEETS" && (
+                              <SnapshotTimesheetTable records={detail.laborRecords} currency={currency} />
+                            )}
+
+                            {current === "EXPENSES" && (
+                              <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+                                <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
+                                  <Wallet className="h-4 w-4 text-slate-500" />
+                                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                                    Expenses ({detail.expenseRecords.length})
+                                  </h3>
+                                </div>
+                                <ExpenseTable records={detail.expenseRecords} currency={currency} />
+                              </div>
+                            )}
+
+                            {current === "CLAIMED" && (
+                              <ClaimedTimesheetsTable
+                                rows={claimed.rows}
+                                snapshots={claimed.snapshots}
+                                currency={claimed.currency || currency}
+                                periodLabel={formatBillingPeriod(selected.startDate, selected.endDate)}
+                                periodStart={selected.startDate}
+                                periodEnd={selected.endDate}
+                              />
+                            )}
+                          </div>
                         </div>
-                        <ExpenseTable records={detail.expenseRecords} currency={currency} />
-                      </div>
-                    )}
-                  </>
+                      </>
+                    );
+                  })()
                 )}
               </div>
             )}

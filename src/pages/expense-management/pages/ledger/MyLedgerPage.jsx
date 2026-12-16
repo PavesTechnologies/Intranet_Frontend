@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertTriangle, ArrowDownLeft, ArrowUpDown, ArrowUpRight, BookOpen, ChevronDown, ChevronLeft, ChevronRight, Link2, RefreshCw } from "lucide-react";
+import { AlertTriangle, ArrowDownLeft, ArrowUpDown, ArrowUpRight, BookOpen, ChevronDown, ChevronLeft, ChevronRight, CornerDownRight, RefreshCw } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import TableFilterBar, { applyTableFilters, distinctOptions, emptyFilterValues, inAmountRange } from "@/pages/expense-management/components/common/TableFilterBar";
 import { formatMoney, formatDate } from "@/pages/expense-management/approval-engine/constants/approvalLabels";
 import { ledgerApi } from "@/pages/expense-management/api/ledgerApi";
 import { useAuth } from "@/contexts/AuthContext";
+import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
+import MyLedgerGuide from "@/pages/expense-management/pages/ledger/MyLedgerGuide";
 
 // Money ledger, in two modes:
 //   "employee": My Ledger, the signed-in employee's own money (GET /xms/employee/ledger/me)
@@ -33,37 +35,45 @@ export const TYPE_LABELS = {
 export const MODES = {
   employee: {
     title: "My Ledger",
-    subtitle: "Debit: paid to you. Credit: paid back by you. Settled: bills cleared from your advance. Outstanding: advance you still have to account for.",
-    inColumn: "Debit",
-    inHint: "Paid to you",
-    outColumn: "Credit",
-    outHint: "Paid back by you",
-    directions: { IN: "Debit (paid to you)", OUT: "Credit (paid back by you)", MEMO: "Settled by bills (no cash)" },
+    subtitle: "Credit: the company paid you. Debit: you paid back in cash. Settled: trip bills you spent from your advance (a debit, no cash). Balance Dr: what you still need to settle with bills; Cr: what the company needs to give you.",
+    recordSubtitle: "Credit: what the company paid you. Debit: what you spent or paid back. Balance Dr: you need to settle · Cr: the company owes you.",
+    debitHint: "You spent / paid back",
+    creditHint: "Company paid you",
+    balanceHint: "Dr = you need to settle · Cr = company owes you",
+    advanceHint: "Paid to you",
+    reimbursedHint: "Paid to your bank",
+    billsHint: "Spent on the trip",
+    returnedHint: "Cash · salary · carry fwd",
+    inColumn: "Credit",
+    inHint: "Company paid you",
+    outColumn: "Debit",
+    outHint: "You paid back",
+    settledHint: "Debit: trip bills spent",
+    directions: { IN: "Credit (company paid you)", OUT: "Debit (you paid back)", MEMO: "Settled: trip bills spent (no cash)" },
     types: { ADVANCE_DISBURSED: "Advance received" },
-    summaryCaption: "Advance you still have to account for, for this period.",
-    advanceNote: "Cash advances paid to you",
-    outLabel: "Returned",
-    outNote: "Advance cash returned and salary deductions",
-    reimbursedNote: "Paid to your bank for bills you paid yourself. Nothing to return, so Outstanding is unchanged.",
     searchPlaceholder: "Reference or title",
-    balanceNote: "Outstanding shows the running figure of your full ledger at each entry",
+    balanceNote: "Balance shows the running figure of your full ledger at each entry",
   },
   team: {
     title: "Team Ledger",
-    subtitle: "Debit: paid out to employees. Credit: received back. Settled: bills cleared from advances. Outstanding: advance money employees still have to account for.",
-    inColumn: "Debit",
-    inHint: "Paid out",
-    outColumn: "Credit",
-    outHint: "Received back",
-    directions: { IN: "Debit (paid out)", OUT: "Credit (received back)", MEMO: "Settled by bills (no cash)" },
+    subtitle: "Credit: the company paid the employee. Debit: the employee paid back in cash. Settled: trip bills spent from an advance (a debit, no cash). Balance Dr: what the employee still needs to settle; Cr: what the company needs to give the employee.",
+    recordSubtitle: "Credit: what the company paid them. Debit: what the employee spent or paid back. Balance Dr: employee needs to settle · Cr: the company owes them.",
+    debitHint: "Employee spent / paid back",
+    creditHint: "Company paid employee",
+    balanceHint: "Dr = employee needs to settle · Cr = company owes employee",
+    advanceHint: "Paid to employee",
+    reimbursedHint: "Paid to employee's bank",
+    billsHint: "Spent on the trip",
+    returnedHint: "Cash · salary · carry fwd",
+    inColumn: "Credit",
+    inHint: "Company paid employee",
+    outColumn: "Debit",
+    outHint: "Employee paid back",
+    settledHint: "Debit: trip bills spent",
+    directions: { IN: "Credit (company paid employee)", OUT: "Debit (employee paid back)", MEMO: "Settled: trip bills spent (no cash)" },
     types: { ADVANCE_DISBURSED: "Advance paid out" },
-    summaryCaption: "Advance money employees still have to account for, for this period.",
-    advanceNote: "Cash advances paid out to employees",
-    outLabel: "Received back",
-    outNote: "Advance cash returned and salary deductions",
-    reimbursedNote: "Paid to employees' banks for bills they paid themselves. Nothing to return, so Outstanding is unchanged.",
     searchPlaceholder: "Employee, reference or description",
-    balanceNote: "Outstanding shows the running figure of the whole team ledger at each entry",
+    balanceNote: "Balance shows the running figure of the whole team ledger at each entry",
   },
 };
 const typeLabel = (cfg, type) => cfg.types[type] || TYPE_LABELS[type] || type;
@@ -89,21 +99,50 @@ export function whoseMoney(e, isMine = false) {
 export const initials = (name) =>
   String(name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
 
-// Team mode scopes, shown as tabs above the table. "Mine" is the Finance user's own money as an employee;
-// "Processed by me" is what they paid out or recorded for others.
-export const SCOPES = {
-  ALL: { label: "Whole team", hint: "Every employee's money, including yours." },
-  PROCESSED: { label: "Processed by me", hint: "Payments you recorded, for any employee." },
-  MINE: { label: "My own money", hint: "Only your own advances, reimbursements and repayments, as an employee." },
-};
-export const inScope = (scope, e, me) => {
-  if (scope === "MINE") return !!me && e.employeeId === me;
-  if (scope === "PROCESSED") return !!me && e.processedById === me;
-  return true;
-};
-
 /** The amount a line carries, whichever column it is in. */
-export const amountOf = (e) => Number(e.amountIn ?? e.amountOut ?? e.memoAmount ?? 0);
+export const amountOf = (e) => Number((e.merged ? e.memoAmount : e.amountIn ?? e.amountOut ?? e.memoAmount) ?? 0);
+
+/**
+ * A report that cost more than its advance comes from the backend as two lines: the bills settled from the advance
+ * (Settled) and the extra reimbursed to the employee (Debit). Here they are shown as one line, because it is one
+ * settlement: Settled carries the whole report (advance part + extra), Debit the extra refunded to the bank. Outstanding
+ * still drops only by the advance part (Settled less Debit), so the running balance is the backend's own figure.
+ * The line takes the place of the report's last settled line; the reimbursement leaves Outstanding unchanged, so moving
+ * it there does not change any running balance.
+ */
+export function mergeReportSettlements(entries) {
+  const key = (e) => `${e.reference || ""}|${e.linkId || ""}`;
+  const groups = new Map();
+  entries.forEach((e) => {
+    const settled = e.type === "SETTLED_FROM_ADVANCE" && e.relatedLinkType === "ADVANCE";
+    const excess = e.type === "REIMBURSEMENT_PAID" && !!e.relatedReference;
+    if (!(settled || excess) || !e.reference) return;
+    const g = groups.get(key(e)) || { settled: [], excess: [] };
+    (settled ? g.settled : g.excess).push(e);
+    groups.set(key(e), g);
+  });
+  const replaced = new Map(); // seq of the line the merged one stands in for -> merged line
+  const dropped = new Set();
+  groups.forEach(({ settled, excess }) => {
+    if (settled.length === 0 || excess.length === 0) return;
+    const anchor = settled[settled.length - 1];
+    const fromAdvance = settled.reduce((sum, e) => sum + Number(e.memoAmount || 0), 0);
+    const extra = excess.reduce((sum, e) => sum + Number(e.amountIn || 0), 0);
+    const refs = [...new Set([...settled, ...excess].flatMap((e) => String(e.relatedReference || "").split(",").map((r) => r.trim()).filter(Boolean)))];
+    replaced.set(anchor.seq, {
+      ...anchor,
+      merged: true,
+      title: anchor.title || excess[0].title,
+      relatedReference: refs.join(", "),
+      memoAmount: fromAdvance + extra,
+      amountIn: extra,
+      fromAdvance,
+      excessAmount: extra,
+    });
+    [...settled, ...excess].forEach((e) => e.seq !== anchor.seq && dropped.add(e.seq));
+  });
+  return entries.filter((e) => !dropped.has(e.seq)).map((e) => replaced.get(e.seq) || e);
+}
 
 const time = (e) => (e.date ? new Date(e.date).getTime() : Number.MAX_SAFE_INTEGER);
 
@@ -117,6 +156,20 @@ export const SORTS = {
 };
 const DEFAULT_SORT = "DATE_ASC";
 const PAGE_SIZES = [10, 25, 50];
+
+/** Quick periods for the period filter, as yyyy-mm-dd in local time. */
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+export function periodPresets(today = new Date()) {
+  const y = today.getFullYear();
+  const m = today.getMonth();
+  // Indian financial year: April to March.
+  const fyStart = m >= 3 ? y : y - 1;
+  return [
+    { key: "month", label: "This month", from: isoDay(new Date(y, m, 1)), to: isoDay(today) },
+    { key: "3m", label: "Last 3 months", from: isoDay(new Date(y, m - 2, 1)), to: isoDay(today) },
+    { key: "fy", label: "This FY", from: isoDay(new Date(fyStart, 3, 1)), to: isoDay(today) },
+  ];
+}
 
 /** Filters for the shared filter bar. Options list only the values the ledger actually has. */
 export function ledgerFilters(entries, mode = "employee") {
@@ -146,6 +199,14 @@ export function ledgerFilters(entries, mode = "employee") {
       },
     );
   }
+  const sources = Object.keys(SOURCE_TAGS).filter((v) => entries.some((e) => sourceOf(e) === v));
+  if (sources.length > 1) {
+    filters.push({
+      key: "source", label: "Type", type: "select",
+      options: [{ label: "All types", value: "" }, ...sources.map((value) => ({ value, label: SOURCE_TAGS[value].label }))],
+      match: (e, v) => sourceOf(e) === v,
+    });
+  }
   filters.push(
     {
       key: "direction", label: "Direction", type: "select",
@@ -162,34 +223,36 @@ export function ledgerFilters(entries, mode = "employee") {
   return filters;
 }
 
-/**
- * Team mode: one row per employee from the given entries, most paid out first.
- * paidOut = all debits; received = credits; settled = bills cleared from advances;
- * outstanding = advances paid out less settled and received (the same figure as the ledger's Outstanding).
- */
-export function employeeTotals(entries) {
-  const byEmployee = new Map();
-  entries.forEach((e) => {
-    const key = e.employeeId || e.employeeName || "-";
-    const row = byEmployee.get(key) || { employeeId: e.employeeId, name: e.employeeName || e.employeeId || "-", paidOut: 0, advance: 0, received: 0, settled: 0, count: 0 };
-    row.paidOut += Number(e.amountIn || 0);
-    if (e.type === "ADVANCE_DISBURSED") row.advance += Number(e.amountIn || 0);
-    row.received += Number(e.amountOut || 0);
-    row.settled += Number(e.memoAmount || 0);
-    row.count += 1;
-    byEmployee.set(key, row);
-  });
-  return [...byEmployee.values()]
-    .map((r) => ({ ...r, outstanding: r.advance - r.settled - r.received }))
-    .sort((a, b) => b.paidOut - a.paidOut || a.name.localeCompare(b.name));
-}
-
 /** A one-line note for the Type cell: what the line does to the outstanding advance. */
-export function effectNote(e) {
+export function effectNote(e, currency = "INR") {
+  if (e.merged) return `${formatMoney(e.fromAdvance, currency)} from advance + ${formatMoney(e.excessAmount, currency)} your own money, refunded to bank`;
   if (e.type === "SETTLED_FROM_ADVANCE") return "Bills cleared from advance, no cash moved";
   if (e.type === "REIMBURSEMENT_PAID" || e.type === "LATE_BILL_PAID") return "Paid to bank, nothing to return";
   if (e.type === "ADVANCE_DISBURSED") return "To be settled by bills or returned";
   return null;
+}
+
+/**
+ * Lines paid for bills the employee already paid from their own money (reimbursements, late bills). They leave the
+ * outstanding advance as it is, so the Outstanding cell says so instead of repeating the figure without comment.
+ */
+export const keepsOutstanding = (e) => e.type === "REIMBURSEMENT_PAID" || e.type === "LATE_BILL_PAID";
+export const OUTSTANDING_UNCHANGED_NOTE = "Balance unchanged: paid from own money";
+
+/**
+ * For a reimbursement that is the excess over an advance: how much of the same report the advance(s) covered, from the
+ * bills settled from each linked advance. Null when the line is not linked to an advance or nothing was settled.
+ */
+export function advanceCoveredFor(e, bills) {
+  if (e.type !== "REIMBURSEMENT_PAID" || !e.relatedReference || !bills) return null;
+  const refs = String(e.relatedReference).split(",").map((r) => r.trim()).filter(Boolean);
+  let covered = 0;
+  refs.forEach((ref) => {
+    (bills.get(ref) || []).forEach((b) => {
+      if (b.linkType === "REPORT" && (b.linkId ? b.linkId === e.linkId : b.reference === e.reference)) covered += Number(b.amount || 0);
+    });
+  });
+  return covered > 0 ? covered : null;
 }
 
 /** The page numbers to show: always the first and last, the current one and its neighbours, "…" for gaps. */
@@ -233,6 +296,163 @@ export function billsByAdvance(entries) {
 }
 
 /**
+ * For each ledger line (by seq), the other lines of this same ledger it belongs with, both ways:
+ *   advance received  <-> bills settled from it, the excess reimbursed over it, cash returned / salary deducted for it
+ *   settled bills     <-> the excess reimbursement of the same report
+ *   late bill paid    <-> the report's other lines
+ * Each link is { seq, label }, the label saying what the other line is to this one.
+ */
+export function ledgerLinks(entries) {
+  const links = new Map();
+  const add = (from, to, label) => {
+    if (!from || !to || from.seq === to.seq) return;
+    const list = links.get(from.seq) || [];
+    if (!list.some((l) => l.seq === to.seq)) list.push({ seq: to.seq, label });
+    links.set(from.seq, list);
+  };
+  const refsOf = (s) => String(s || "").split(",").map((r) => r.trim()).filter(Boolean);
+  const advances = new Map();
+  const byRef = new Map();
+  entries.forEach((e) => {
+    if (!e.reference) return;
+    if (e.type === "ADVANCE_DISBURSED") advances.set(e.reference, e);
+    byRef.set(e.reference, [...(byRef.get(e.reference) || []), e]);
+  });
+  entries.forEach((e) => {
+    switch (e.type) {
+      case "SETTLED_FROM_ADVANCE":
+        refsOf(e.relatedReference).forEach((r) => {
+          const a = advances.get(r);
+          add(e, a, "Advance received");
+          add(a, e, "Settled by bills");
+        });
+        break;
+      case "REIMBURSEMENT_PAID":
+        refsOf(e.relatedReference).forEach((r) => {
+          const a = advances.get(r);
+          add(e, a, "Advance received");
+          add(a, e, "Excess reimbursed");
+        });
+        if (e.relatedReference) {
+          (byRef.get(e.reference) || []).filter((o) => o.type === "SETTLED_FROM_ADVANCE").forEach((s) => {
+            add(e, s, "Settled from advance");
+            add(s, e, "Excess reimbursed");
+          });
+        }
+        break;
+      case "LATE_BILL_PAID":
+        refsOf(e.relatedReference).forEach((r) =>
+          (byRef.get(r) || []).forEach((o) => {
+            add(e, o, "Report");
+            add(o, e, "Late bill paid");
+          }),
+        );
+        break;
+      case "ADVANCE_RETURNED":
+      case "SALARY_DEDUCTION": {
+        const a = advances.get(e.reference);
+        add(e, a, "Advance received");
+        add(a, e, e.type === "ADVANCE_RETURNED" ? "Advance returned" : "Salary deduction");
+        break;
+      }
+      default:
+        break;
+    }
+  });
+  links.forEach((list) => list.sort((x, y) => x.seq - y.seq));
+  return links;
+}
+
+// The Linked column: each linked line as a coloured text link (what it is, its date and amount) that jumps to that
+// line in this table, not to another page. The record's name is left out; it is the same trip as the row itself.
+const LINK_TONES = {
+  ADVANCE_DISBURSED: "text-emerald-700",
+  REIMBURSEMENT_PAID: "text-teal-700",
+  LATE_BILL_PAID: "text-teal-700",
+  SETTLED_FROM_ADVANCE: "text-sky-700",
+  ADVANCE_RETURNED: "text-rose-700",
+  SALARY_DEDUCTION: "text-rose-700",
+};
+const DEFAULT_LINK_TONE = "text-slate-700";
+
+/**
+ * Where a line's money comes from: "ADVANCE" for a cash advance and everything settled, returned or deducted against
+ * it (and a reimbursement of the extra over an advance); "DIRECT" for a direct expense, reimbursed without any advance.
+ * Late bills are left untagged.
+ */
+export function sourceOf(e) {
+  switch (e.type) {
+    case "ADVANCE_DISBURSED":
+    case "SETTLED_FROM_ADVANCE":
+    case "ADVANCE_RETURNED":
+    case "SALARY_DEDUCTION":
+      return "ADVANCE";
+    case "REIMBURSEMENT_PAID":
+      return e.relatedReference ? "ADVANCE" : "DIRECT";
+    default:
+      return null;
+  }
+}
+
+const SOURCE_TAGS = {
+  ADVANCE: { label: "Cash advance", className: "bg-indigo-50 text-indigo-700 ring-indigo-200" },
+  DIRECT: { label: "Direct expense", className: "bg-amber-50 text-amber-800 ring-amber-200" },
+};
+
+function SourceTag({ entry, source }) {
+  const src = source !== undefined ? source : sourceOf(entry);
+  const tag = SOURCE_TAGS[src];
+  if (!tag) return null;
+  return (
+    <span data-source={src} className={`inline-flex shrink-0 items-center rounded-full px-2 py-px text-[10px] font-semibold ring-1 ring-inset ${tag.className}`}>
+      {tag.label}
+    </span>
+  );
+}
+
+function LinkedCell({ entry, links, bySeq, currency, onJump, compact = false }) {
+  const items = (links || []).filter((l) => bySeq.has(l.seq));
+  if (items.length === 0) {
+    // A direct expense has nothing to link to: say so instead of a bare dash.
+    if (entry && sourceOf(entry) === "DIRECT") {
+      return <p data-linked-none className="text-[11px] leading-snug text-amber-800">Direct expense<span className="block text-gray-400">Not linked to any cash advance</span></p>;
+    }
+    return compact ? null : <span className="text-gray-300">-</span>;
+  }
+  const stop = (ev) => ev.stopPropagation();
+  return (
+    <ul data-linked className={compact ? "flex flex-wrap gap-x-4 gap-y-1" : "space-y-2"}>
+      {items.map((l) => {
+        const t = bySeq.get(l.seq);
+        const when = t.date ? formatDate(t.date) : "-";
+        return (
+          <li key={l.seq} className="min-w-0">
+            <button
+              type="button"
+              data-jump={l.seq}
+              onClick={(ev) => {
+                ev.stopPropagation();
+                onJump(l.seq);
+              }}
+              onKeyDown={stop}
+              title={`Go to this ${l.label.toLowerCase()} entry (${when}) in the ledger`}
+              className={`group block w-full min-w-0 rounded text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/30 ${LINK_TONES[t.type] || DEFAULT_LINK_TONE}`}
+            >
+              <span className="flex min-w-0 items-center gap-1 text-[11.5px] font-semibold">
+                <CornerDownRight size={12} className="shrink-0" aria-hidden="true" />
+                <span className="truncate group-hover:underline">{l.label}</span>
+              </span>
+              <span className="block whitespace-nowrap pl-[16px] text-[10.5px] tabular-nums opacity-75">{when}</span>
+              <span className="block whitespace-nowrap pl-[16px] text-[11px] font-medium tabular-nums">{formatMoney(amountOf(t), currency)}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/**
  * In words, the other record a line belongs with: the advance its bills were paid from, or the report it pays.
  * `name` is what to show: the record's title (trip or purpose), or its ID when it has no title. `ref` is the ID.
  */
@@ -255,81 +475,12 @@ export function relatedOf(e) {
   }
 }
 
-const relatedLink = "font-semibold text-[#0A0082] hover:underline";
-
-// One small line under the title saying which record the money belongs with. An advance lists the bills settled from it.
-function RelatedLine({ entry: e, mode, currency, bills }) {
-  const rel = relatedOf(e);
-  const settled = e.type === "ADVANCE_DISBURSED" && e.reference ? bills?.get(e.reference) || [] : [];
-  if (!rel && settled.length === 0) return null;
-  const relHref = rel?.ref && e.relatedLinkId ? linkFor({ linkType: e.relatedLinkType, linkId: e.relatedLinkId }, mode) : null;
-  const stop = (ev) => ev.stopPropagation();
-  return (
-    <p data-related className="mt-1 flex min-w-0 items-start gap-1 text-[11px] leading-snug text-slate-500">
-      <Link2 size={12} className="mt-px shrink-0 text-sky-600" aria-hidden="true" />
-      {rel ? (
-        <span className="min-w-0 break-words">
-          {rel.text}
-          {rel.ref && " "}
-          {/* The title is shown; the ID stays available on hover. */}
-          {rel.ref &&
-            (relHref ? (
-              <Link to={relHref} onClick={stop} title={rel.ref} className={relatedLink}>{rel.name}</Link>
-            ) : (
-              <span title={rel.ref} className="font-semibold text-slate-700">{rel.name}</span>
-            ))}
-        </span>
-      ) : (
-        <span className="min-w-0 break-words">
-          Bills settled from it:{" "}
-          {settled.slice(0, 3).map((b, i) => {
-            const href = linkFor(b, mode);
-            return (
-              <React.Fragment key={b.reference || i}>
-                {i > 0 && ", "}
-                {href ? (
-                  <Link to={href} onClick={stop} title={b.reference} className={relatedLink}>{b.title || b.reference}</Link>
-                ) : (
-                  <span title={b.reference} className="font-semibold text-slate-700">{b.title || b.reference}</span>
-                )}
-                <span className="tabular-nums"> ({formatMoney(b.amount, currency)})</span>
-              </React.Fragment>
-            );
-          })}
-          {settled.length > 3 && ` and ${settled.length - 3} more`}
-        </span>
-      )}
-    </p>
-  );
-}
-
-// One summary line in the receipt style used by the dashboard ledgers: label, dotted leader, amount.
-// The note sits on its own line under the label, so a long note can never push the amount out of the card.
-function SummaryLine({ label, value, currency, minus = false, plus = false, result = false, note }) {
-  return (
-    <div className={result ? "mt-2 rounded-xl bg-[#0A0082]/[0.04] px-3 py-2.5" : "py-2"}>
-      <div className="flex items-baseline gap-3">
-        <p className={`shrink-0 text-sm ${result ? "font-semibold text-[#0A0082]" : "text-slate-700"}`}>{label}</p>
-        <span className="min-w-4 flex-1 translate-y-[-3px] border-b border-dotted border-slate-300" aria-hidden="true" />
-        <p
-          className={`shrink-0 whitespace-nowrap text-right tabular-nums ${
-            result ? "text-lg font-bold text-[#0A0082]" : minus ? "text-sm font-medium text-rose-600" : plus ? "text-sm font-medium text-emerald-700" : "text-sm font-medium text-slate-800"
-          }`}
-        >
-          {`${minus ? "− " : plus ? "+ " : ""}${formatMoney(value ?? 0, currency)}`}
-        </p>
-      </div>
-      {note && <p className="mt-0.5 text-xs text-slate-400">{note}</p>}
-    </div>
-  );
-}
-
 const inputClass =
   "h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 focus:border-[#0A0082] focus:outline-none focus:ring-2 focus:ring-[#0A0082]/20";
 
 // The entry cell: direction icon, title, the reference as a link, and the description.
 // Team mode: the first line says whose money it is, in words, with their initials; tags mark your own lines.
-function TeamEntryDetails({ entry: e, currency, me, bills }) {
+function TeamEntryDetails({ entry: e, currency, me }) {
   const cfg = MODES.team;
   const memo = e.direction === "MEMO";
   const href = linkFor(e, "team");
@@ -353,6 +504,7 @@ function TeamEntryDetails({ entry: e, currency, me, bills }) {
         {mine && <p className="text-[11px] text-slate-400">{e.employeeName || e.employeeId}</p>}
         <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-xs">
           <span className="text-slate-600">{typeLabel(cfg, e.type)}</span>
+          <SourceTag entry={e} />
           {e.reference &&
             (href ? (
               <Link to={href} title={e.reference} onClick={(ev) => ev.stopPropagation()} className="max-w-full truncate font-medium text-[#0A0082] hover:underline">
@@ -366,7 +518,6 @@ function TeamEntryDetails({ entry: e, currency, me, bills }) {
           {e.description}
           {memo && ` · ${formatMoney(e.memoAmount, currency)} (no cash moved)`}
         </p>
-        <RelatedLine entry={e} mode="team" currency={currency} bills={bills} />
         {(e.processedBy || byMe) && (
           <p className="mt-1 text-xs">
             {byMe ? (
@@ -383,8 +534,8 @@ function TeamEntryDetails({ entry: e, currency, me, bills }) {
   );
 }
 
-function EntryDetails({ entry: e, currency, mode = "employee", me, bills }) {
-  if (mode === "team") return <TeamEntryDetails entry={e} currency={currency} me={me} bills={bills} />;
+function EntryDetails({ entry: e, currency, mode = "employee", me }) {
+  if (mode === "team") return <TeamEntryDetails entry={e} currency={currency} me={me} />;
   const cfg = MODES[mode] || MODES.employee;
   const memo = e.direction === "MEMO";
   const href = linkFor(e, mode);
@@ -399,7 +550,7 @@ function EntryDetails({ entry: e, currency, mode = "employee", me, bills }) {
       <div className="min-w-0">
         <p className="flex flex-wrap items-baseline gap-x-2">
           <span className={memo ? "" : "font-medium text-slate-800"}>{typeLabel(cfg, e.type)}</span>
-          {e.reference && <span className="max-w-full truncate text-xs text-slate-500">{e.reference}</span>}
+          <SourceTag entry={e} />
         </p>
         {/* The record's title, linking to the record itself. */}
         <p className="mt-0.5 break-words text-xs leading-snug">
@@ -412,7 +563,7 @@ function EntryDetails({ entry: e, currency, mode = "employee", me, bills }) {
           )}
           {memo && <span className="text-slate-400"> · no cash moved</span>}
         </p>
-        <RelatedLine entry={e} mode={mode} currency={currency} bills={bills} />
+        {e.merged && <p className="mt-0.5 text-[11px] leading-snug text-slate-400">{effectNote(e, currency)}</p>}
       </div>
     </div>
   );
@@ -421,7 +572,7 @@ function EntryDetails({ entry: e, currency, mode = "employee", me, bills }) {
 // Ledger table cells (both modes), laid out like the other expense tables: the record's title in bold with its
 // reference underneath, and the kind of movement in its own column. Team mode adds one small line for whose money it
 // is and who processed it.
-function TitleCell({ entry: e, mode, me, currency, bills }) {
+function TitleCell({ entry: e, mode, me, currency }) {
   const cfg = MODES[mode] || MODES.employee;
   const href = linkFor(e, mode);
   const title = e.title || e.reference || typeLabel(cfg, e.type);
@@ -432,15 +583,13 @@ function TitleCell({ entry: e, mode, me, currency, bills }) {
   return (
     <div className="min-w-0">
       {href ? (
-        <Link to={href} onClick={(ev) => ev.stopPropagation()} title={title} className="block truncate text-[13px] font-semibold text-gray-900 hover:text-[#0A0082] hover:underline">
+        <Link to={href} onClick={(ev) => ev.stopPropagation()} title={e.reference || title} className="block truncate text-[13px] font-semibold text-gray-900 hover:text-[#0A0082] hover:underline">
           {title}
         </Link>
       ) : (
-        <p className="truncate text-[13px] font-semibold text-gray-900" title={title}>{title}</p>
+        <p className="truncate text-[13px] font-semibold text-gray-900" title={e.reference || title}>{title}</p>
       )}
-      {e.reference && <p className="mt-0.5 truncate font-mono text-[10.5px] text-gray-400" title={e.reference}>{e.reference}</p>}
-      <div className="mt-1"><TypeCell entry={e} mode={mode} /></div>
-      <RelatedLine entry={e} mode={mode} currency={currency} bills={bills} />
+      <div className="mt-1"><TypeCell entry={e} mode={mode} currency={currency} /></div>
       {team && (
         <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] text-gray-500" data-employee>
           <span
@@ -462,7 +611,7 @@ function TitleCell({ entry: e, mode, me, currency, bills }) {
   );
 }
 
-function TypeCell({ entry: e, mode }) {
+function TypeCell({ entry: e, mode, currency }) {
   const cfg = MODES[mode] || MODES.employee;
   const memo = e.direction === "MEMO";
   return (
@@ -473,8 +622,11 @@ function TypeCell({ entry: e, mode }) {
         {memo && <BookOpen size={14} className="text-gray-400" />}
       </span>
       <div className="min-w-0">
-        <p className="text-xs text-gray-700">{typeLabel(cfg, e.type)}</p>
-        {effectNote(e) && <p className="mt-0.5 text-[11px] leading-snug text-gray-400">{effectNote(e)}</p>}
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-700">
+          {typeLabel(cfg, e.type)}
+          <SourceTag entry={e} />
+        </p>
+        {effectNote(e, currency) && <p className="mt-0.5 text-[11px] leading-snug text-gray-400">{effectNote(e, currency)}</p>}
       </div>
     </div>
   );
@@ -484,12 +636,12 @@ const pageButton =
   "flex h-8 min-w-8 items-center justify-center rounded-lg border px-2 text-sm tabular-nums transition disabled:cursor-not-allowed disabled:border-slate-100 disabled:bg-slate-50 disabled:text-slate-300";
 
 // Table footer: what is shown, numbered pages with previous/next, and how many rows per page.
-function PaginationBar({ page, totalPages, pageSize, first, last, total, onPage, onPageSize }) {
+function PaginationBar({ page, totalPages, pageSize, first, last, total, onPage, onPageSize, noun = "entries" }) {
   return (
     <nav aria-label="Ledger pages" className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between">
       <p data-page-summary>
         Showing <span className="font-semibold text-slate-800 tabular-nums">{first}–{last}</span> of{" "}
-        <span className="font-semibold text-slate-800 tabular-nums">{total}</span> entries
+        <span className="font-semibold text-slate-800 tabular-nums">{total}</span> {noun}
       </p>
       <div className="flex items-center gap-1">
         <button type="button" onClick={() => onPage(page - 1)} disabled={page === 1} aria-label="Previous page" className={`${pageButton} border-slate-200 bg-white text-slate-600 hover:border-[#0A0082] hover:text-[#0A0082]`}>
@@ -529,7 +681,510 @@ function PaginationBar({ page, totalPages, pageSize, first, last, total, onPage,
   );
 }
 
-export default function MyLedgerPage({ mode = "employee" }) {
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Record view: one row per record (a cash advance, or a direct expense report) instead of one row per ledger line. Each
+// record carries its dated steps (received, settled, reimbursed, returned) and its totals. The totals are sums of the
+// backend's own amounts; nothing else is worked out here.
+
+const refsList = (s) => String(s || "").split(",").map((r) => r.trim()).filter(Boolean);
+const round2 = (n) => Math.round(n * 100) / 100;
+
+/** A step's label inside a record: the extra over an advance gets its own name. */
+export function stepLabel(e, mode = "employee") {
+  if (e.type === "REIMBURSEMENT_PAID" && e.relatedReference) return "Extra reimbursed (over advance)";
+  if (e.type === "SETTLED_FROM_ADVANCE") return "Settled by bills";
+  return typeLabel(MODES[mode] || MODES.employee, e.type);
+}
+
+/**
+ * Groups ledger lines into records. A cash advance record holds the advance, the bills settled from it, the extra
+ * reimbursed over it, and cash returned / salary deducted for it. A direct expense record holds its reimbursement.
+ * A late bill joins the record of its report. Records come out in the order of their first step.
+ */
+export function ledgerRecords(entries, advances = []) {
+  const records = new Map();
+  // What the backend says is being done with each advance's balance (carried forward, salary deduction to come).
+  const infoOf = new Map((advances || []).filter((a) => a?.reference).map((a) => [a.reference, a]));
+  const add = (key, e) => {
+    const r = records.get(key) || { key, steps: [] };
+    r.steps.push(e);
+    records.set(key, r);
+  };
+  const advKey = (ref) => `ADV|${ref}`;
+  const late = [];
+  entries.forEach((e) => {
+    const related = refsList(e.relatedReference)[0];
+    switch (e.type) {
+      case "ADVANCE_DISBURSED":
+      case "ADVANCE_RETURNED":
+      case "SALARY_DEDUCTION":
+        return add(e.reference ? advKey(e.reference) : `LINE|${e.seq}`, e);
+      case "SETTLED_FROM_ADVANCE":
+      case "REIMBURSEMENT_PAID":
+        return add(related ? advKey(related) : `REP|${e.reference || e.seq}`, e);
+      case "LATE_BILL_PAID":
+        return late.push(e);
+      default:
+        return add(`LINE|${e.seq}`, e);
+    }
+  });
+  // A late bill joins whichever record already holds a line of its report; otherwise it starts the report's record.
+  late.forEach((e) => {
+    const rep = refsList(e.relatedReference)[0];
+    const home = rep && [...records.values()].find((r) => r.steps.some((s) => s.reference === rep));
+    add(home ? home.key : `REP|${rep || e.reference || e.seq}`, e);
+  });
+  // Carry-forward moves balance between advances; it is not a ledger line, so it is added to each advance's record as
+  // an undated line: brought in (Cr) on the advance that took it, carried out (Dr) on the advance it left. An advance
+  // funded only by a carried-in balance has no line of its own, so it gets a record here.
+  let synthetic = 0;
+  infoOf.forEach((info, ref) => {
+    const carriedIn = Number(info.carriedIn || 0);
+    // A balance held for the next advance has not gone anywhere yet: it stays on this advance's balance (as it does in
+    // the ledger's running balance) and is only mentioned in a note. Only what a later advance took in is carried out.
+    const carriedOut = round2(Number(info.carriedOut || 0) - Number(info.carryForwardHeld || 0));
+    if (carriedIn <= 0 && carriedOut <= 0) return;
+    const key = advKey(ref);
+    const known = records.get(key);
+    const base = { reference: ref, linkType: "ADVANCE", linkId: info.advanceId, employeeId: info.employeeId, employeeName: known?.steps[0]?.employeeName, title: known?.steps[0]?.title, date: null, synthetic: true };
+    if (carriedIn > 0) {
+      synthetic += 1;
+      add(key, { ...base, seq: 1e9 + synthetic, type: "BROUGHT_FORWARD", direction: "IN", amountIn: carriedIn });
+    }
+    if (carriedOut > 0) {
+      synthetic += 1;
+      add(key, { ...base, seq: 1e9 + synthetic, type: "CARRIED_FORWARD", direction: "OUT", amountOut: carriedOut });
+    }
+  });
+
+  const sum = (steps, pick) => round2(steps.reduce((n, s) => n + Number(pick(s) || 0), 0));
+  return [...records.values()]
+    .map((r) => {
+      const steps = [...r.steps].sort((a, b) => time(a) - time(b) || a.seq - b.seq);
+      const advance = r.key.startsWith("ADV|");
+      const disbursed = steps.find((s) => s.type === "ADVANCE_DISBURSED");
+      const main = disbursed || steps[0];
+      const settledLines = steps.filter((s) => s.type === "SETTLED_FROM_ADVANCE");
+      const received = sum(steps, (s) => (s.type === "ADVANCE_DISBURSED" ? s.amountIn : 0));
+      const settled = sum(settledLines, (s) => s.memoAmount);
+      const fromAdvance = sum(settledLines, (s) => (s.merged ? s.fromAdvance : s.memoAmount));
+      const reimbursed = sum(steps, (s) =>
+        s.type === "REIMBURSEMENT_PAID" || s.type === "LATE_BILL_PAID" ? s.amountIn : s.merged ? s.excessAmount : 0);
+      const returned = sum(steps, (s) => (s.type === "ADVANCE_RETURNED" || s.type === "SALARY_DEDUCTION" ? s.amountOut : 0));
+      const advanceRef = advance ? r.key.slice(4) : null;
+      const info = advanceRef ? infoOf.get(advanceRef) : null;
+      const carriedIn = sum(steps, (s) => (s.type === "BROUGHT_FORWARD" ? s.amountIn : 0));
+      const carriedOut = sum(steps, (s) => (s.type === "CARRIED_FORWARD" ? s.amountOut : 0));
+      const held = round2(Number(info?.carryForwardHeld || 0));
+      const deductions = (info?.deductions || []).filter((d) => Number(d.amount) > 0);
+      const hasOpening = !!disbursed || carriedIn > 0;
+      // Outstanding only means something for an advance whose payout (or carried-in balance) is in this ledger.
+      const outstanding = advance && hasOpening ? round2(received + carriedIn - fromAdvance - returned - carriedOut) : null;
+      const kind = advance ? "ADVANCE" : sourceOf(main);
+      let status;
+      if (advance) {
+        // Status says only where the balance stands; carry-forward and salary deductions are told in the notes.
+        if (outstanding == null) status = "Settled";
+        else if (Math.abs(outstanding) < 0.005) status = "Cleared";
+        else if (fromAdvance + returned + carriedOut > 0) status = "Partly settled";
+        else status = "Open";
+      } else status = kind === "DIRECT" ? "Reimbursed" : "Paid";
+      // The record's own page: the advance, or the report.
+      const pageEntry = advance
+        ? disbursed || { linkType: "ADVANCE", linkId: steps.find((s) => s.relatedLinkId)?.relatedLinkId }
+        : main;
+      return {
+        key: r.key,
+        kind,
+        steps,
+        title: (disbursed && disbursed.title) || (advance ? steps.find((s) => s.relatedTitle)?.relatedTitle : main.title) || main.title || advanceRef || main.reference || stepLabel(main),
+        reference: advanceRef || main.reference,
+        pageEntry,
+        employeeId: main.employeeId,
+        employeeName: main.employeeName,
+        received,
+        settled,
+        reimbursed,
+        returned,
+        outstanding,
+        carriedIn,
+        carriedOut,
+        held,
+        deductions,
+        ...recordLedger(steps, advance && !hasOpening),
+        status,
+        date: (steps.find((s) => s.date) || steps[0]).date,
+        lastDate: ([...steps].reverse().find((s) => s.date) || steps[steps.length - 1]).date,
+        seq: steps[0].seq,
+        total: received || settled || reimbursed || returned,
+      };
+    })
+    .sort((a, b) => time(a) - time(b) || a.seq - b.seq);
+}
+
+/** "2027-01" -> "Jan 2027". */
+export function monthLabel(ym) {
+  const m = /^(\d{4})-(\d{2})/.exec(String(ym || ""));
+  if (!m) return ym || "";
+  return new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleString("en-GB", { month: "short", year: "numeric" });
+}
+
+/** What is still to come on an advance record, not posted yet: a balance held to carry forward, salary deductions. */
+export function pendingOf(r) {
+  const out = [];
+  if (r.held > 0) out.push({ key: "held", when: "Pending", label: "To Carry forward (held for next advance)", amount: r.held });
+  (r.deductions || []).forEach((d, i) =>
+    out.push({ key: `ded-${i}`, when: monthLabel(d.payrollMonth), label: `To Salary deduction (${d.status === "REQUESTED" ? "sent to payroll" : "scheduled"})`, amount: Number(d.amount) }));
+  return out;
+}
+
+export const RECORD_SORTS = {
+  DATE_ASC: (a, b) => time(a) - time(b) || a.seq - b.seq,
+  DATE_DESC: (a, b) => time(b) - time(a) || b.seq - a.seq,
+  AMOUNT_DESC: (a, b) => b.total - a.total || a.seq - b.seq,
+  AMOUNT_ASC: (a, b) => a.total - b.total || a.seq - b.seq,
+  REFERENCE: (a, b) => String(a.reference || "").localeCompare(String(b.reference || "")) || a.seq - b.seq,
+};
+
+const STATUS_TONES = {
+  Cleared: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  Reimbursed: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  Paid: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  Settled: "bg-sky-50 text-sky-700 ring-sky-200",
+  "Partly settled": "bg-sky-50 text-sky-700 ring-sky-200",
+  Open: "bg-amber-50 text-amber-800 ring-amber-200",
+};
+
+function StatusPill({ status }) {
+  return (
+    <span data-status className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-semibold ring-1 ring-inset ${STATUS_TONES[status] || STATUS_TONES.Paid}`}>
+      {status}
+    </span>
+  );
+}
+
+/**
+ * A record as ledger lines, in date order. The ledger is kept from the employee's side:
+ *   Credit = what the company paid the employee: the advance, reimbursements to the bank
+ *   Debit  = what the employee spent or paid back, which settles the advance: trip bills, cash returned, salary deduction
+ * A reimbursement is the bills spent (Dr) and then the payment to the bank (Cr); the extra over an advance likewise.
+ * Balance = credits less debits: a Cr balance is company money still with the employee, to be settled; a Dr balance is
+ * owed to the employee. For an advance it ends at the outstanding amount. `noOpening` marks an advance whose payout is
+ * not in this ledger: no balance is shown then.
+ */
+export function recordLedger(steps, noOpening = false) {
+  const lines = [];
+  const line = (s, suffix, particulars, column, side, amount, note) =>
+    lines.push({
+      key: `${s.seq}${suffix}`, seq: s.seq, date: s.date, particulars, note, column, step: s,
+      debit: side === "Dr" ? Number(amount || 0) : null,
+      credit: side === "Cr" ? Number(amount || 0) : null,
+    });
+  steps.forEach((s) => {
+    switch (s.type) {
+      case "ADVANCE_DISBURSED":
+        line(s, "", "Advance received", "advance", "Cr", s.amountIn);
+        break;
+      case "SETTLED_FROM_ADVANCE":
+        if (s.merged) {
+          line(s, "d", "Trip bills settled", "bills", "Dr", s.memoAmount, { fromAdvance: s.fromAdvance, extra: s.excessAmount });
+          line(s, "c", "Extra reimbursed to bank", "reimbursed", "Cr", s.excessAmount);
+        } else line(s, "", "Trip bills settled from advance", "bills", "Dr", s.memoAmount);
+        break;
+      case "REIMBURSEMENT_PAID":
+      case "LATE_BILL_PAID":
+        line(s, "d", "Trip bills spent", "bills", "Dr", s.amountIn);
+        line(s, "c", s.type === "LATE_BILL_PAID" ? "Late bill paid to bank" : s.relatedReference ? "Extra reimbursed to bank" : "Reimbursed to bank", "reimbursed", "Cr", s.amountIn);
+        break;
+      case "ADVANCE_RETURNED":
+        line(s, "", "Cash returned", "returned", "Dr", s.amountOut);
+        break;
+      case "SALARY_DEDUCTION":
+        line(s, "", "Salary deduction", "returned", "Dr", s.amountOut);
+        break;
+      case "CARRIED_FORWARD":
+        line(s, "", "Balance carried forward", "returned", "Dr", s.amountOut);
+        break;
+      case "BROUGHT_FORWARD":
+        line(s, "", "Balance brought forward from an earlier advance", "advance", "Cr", s.amountIn);
+        break;
+      default:
+        if (s.amountIn != null) line(s, "", typeLabel(MODES.employee, s.type), "reimbursed", "Cr", s.amountIn);
+        else line(s, "", typeLabel(MODES.employee, s.type), "returned", "Dr", s.amountOut);
+    }
+  });
+  let run = 0;
+  lines.forEach((l) => {
+    run = round2(run + (l.credit || 0) - (l.debit || 0));
+    l.balance = noOpening ? null : run;
+  });
+  const debit = round2(lines.reduce((n, l) => n + (l.debit || 0), 0));
+  const credit = round2(lines.reduce((n, l) => n + (l.credit || 0), 0));
+  const cols = { advance: 0, reimbursed: 0, bills: 0, returned: 0 };
+  lines.forEach((l) => {
+    cols[l.column] = round2(cols[l.column] + (l.debit || l.credit || 0));
+  });
+  return { lines, debit, credit, cols, balance: noOpening ? null : round2(credit - debit) };
+}
+
+/**
+ * A balance the way this ledger writes it. The figure is what the employee still has to account for, so a positive
+ * one is "Dr" (the employee needs to settle it with bills, or return it) and a negative one is "Cr" (the company needs
+ * to give the employee that much). Zero is plain "INR 0.00".
+ */
+export function formatBalance(n, currency = "INR") {
+  if (n == null) return "-";
+  if (Math.abs(n) < 0.005) return formatMoney(0, currency);
+  return `${formatMoney(Math.abs(n), currency)} ${n > 0 ? "Dr" : "Cr"}`;
+}
+
+const dash = <span className="font-normal text-gray-300">-</span>;
+const amountOrDash = (n, currency) => (n ? formatMoney(n, currency) : dash);
+
+// The record view's amount columns, Credit first: Credit (what the company paid you) is Advance + Reimbursed,
+// Debit (what you spent / paid back) is Trip bills + Returned.
+const COLUMNS = [
+  { key: "advance", label: "Advance", side: "Cr", tone: "text-emerald-700", edge: true },
+  { key: "reimbursed", label: "Reimbursed", side: "Cr", tone: "text-emerald-700" },
+  { key: "bills", label: "Trip bills", side: "Dr", tone: "text-sky-700", edge: true },
+  { key: "returned", label: "Returned", side: "Dr", tone: "text-rose-600" },
+];
+
+const lineTone = (l) => (l.credit ? "text-emerald-700" : "text-rose-600");
+
+// The record view: a ledger with one row per record (Debit / Credit / Balance). Opening a record lists its dated lines
+// right under it, in the same Debit / Credit / Balance columns, like the page of a ledger book.
+function RecordLedger({ records, mode, currency, me, expanded, onToggle, emptyText, footer }) {
+  const cfg = MODES[mode] || MODES.employee;
+  const team = mode === "team";
+  const span = (r) => {
+    const a = r.date ? formatDate(r.date) : "-";
+    const b = r.lastDate ? formatDate(r.lastDate) : "-";
+    return a === b ? a : `${a} – ${b}`;
+  };
+  const head = (label, hint) => (
+    <th className="px-3 py-3 text-right">
+      {label}
+      <span className="block text-[10px] font-normal normal-case tracking-normal text-white/70">{hint}</span>
+    </th>
+  );
+  const titleOf = (r, className) => {
+    const href = linkFor(r.pageEntry || {}, mode);
+    return href ? (
+      <Link to={href} onClick={(ev) => ev.stopPropagation()} title={r.reference || r.title} className={`${className} hover:text-[#0A0082] hover:underline`}>{r.title}</Link>
+    ) : (
+      <span title={r.reference || r.title} className={className}>{r.title}</span>
+    );
+  };
+  const employee = (r) => {
+    if (!team) return null;
+    const mine = !!me && r.employeeId === me;
+    const name = r.employeeName || r.employeeId;
+    return (
+      <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] text-gray-500" data-employee>
+        <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold ${mine ? "bg-amber-100 text-amber-800" : "bg-[#0A0082]/[0.07] text-[#0A0082]"}`} aria-hidden="true">{initials(name)}</span>
+        <span className="truncate font-medium text-gray-700">{mine ? "You" : name}</span>
+      </p>
+    );
+  };
+  const processed = (s) =>
+    team && (s.processedBy || (me && s.processedById === me)) ? (
+      <span className="block text-[10.5px] text-gray-400">
+        Processed by {me && s.processedById === me ? <span className="font-medium text-[#0A0082]">you</span> : <span className="font-medium text-gray-600">{s.processedBy}</span>}
+      </span>
+    ) : null;
+  const noteOf = (l) =>
+    l.note ? `${formatMoney(l.note.fromAdvance, currency)} from advance + ${formatMoney(l.note.extra, currency)} your own money` : null;
+  const toggleProps = (r) => ({
+    onClick: () => onToggle(r.key),
+    onKeyDown: (ev) => (ev.key === "Enter" || ev.key === " ") && (ev.preventDefault(), onToggle(r.key)),
+    role: "button",
+    tabIndex: 0,
+    "aria-expanded": expanded.has(r.key),
+  });
+  return (
+    <>
+      <div className="md:overflow-x-auto">
+        <table data-view="record" className="hidden w-full min-w-[920px] table-fixed text-left text-xs text-gray-700 md:table">
+          <colgroup>
+            <col />
+            <col className="w-[124px]" />
+            <col className="w-[112px]" />
+            <col className="w-[112px]" />
+            <col className="w-[112px]" />
+            <col className="w-[112px]" />
+            <col className="w-[136px]" />
+            <col className="w-[120px]" />
+          </colgroup>
+          {/* Short labels only; what each side means is in the tooltips and the page subtitle. */}
+          <thead className="bg-gradient-to-r from-blue-900 to-indigo-900 text-white [&_th]:whitespace-nowrap">
+            <tr className="text-[11px] font-semibold uppercase tracking-wider">
+              <th rowSpan={2} className="px-3 py-3 pl-5 align-middle">Record</th>
+              <th rowSpan={2} className="px-3 py-3 align-middle">Type</th>
+              <th colSpan={2} className="border-b border-l border-white/15 px-3 pb-1.5 pt-2.5 text-center" data-group="credit" title={cfg.creditHint}>Credit</th>
+              <th colSpan={2} className="border-b border-l border-white/15 px-3 pb-1.5 pt-2.5 text-center" data-group="debit" title={cfg.debitHint}>Debit</th>
+              <th rowSpan={2} className="border-l border-white/15 px-3 py-3 text-right align-middle" title={cfg.balanceHint}>Balance</th>
+              <th rowSpan={2} className="px-3 py-3 pr-5 align-middle">Status</th>
+            </tr>
+            <tr className="text-[11px] font-medium text-white/85">
+              <th className="border-l border-white/15 px-3 pb-2 pt-1.5 text-right" title={cfg.advanceHint}>Advance</th>
+              <th className="px-3 pb-2 pt-1.5 text-right" title={cfg.reimbursedHint}>Reimbursed</th>
+              <th className="border-l border-white/15 px-3 pb-2 pt-1.5 text-right" title={cfg.billsHint}>Trip bills</th>
+              <th className="px-3 pb-2 pt-1.5 text-right" title={cfg.returnedHint}>Returned</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
+            {records.length === 0 && (
+              <tr><td colSpan={8} className="px-4 py-10 text-center text-gray-400">{emptyText}</td></tr>
+            )}
+            {records.map((r) => {
+              const open = expanded.has(r.key);
+              return (
+                <React.Fragment key={r.key}>
+                  <tr data-record={r.key} {...toggleProps(r)} className={`cursor-pointer align-top transition hover:bg-gray-50/80 ${open ? "bg-slate-50/70" : ""} ${team && me && r.employeeId === me ? "bg-amber-50/40" : ""}`}>
+                    <td className="px-3 py-3 pl-5">
+                      <div className="flex min-w-0 items-start gap-2">
+                        <ChevronRight size={15} className={`mt-0.5 shrink-0 text-gray-400 transition-transform ${open ? "rotate-90" : ""}`} aria-hidden="true" />
+                        <div className="min-w-0">
+                          {titleOf(r, "block truncate text-[13px] font-semibold text-gray-900")}
+                          <p className="mt-0.5 text-[11px] text-gray-400">{span(r)}</p>
+                          {employee(r)}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-3" data-type><SourceTag source={r.kind} /></td>
+                    {COLUMNS.map((c) => (
+                      <td key={c.key} className={`whitespace-nowrap px-3 py-3 text-right text-[13px] font-semibold tabular-nums ${c.tone} ${c.edge ? "border-l border-gray-100" : ""}`} data-col={c.key}>
+                        {amountOrDash(r.cols[c.key], currency)}
+                      </td>
+                    ))}
+                    <td className="whitespace-nowrap border-l border-gray-100 px-3 py-3 text-right text-[13px] font-semibold tabular-nums text-gray-900" data-balance>
+                      {r.balance == null ? dash : formatBalance(r.balance, currency)}
+                    </td>
+                    <td className="px-3 py-3 pr-5"><StatusPill status={r.status} /></td>
+                  </tr>
+                  {open && r.lines.map((l) => (
+                    <tr key={l.key} data-line={l.key} data-record-line={r.key} className="bg-slate-50/70 align-top text-gray-600">
+                      <td className="py-2 pl-12 pr-3">
+                        <div className="grid grid-cols-[92px_minmax(0,1fr)] gap-3">
+                          <span className="whitespace-nowrap tabular-nums text-gray-500">{l.date ? formatDate(l.date) : l.step?.synthetic ? "Carry fwd" : "-"}</span>
+                          <span className="min-w-0">
+                            <span className="font-medium text-gray-800">{l.debit ? "To " : "By "}{l.particulars}</span>
+                            {noteOf(l) && <span className="block text-[10.5px] text-gray-400">{noteOf(l)}</span>}
+                            {processed(l.step)}
+                          </span>
+                        </div>
+                      </td>
+                      <td />
+                      {COLUMNS.map((c) => (
+                        <td key={c.key} className={`whitespace-nowrap px-3 py-2 text-right font-medium tabular-nums ${c.tone} ${c.edge ? "border-l border-gray-100" : ""}`}>
+                          {l.column === c.key ? formatMoney(l.debit || l.credit, currency) : ""}
+                        </td>
+                      ))}
+                      <td className="whitespace-nowrap border-l border-gray-100 px-3 py-2 text-right tabular-nums text-gray-700">{l.balance == null ? "" : formatBalance(l.balance, currency)}</td>
+                      <td />
+                    </tr>
+                  ))}
+                  {/* Still to come, not posted yet: shown in grey and left out of the balance. */}
+                  {open && pendingOf(r).map((x) => (
+                    <tr key={x.key} data-scheduled className="bg-slate-50/70 align-top italic text-gray-400">
+                      <td className="py-2 pl-12 pr-3">
+                        <div className="grid grid-cols-[92px_minmax(0,1fr)] gap-3">
+                          <span className="whitespace-nowrap">{x.when}</span>
+                          <span>{x.label}</span>
+                        </div>
+                      </td>
+                      <td />
+                      <td />
+                      <td />
+                      <td />
+                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{formatMoney(x.amount, currency)}</td>
+                      <td />
+                      <td />
+                    </tr>
+                  ))}
+                </React.Fragment>
+              );
+            })}
+            {footer && (
+              <tr className="bg-[#0A0082]/[0.04] font-semibold text-[#0A0082]">
+                <td className="px-3 py-3 pl-5" colSpan={6}>{footer.label}</td>
+                <td className="whitespace-nowrap px-3 py-3 text-right text-[13px] tabular-nums">{formatBalance(footer.amount, currency)}</td>
+                <td />
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Small screens: one card per record; tap it to see its dated lines. */}
+      <ul data-view="record" className="divide-y divide-slate-100 md:hidden">
+        {records.length === 0 && <li className="px-4 py-10 text-center text-sm text-slate-400">{emptyText}</li>}
+        {records.map((r) => {
+          const open = expanded.has(r.key);
+          return (
+            <li key={r.key} data-record={r.key} className="px-4 py-3 text-sm">
+              <div {...toggleProps(r)} className="cursor-pointer">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      {titleOf(r, "font-semibold text-slate-900")}
+                      <SourceTag source={r.kind} />
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-slate-400">{span(r)}</p>
+                    {employee(r)}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <StatusPill status={r.status} />
+                    <ChevronDown size={15} className={`text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+                  </div>
+                </div>
+                <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                  {COLUMNS.filter((c) => r.cols[c.key]).map((c) => (
+                    <div key={c.key} className="flex justify-between gap-2">
+                      <dt className="text-slate-400">{c.side} · {c.label}</dt>
+                      <dd className={`font-semibold tabular-nums ${c.tone}`}>{formatMoney(r.cols[c.key], currency)}</dd>
+                    </div>
+                  ))}
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-slate-400">Balance</dt>
+                    <dd className="font-semibold tabular-nums text-slate-800">{r.balance == null ? dash : formatBalance(r.balance, currency)}</dd>
+                  </div>
+                </dl>
+              </div>
+              {open && (
+                <ul className="mt-2 space-y-1.5 border-t border-slate-100 pt-2">
+                  {r.lines.map((l) => (
+                    <li key={l.key} data-line={l.key} className="flex items-start justify-between gap-3 text-xs">
+                      <span className="min-w-0">
+                        <span className="block tabular-nums text-slate-400">{l.date ? formatDate(l.date) : "-"}</span>
+                        <span className="text-slate-700">{l.debit ? "To " : "By "}{l.particulars}</span>
+                        {noteOf(l) && <span className="block text-[10.5px] text-slate-400">{noteOf(l)}</span>}
+                      </span>
+                      <span className={`shrink-0 whitespace-nowrap text-right font-semibold tabular-nums ${lineTone(l)}`}>
+                        {formatMoney(l.debit || l.credit, currency)} {l.debit ? "Dr" : "Cr"}
+                        {l.balance != null && <span className="block text-[10.5px] font-normal text-slate-400">Bal {formatBalance(l.balance, currency)}</span>}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+        {footer && (
+          <li className="flex justify-between gap-3 bg-[#0A0082]/[0.04] px-4 py-3 text-sm font-semibold text-[#0A0082]">
+            <span>{footer.label}</span>
+            <span className="tabular-nums">{formatBalance(footer.amount, currency)}</span>
+          </li>
+        )}
+      </ul>
+    </>
+  );
+}
+
+export default function MyLedgerPage({ mode = "employee", initialView }) {
   const team = mode === "team";
   const cfg = MODES[mode] || MODES.employee;
   const { user } = useAuth();
@@ -540,16 +1195,47 @@ export default function MyLedgerPage({ mode = "employee" }) {
     return href ? { onClick: () => navigate(href), role: "link", tabIndex: 0, onKeyDown: (ev) => ev.key === "Enter" && navigate(href) } : {};
   };
   const me = user?.employeeId ? String(user.employeeId) : null;
-  const [scope, setScope] = useState("ALL");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [filterValues, setFilterValues] = useState(() => emptyFilterValues(ledgerFilters([], mode)));
+  const [statusFilter, setStatusFilter] = useState("");
   const [sortBy, setSortBy] = useState(DEFAULT_SORT);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
   const [ledger, setLedger] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // "How it works" (the default) or the ledger itself (kept in the URL as ?view=data).
+  const [view, setView] = usePageView();
+  const showGuide = view === PAGE_VIEWS.GUIDE;
+  // By record (one row per cash advance / direct expense, with its dated steps) or by date (one row per ledger line).
+  // The choice is remembered per mode.
+  const viewKey = `xms.ledger.view.${mode}`;
+  const [ledgerView, setLedgerViewState] = useState(() => {
+    if (initialView) return initialView;
+    try {
+      return localStorage.getItem(viewKey) || "record";
+    } catch {
+      return "record";
+    }
+  });
+  const setLedgerView = (v) => {
+    setLedgerViewState(v);
+    try {
+      localStorage.setItem(viewKey, v);
+    } catch {
+      /* storage unavailable: the choice lasts for this visit only */
+    }
+  };
+  const byRecord = ledgerView === "record";
+  const [expanded, setExpanded] = useState(() => new Set());
+  const toggleRecord = (key) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -572,36 +1258,71 @@ export default function MyLedgerPage({ mode = "employee" }) {
   }, [load]);
 
   const currency = ledger?.currencyCode || "INR";
-  // Split of the debits; computed from the entries when the backend does not send it.
-  const advanceTotal = ledger?.totalAdvanceReceived ?? (ledger?.entries || []).filter((e) => e.type === "ADVANCE_DISBURSED").reduce((a, e) => a + Number(e.amountIn || 0), 0);
-  const reimbursedTotal = ledger?.totalReimbursed ?? Number(ledger?.totalIn || 0) - advanceTotal;
   // seq = position in the ledger, used to break ties so equal dates or amounts keep the ledger order.
-  const allEntries = useMemo(() => (ledger?.entries || []).map((e, seq) => ({ ...e, seq })), [ledger]);
-  // For each advance, the bills settled from it, so its row can list them.
-  const bills = useMemo(() => billsByAdvance(allEntries), [allEntries]);
-  // Team mode: the scope tab (whole team / processed by me / my own money) narrows the ledger before the filters.
-  const scopeCounts = useMemo(
-    () => Object.fromEntries(Object.keys(SCOPES).map((k) => [k, allEntries.filter((e) => inScope(k, e, me)).length])),
-    [allEntries, me],
-  );
-  const entries = useMemo(() => (team ? allEntries.filter((e) => inScope(scope, e, me)) : allEntries), [team, allEntries, scope, me]);
+  // A report settled partly from an advance and partly reimbursed is shown as one line (see mergeReportSettlements).
+  const allEntries = useMemo(() => mergeReportSettlements((ledger?.entries || []).map((e, seq) => ({ ...e, seq }))), [ledger]);
+  const entries = allEntries;
   const filterDefs = useMemo(() => ledgerFilters(entries, mode), [entries, mode]);
   const filtered = useMemo(() => applyTableFilters(entries, filterDefs, filterValues), [entries, filterDefs, filterValues]);
   const sorted = useMemo(() => [...filtered].sort((SORTS[sortBy] || SORTS[DEFAULT_SORT]).compare), [filtered, sortBy]);
+  // Record view: a record is listed when any of its lines passes the filters; its totals always cover all its lines.
+  const records = useMemo(() => ledgerRecords(allEntries, ledger?.advances), [allEntries, ledger]);
+  const listedRecords = useMemo(() => {
+    const hit = new Set(filtered.map((e) => e.seq));
+    const list = (filtered.length === allEntries.length ? records : records.filter((r) => r.steps.some((st) => hit.has(st.seq))))
+      .filter((r) => !statusFilter || r.status === statusFilter);
+    return [...list].sort(RECORD_SORTS[sortBy] || RECORD_SORTS[DEFAULT_SORT]);
+  }, [records, filtered, allEntries, sortBy, statusFilter]);
+  const listed = byRecord ? listedRecords : sorted;
 
-  const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
+  const totalPages = Math.max(1, Math.ceil(listed.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   const firstIndex = (currentPage - 1) * pageSize;
   const rows = sorted.slice(firstIndex, firstIndex + pageSize);
+  const recordRows = listedRecords.slice(firstIndex, firstIndex + pageSize);
 
   // Back to page 1 whenever what is listed changes.
   useEffect(() => {
     setPage(1);
-  }, [filterValues, sortBy, pageSize, ledger, scope]);
+  }, [filterValues, statusFilter, sortBy, pageSize, ledger, ledgerView]);
+
+  // Linked column: which lines of this ledger belong together, and jumping to one of them inside this table.
+  const links = useMemo(() => ledgerLinks(allEntries), [allEntries]);
+  const bySeq = useMemo(() => new Map(allEntries.map((e) => [e.seq, e])), [allEntries]);
+  const [jumpTo, setJumpTo] = useState(null);
+  const [flashSeq, setFlashSeq] = useState(null);
+  const goToEntry = (seq) => {
+    // A line hidden by the filters cannot be shown, so clear them first.
+    if (!sorted.some((e) => e.seq === seq)) setFilterValues(emptyFilterValues(filterDefs));
+    setJumpTo(seq);
+  };
+  // Declared after the page reset above, so a page set here wins over it in the same commit.
+  useEffect(() => {
+    if (jumpTo == null) return;
+    const idx = sorted.findIndex((e) => e.seq === jumpTo);
+    if (idx < 0) return; // filters are still being cleared
+    const targetPage = Math.floor(idx / pageSize) + 1;
+    if (targetPage !== currentPage) {
+      setPage(targetPage);
+      return;
+    }
+    // The table (wide screens) and the cards (small screens) both carry the row; scroll to the one that is visible.
+    const el = [...document.querySelectorAll(`[data-seq="${jumpTo}"]`)].find((n) => n.offsetParent !== null)
+      || document.querySelector(`[data-seq="${jumpTo}"]`);
+    el?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    setFlashSeq(jumpTo);
+    setJumpTo(null);
+  }, [jumpTo, sorted, pageSize, currentPage]);
+  useEffect(() => {
+    if (flashSeq == null) return undefined;
+    const t = setTimeout(() => setFlashSeq(null), 2500);
+    return () => clearTimeout(t);
+  }, [flashSeq]);
+  const flashClass = "bg-amber-100/80 ring-2 ring-inset ring-amber-400";
 
   // Opening and closing rows only make sense around the full ledger in date order: at the top of the first page and
-  // the bottom of the last one. With filters or another sort they are left out; the summary card always has them.
-  const filtersActive = filtered.length !== allEntries.length;
+  // the bottom of the last one. With filters or another sort they are left out.
+  const filtersActive = filtered.length !== allEntries.length || (byRecord && Boolean(statusFilter));
   const ledgerOrder = sortBy === "DATE_ASC" && !filtersActive;
   const showOpening = ledgerOrder && currentPage === 1;
   const showClosing = ledgerOrder && currentPage === totalPages;
@@ -610,10 +1331,58 @@ export default function MyLedgerPage({ mode = "employee" }) {
   const emptyText = noEmployeeId
     ? "Your login is not linked to an employee ID, so there is no ledger to show. Ask an admin to link your employee record."
     : entries.length === 0 ? "No entries for this period." : "No entries match these filters.";
-  // Team mode: per-employee totals of the rows the filters keep, so the breakdown always matches the table.
-  const perEmployee = useMemo(() => (team ? employeeTotals(filtered) : []), [team, filtered]);
-  const [showAllEmployees, setShowAllEmployees] = useState(false);
-  const showEmployee = (name) => setFilterValues((v) => ({ ...v, employee: v.employee === name ? "" : name }));
+  const recordFooter = !filtersActive && currentPage === totalPages && listedRecords.length > 0
+    ? { label: `Closing balance${ledger?.to ? ` on ${formatDate(ledger.to)}` : ""}`, amount: ledger?.closingBalance }
+    : null;
+
+  // Status: a record-view filter (it describes a whole record, not one ledger line).
+  const statusDef = useMemo(() => {
+    const present = [...new Set(records.map((r) => r.status))].sort();
+    return present.length > 1
+      ? { key: "status", label: "Status", type: "select", options: [{ label: "All statuses", value: "" }, ...present.map((v) => ({ value: v, label: v }))], match: () => true }
+      : null;
+  }, [records]);
+  // Period: loaded from the server, so it is kept apart from the filters that work on the loaded lines.
+  const presets = periodPresets();
+  const activePreset = presets.find((p) => p.from === from && p.to === to);
+  const periodChip = from || to
+    ? {
+        key: "period",
+        label: `Period: ${activePreset ? activePreset.label : from && to ? `${formatDate(from)} – ${formatDate(to)}` : from ? `from ${formatDate(from)}` : `up to ${formatDate(to)}`}`,
+        onRemove: () => { setFrom(""); setTo(""); },
+      }
+    : null;
+  const resetAll = () => {
+    setFilterValues(emptyFilterValues(filterDefs));
+    setStatusFilter("");
+    setFrom("");
+    setTo("");
+  };
+  const periodField = (
+    <fieldset key="period" className="min-w-0 sm:col-span-2" data-period>
+      <legend className="mb-1 block text-sm font-medium text-gray-700">Period</legend>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <input type="date" aria-label="From date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={`${inputClass} !border-gray-300 !px-2 text-[13px]`} />
+        <span className="text-[11px] text-gray-400">to</span>
+        <input type="date" aria-label="To date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={`${inputClass} !border-gray-300 !px-2 text-[13px]`} />
+        <div className="flex flex-wrap gap-1">
+          {presets.map((p) => (
+            <button
+              key={p.key}
+              type="button"
+              aria-pressed={activePreset?.key === p.key}
+              onClick={() => { setFrom(p.from); setTo(p.to); }}
+              className={`rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset transition ${
+                activePreset?.key === p.key ? "bg-[#0A0082] text-white ring-[#0A0082]" : "bg-white text-slate-600 ring-gray-300 hover:text-[#0A0082]"
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </fieldset>
+  );
 
   const breadcrumbs = [
     { label: "Expense Management", to: "/expense-management/dashboard" },
@@ -621,24 +1390,19 @@ export default function MyLedgerPage({ mode = "employee" }) {
   ];
 
   return (
-    <div className="space-y-4 p-4 sm:p-6">
+    <div className="space-y-3">
       <Breadcrumb items={breadcrumbs} />
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#0a174e]">{cfg.title}</h1>
-          <p className="mt-1 text-sm text-gray-500">{cfg.subtitle}</p>
+      {/* Header: the same frame as My Expenses. The period picker sits in the ledger's filter panel. */}
+      <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold text-[#0a174e]">{cfg.title}</h1>
+          <p className="mt-0.5 text-xs text-gray-500">{!showGuide && byRecord ? cfg.recordSubtitle : cfg.subtitle}</p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
-          <span className="mb-2.5 hidden text-xs font-semibold uppercase tracking-wide text-slate-400 md:block">Period</span>
-          <label className="flex flex-col text-xs font-medium text-slate-500">
-            From
-            <input type="date" aria-label="From date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={inputClass} />
-          </label>
-          <label className="flex flex-col text-xs font-medium text-slate-500">
-            To
-            <input type="date" aria-label="To date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={inputClass} />
-          </label>
+          <PageViewToggle view={view} onChange={setView} dataLabel={cfg.title} />
+          {!showGuide && (
+          <>
           <button
             type="button"
             onClick={load}
@@ -647,9 +1411,15 @@ export default function MyLedgerPage({ mode = "employee" }) {
           >
             <RefreshCw size={16} />
           </button>
+          </>
+          )}
         </div>
       </div>
 
+      {showGuide ? (
+        <MyLedgerGuide mode={mode} onShowLedger={() => setView(PAGE_VIEWS.DATA)} />
+      ) : (
+      <>
       {error && (
         <p role="alert" className="flex items-start gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
           <AlertTriangle size={15} className="mt-0.5 shrink-0" />
@@ -663,92 +1433,87 @@ export default function MyLedgerPage({ mode = "employee" }) {
         </div>
       ) : (
         ledger && (
-          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="grid items-start gap-4">
             {/* Transactions */}
             <div className="min-w-0 space-y-3">
-            {team && (
-              <div className="rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm">
-                <div role="tablist" aria-label="Whose entries" className="grid grid-cols-1 gap-1 sm:grid-cols-3">
-                  {Object.entries(SCOPES).map(([key, s]) => {
-                    const active = scope === key;
-                    return (
+            <TableFilterBar
+              filters={byRecord && statusDef ? [...filterDefs, statusDef] : filterDefs}
+              values={byRecord ? { ...filterValues, status: statusFilter } : filterValues}
+              onChange={(v) => {
+                const { status = statusFilter, ...rest } = v;
+                setFilterValues(rest);
+                if (byRecord) setStatusFilter(status);
+              }}
+              onReset={resetAll}
+              resultCount={byRecord ? listedRecords.length : filtered.length}
+              totalCount={byRecord ? records.length : entries.length}
+              noun={byRecord ? "records" : "entries"}
+              showChips
+              extraChips={periodChip ? [periodChip] : []}
+              panelLead={periodField}
+              actions={
+                <>
+                  <div role="group" aria-label="Ledger view" className="flex h-10 shrink-0 rounded-lg border border-gray-300 bg-white p-0.5">
+                    {[["record", "By record"], ["date", "By date"]].map(([v, label]) => (
                       <button
-                        key={key}
+                        key={v}
                         type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setScope(key)}
-                        disabled={key !== "ALL" && !me}
-                        className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                          active ? "bg-[#0A0082] text-white shadow-sm" : "text-slate-600 hover:bg-slate-50"
-                        }`}
+                        onClick={() => setLedgerView(v)}
+                        aria-pressed={ledgerView === v}
+                        className={`rounded-md px-3 text-sm font-medium transition ${ledgerView === v ? "bg-[#0A0082] text-white shadow-sm" : "text-slate-600 hover:text-[#0A0082]"}`}
                       >
-                        <span className="font-medium">{s.label}</span>
-                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"}`}>
-                          {scopeCounts[key] ?? 0}
-                        </span>
+                        {label}
                       </button>
-                    );
-                  })}
-                </div>
-                <p className="px-2 pb-1 pt-2 text-xs text-slate-500" data-scope-hint>
-                  {SCOPES[scope].hint}
-                  {scope === "MINE" && (
-                    <>
-                      {" "}
-                      <Link to="/expense-management/ledger/my" className="font-medium text-[#0A0082] hover:underline">
-                        Open My Ledger
-                      </Link>{" "}
-                      for your own running balance.
-                    </>
-                  )}
-                </p>
-              </div>
-            )}
-            <div className="flex flex-col gap-2 lg:flex-row lg:items-start">
-              <div className="min-w-0 flex-1">
-                <TableFilterBar
-                  filters={filterDefs}
-                  values={filterValues}
-                  onChange={setFilterValues}
-                  onReset={() => setFilterValues(emptyFilterValues(filterDefs))}
-                  resultCount={filtered.length}
-                  totalCount={entries.length}
-                  noun="entries"
-                />
-              </div>
-              <div className="relative lg:w-56 lg:pt-3">
-                <ArrowUpDown size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 lg:top-[calc(50%+6px)]" aria-hidden="true" />
-                <select
-                  aria-label="Sort entries"
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value)}
-                  className={`${inputClass} w-full cursor-pointer appearance-none pl-9 pr-9`}
-                >
-                  {Object.entries(SORTS).map(([value, s]) => (
-                    <option key={value} value={value}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 lg:top-[calc(50%+6px)]" aria-hidden="true" />
-              </div>
-            </div>
-            {!ledgerOrder && entries.length > 0 && (
+                    ))}
+                  </div>
+                  <div className="relative w-52">
+                    <ArrowUpDown size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                    <select
+                      aria-label="Sort entries"
+                      value={sortBy}
+                      onChange={(e) => setSortBy(e.target.value)}
+                      className={`${inputClass} w-full cursor-pointer appearance-none !border-gray-300 pl-9 pr-9`}
+                    >
+                      {Object.entries(SORTS).map(([value, s]) => (
+                        <option key={value} value={value}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                  </div>
+                </>
+              }
+            />
+            {!byRecord && !ledgerOrder && entries.length > 0 && (
               <p className="px-1 text-xs text-slate-500">
                 {cfg.balanceNote}, so it does not add up down a filtered or re-sorted list.
               </p>
             )}
             <section className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+              {byRecord ? (
+                <RecordLedger
+                  records={recordRows}
+                  mode={mode}
+                  currency={currency}
+                  me={me}
+                  expanded={expanded}
+                  onToggle={toggleRecord}
+                  emptyText={noEmployeeId ? emptyText : records.length === 0 ? "No records for this period." : "No records match these filters."}
+                  footer={recordFooter}
+                />
+              ) : (
+              <>
               {/* The table keeps a minimum width so the Title column can never be squeezed to nothing; on a box narrower
                   than that it scrolls sideways instead. */}
               <div className="md:overflow-x-auto">
               {/* Wide screens: a table that always fits its box (no side scroll). The reference sits under the entry
                   title, so five columns are enough; fixed column widths keep the amounts lined up down the page. */}
-              <table className="hidden w-full min-w-[720px] table-fixed text-left text-xs text-gray-700 md:table">
+              <table className="hidden w-full min-w-[860px] table-fixed text-left text-xs text-gray-700 md:table">
                 <colgroup>
                   <col className="w-[96px]" />
                   <col />
+                  <col className="w-[160px]" />
                   <col className="w-[108px]" />
                   <col className="w-[108px]" />
                   <col className="w-[108px]" />
@@ -758,36 +1523,40 @@ export default function MyLedgerPage({ mode = "employee" }) {
                   <tr>
                     <th className="px-3 py-3 pl-5">Date</th>
                     <th className="px-3 py-3">Title &amp; type</th>
-                    <th className="px-3 py-3 text-right">
-                      {cfg.inColumn}
-                      <span className="block text-[10px] font-normal normal-case tracking-normal text-white/70">{cfg.inHint}</span>
+                    <th className="px-3 py-3">
+                      Linked item
+                      <span className="block text-[10px] font-normal normal-case tracking-normal text-white/70">Click to go to the entry</span>
                     </th>
                     <th className="px-3 py-3 text-right">
                       {cfg.outColumn}
                       <span className="block text-[10px] font-normal normal-case tracking-normal text-white/70">{cfg.outHint}</span>
                     </th>
                     <th className="px-3 py-3 text-right">
+                      {cfg.inColumn}
+                      <span className="block text-[10px] font-normal normal-case tracking-normal text-white/70">{cfg.inHint}</span>
+                    </th>
+                    <th className="px-3 py-3 text-right">
                       Settled
-                      <span className="block text-[10px] font-normal normal-case tracking-normal text-white/70">By bills</span>
+                      <span className="block text-[10px] font-normal normal-case tracking-normal text-white/70">{cfg.settledHint}</span>
                     </th>
                     <th className="px-3 py-3 pr-5 text-right">
-                      Outstanding
-                      <span className="block text-[10px] font-normal normal-case tracking-normal text-white/70">Advance to clear</span>
+                      Balance
+                      <span className="block text-[10px] font-normal normal-case tracking-normal text-white/70">{cfg.balanceHint}</span>
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {showOpening && (
                     <tr className="bg-gray-50/70 text-gray-500">
-                      <td className="px-3 py-3 pl-5" colSpan={5}>
-                        Opening outstanding{ledger.from ? ` on ${formatDate(ledger.from)}` : ""}
+                      <td className="px-3 py-3 pl-5" colSpan={6}>
+                        Opening balance{ledger.from ? ` on ${formatDate(ledger.from)}` : ""}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 pr-5 text-right text-[13px] font-semibold tabular-nums">{formatMoney(ledger.openingBalance, currency)}</td>
+                      <td className="whitespace-nowrap px-3 py-3 pr-5 text-right text-[13px] font-semibold tabular-nums">{formatBalance(ledger.openingBalance, currency)}</td>
                     </tr>
                   )}
                   {rows.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="px-4 py-10 text-center text-gray-400">
+                      <td colSpan={7} className="px-4 py-10 text-center text-gray-400">
                         {emptyText}
                       </td>
                     </tr>
@@ -796,22 +1565,30 @@ export default function MyLedgerPage({ mode = "employee" }) {
                     const memo = e.direction === "MEMO";
                     return (
                       // align-top: the date and amounts sit on the same line as the entry title.
-                      <tr key={e.seq} data-direction={e.direction} {...rowLink(e)} className={`align-top ${linkFor(e, mode) ? "cursor-pointer" : ""} ${team && me && e.employeeId === me ? "bg-amber-50/40" : ""} transition hover:bg-gray-50/80 ${memo ? "text-gray-500" : ""}`}>
+                      <tr key={e.seq} data-seq={e.seq} data-direction={e.direction} {...rowLink(e)} className={`align-top ${linkFor(e, mode) ? "cursor-pointer" : ""} ${flashSeq === e.seq ? flashClass : team && me && e.employeeId === me ? "bg-amber-50/40" : ""} transition hover:bg-gray-50/80 ${memo ? "text-gray-500" : ""}`}>
                         <td className="whitespace-nowrap px-3 py-3 pl-5 tabular-nums text-gray-700">{e.date ? formatDate(e.date) : "-"}</td>
-                        <td className="px-3 py-3"><TitleCell entry={e} mode={mode} me={me} currency={currency} bills={bills} /></td>
-                        <td className="whitespace-nowrap px-3 py-3 text-right text-[13px] font-semibold tabular-nums text-emerald-700">{e.amountIn != null ? formatMoney(e.amountIn, currency) : ""}</td>
+                        <td className="px-3 py-3"><TitleCell entry={e} mode={mode} me={me} currency={currency} /></td>
+                        <td className="px-3 py-3"><LinkedCell entry={e} links={links.get(e.seq)} bySeq={bySeq} currency={currency} onJump={goToEntry} /></td>
                         <td className="whitespace-nowrap px-3 py-3 text-right text-[13px] font-semibold tabular-nums text-rose-600">{e.amountOut != null ? formatMoney(e.amountOut, currency) : ""}</td>
+                        <td className="whitespace-nowrap px-3 py-3 text-right text-[13px] font-semibold tabular-nums text-emerald-700">{e.amountIn != null ? formatMoney(e.amountIn, currency) : ""}</td>
                         <td className="whitespace-nowrap px-3 py-3 text-right text-[13px] font-semibold tabular-nums text-sky-700" data-settled>{e.memoAmount != null ? formatMoney(e.memoAmount, currency) : ""}</td>
-                        <td className="whitespace-nowrap px-3 py-3 pr-5 text-right text-[13px] font-semibold tabular-nums text-gray-900">{formatMoney(e.runningBalance, currency)}</td>
+                        {keepsOutstanding(e) ? (
+                          <td className="whitespace-nowrap px-3 py-3 pr-5 text-right text-[13px] font-semibold tabular-nums text-gray-400" data-outstanding-unchanged>
+                            {formatBalance(e.runningBalance, currency)}
+                            <span className="mt-0.5 block whitespace-normal text-[10.5px] font-normal leading-snug text-gray-400">{OUTSTANDING_UNCHANGED_NOTE}</span>
+                          </td>
+                        ) : (
+                          <td className="whitespace-nowrap px-3 py-3 pr-5 text-right text-[13px] font-semibold tabular-nums text-gray-900">{formatBalance(e.runningBalance, currency)}</td>
+                        )}
                       </tr>
                     );
                   })}
                   {showClosing && (
                     <tr className="bg-[#0A0082]/[0.04] font-semibold text-[#0A0082]">
-                      <td className="px-3 py-3 pl-5" colSpan={5}>
-                        Closing outstanding{ledger.to ? ` on ${formatDate(ledger.to)}` : ""}
+                      <td className="px-3 py-3 pl-5" colSpan={6}>
+                        Closing balance{ledger.to ? ` on ${formatDate(ledger.to)}` : ""}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 pr-5 text-right text-[13px] tabular-nums">{formatMoney(ledger.closingBalance, currency)}</td>
+                      <td className="whitespace-nowrap px-3 py-3 pr-5 text-right text-[13px] tabular-nums">{formatBalance(ledger.closingBalance, currency)}</td>
                     </tr>
                   )}
                 </tbody>
@@ -822,20 +1599,20 @@ export default function MyLedgerPage({ mode = "employee" }) {
               <ul className="divide-y divide-slate-100 md:hidden">
                 {showOpening && (
                   <li className="flex justify-between gap-3 bg-slate-50/50 px-4 py-3 text-sm text-slate-500">
-                    <span>Opening outstanding</span>
-                    <span className="font-medium tabular-nums">{formatMoney(ledger.openingBalance, currency)}</span>
+                    <span>Opening balance</span>
+                    <span className="font-medium tabular-nums">{formatBalance(ledger.openingBalance, currency)}</span>
                   </li>
                 )}
                 {rows.length === 0 && <li className="px-4 py-10 text-center text-sm text-slate-400">{emptyText}</li>}
                 {rows.map((e) => {
-                  const amount = e.amountIn ?? e.amountOut ?? e.memoAmount;
-                  const sign = e.direction === "IN" ? "Dr " : e.direction === "OUT" ? "Cr " : "Settled ";
+                  const amount = e.direction === "MEMO" ? e.memoAmount : e.amountIn ?? e.amountOut;
+                  const sign = e.direction === "IN" ? "Cr " : e.direction === "OUT" ? "Dr " : "Settled ";
                   const tone = e.direction === "IN" ? "text-emerald-700" : e.direction === "OUT" ? "text-rose-600" : "text-sky-700";
                   return (
-                    <li key={e.seq} data-direction={e.direction} {...rowLink(e)} className={`px-4 py-3 text-sm ${linkFor(e, mode) ? "cursor-pointer hover:bg-slate-50/60" : ""}`}>
+                    <li key={e.seq} data-seq={e.seq} data-direction={e.direction} {...rowLink(e)} className={`px-4 py-3 text-sm transition ${flashSeq === e.seq ? flashClass : ""} ${linkFor(e, mode) ? "cursor-pointer hover:bg-slate-50/60" : ""}`}>
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0 flex-1">
-                          <EntryDetails entry={e} currency={currency} mode={mode} me={me} bills={bills} />
+                          <EntryDetails entry={e} currency={currency} mode={mode} me={me} />
                         </div>
                         {amount != null && (
                           <p className={`shrink-0 whitespace-nowrap font-semibold tabular-nums ${tone}`}>
@@ -847,108 +1624,47 @@ export default function MyLedgerPage({ mode = "employee" }) {
                       <div className="mt-1.5 flex justify-between gap-3 pl-6 text-xs text-slate-400">
                         <span className="tabular-nums">{e.date ? formatDate(e.date) : "-"}</span>
                         <span>
-                          Outstanding <span className="font-medium tabular-nums text-slate-700">{formatMoney(e.runningBalance, currency)}</span>
+                          Balance{" "}
+                          <span className={`font-medium tabular-nums ${keepsOutstanding(e) ? "text-slate-400" : "text-slate-700"}`}>{formatBalance(e.runningBalance, currency)}</span>
+                          {keepsOutstanding(e) && <span className="block text-right text-[10.5px]">{OUTSTANDING_UNCHANGED_NOTE}</span>}
                         </span>
                       </div>
+                      {links.get(e.seq)?.length > 0 && (
+                        <div className="mt-2 pl-6">
+                          <LinkedCell entry={e} links={links.get(e.seq)} bySeq={bySeq} currency={currency} onJump={goToEntry} compact />
+                        </div>
+                      )}
                     </li>
                   );
                 })}
                 {showClosing && (
                   <li className="flex justify-between gap-3 bg-[#0A0082]/[0.04] px-4 py-3 text-sm font-semibold text-[#0A0082]">
-                    <span>Closing outstanding</span>
-                    <span className="tabular-nums">{formatMoney(ledger.closingBalance, currency)}</span>
+                    <span>Closing balance</span>
+                    <span className="tabular-nums">{formatBalance(ledger.closingBalance, currency)}</span>
                   </li>
                 )}
               </ul>
-              {sorted.length > 0 && (
+              </>
+              )}
+              {listed.length > 0 && (
                 <PaginationBar
                   page={currentPage}
                   totalPages={totalPages}
                   pageSize={pageSize}
                   first={firstIndex + 1}
-                  last={firstIndex + rows.length}
-                  total={sorted.length}
+                  last={firstIndex + (byRecord ? recordRows.length : rows.length)}
+                  total={listed.length}
+                  noun={byRecord ? "records" : "entries"}
                   onPage={setPage}
                   onPageSize={setPageSize}
                 />
               )}
             </section>
             </div>
-
-            {/* Receipt-style summary */}
-            <div className="min-w-0 space-y-4">
-            <aside className="h-fit min-w-0 rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_1px_2px_rgba(10,0,130,0.04),0_10px_30px_-18px_rgba(10,0,130,0.18)] sm:p-5">
-              <h2 className="text-base font-semibold tracking-tight text-[#0a174e]">Summary</h2>
-              <p className="mb-2 text-xs text-slate-500">
-                {cfg.summaryCaption}
-                {team && scope !== "ALL" && " These totals are for the whole team, not only the selected tab."}
-              </p>
-              <SummaryLine label="Opening outstanding" value={ledger.openingBalance} currency={currency} />
-              <SummaryLine label="Advance received" note={cfg.advanceNote} value={advanceTotal} currency={currency} plus />
-              <SummaryLine label="Settled by bills" note="Approved bills cleared from the advance, no cash moved" value={ledger.totalSettledFromAdvance} currency={currency} minus />
-              <SummaryLine label={cfg.outLabel} note={cfg.outNote} value={ledger.totalOut} currency={currency} minus />
-              <SummaryLine label="Closing outstanding" note={Math.abs(Number(ledger.closingBalance) || 0) < 0.005 ? "Fully settled" : undefined} value={ledger.closingBalance} currency={currency} result />
-              {/* Every approved bill is paid one of two ways: from the advance, or to the bank. Both add up to the total
-                  expenses, so a reimbursement (e.g. the excess over an advance) is counted here, not in Outstanding. */}
-              <div className="mt-3 border-t border-slate-100 pt-2" data-expense-total>
-                <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Expenses covered</p>
-                <SummaryLine label="Settled by bills" note="Paid from the advance" value={ledger.totalSettledFromAdvance} currency={currency} />
-                <SummaryLine label="Reimbursed" note={cfg.reimbursedNote} value={reimbursedTotal} currency={currency} plus />
-                <SummaryLine label="Total expenses" note="Settled by bills + reimbursed" value={Number(ledger.totalSettledFromAdvance || 0) + Number(reimbursedTotal || 0)} currency={currency} result />
-              </div>
-              <p className="mt-2 text-xs text-slate-500">
-                Total debits (cash paid {team ? "out" : "to you"}): <span className="font-semibold tabular-nums text-slate-700">{formatMoney(ledger.totalIn, currency)}</span>, advance received + reimbursed.
-              </p>
-            </aside>
-            {team && perEmployee.length > 0 && (
-              <aside data-employee-totals className="min-w-0 rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_1px_2px_rgba(10,0,130,0.04),0_10px_30px_-18px_rgba(10,0,130,0.18)] sm:p-5">
-                <h2 className="text-base font-semibold tracking-tight text-[#0a174e]">By employee</h2>
-                <p className="mb-2 text-xs text-slate-500">
-                  Outstanding advance per employee, {filtersActive ? "for the entries the filters show." : "for this period."} Click a name to show only their entries.
-                </p>
-                <ul className="divide-y divide-slate-100">
-                  {(showAllEmployees ? perEmployee : perEmployee.slice(0, 6)).map((r) => {
-                    const selected = filterValues.employee === r.name;
-                    return (
-                      <li key={r.employeeId || r.name} className="py-2">
-                        <button
-                          type="button"
-                          onClick={() => showEmployee(r.name)}
-                          aria-pressed={selected}
-                          className={`flex w-full items-baseline gap-3 rounded-md text-left text-sm ${selected ? "text-[#0A0082]" : "text-slate-700 hover:text-[#0A0082]"}`}
-                        >
-                          <span className={`min-w-0 flex-1 truncate ${selected ? "font-semibold" : "font-medium"}`} title={r.name}>
-                            {r.name}
-                            {me && r.employeeId === me && (
-                              <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 align-middle text-[10px] font-semibold uppercase text-amber-800">You</span>
-                            )}
-                          </span>
-                          <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums" title="Outstanding advance">{formatMoney(r.outstanding, currency)}</span>
-                        </button>
-                        <p className="mt-0.5 flex flex-wrap justify-between gap-x-3 text-xs tabular-nums text-slate-400">
-                          <span className="text-emerald-700">Dr {formatMoney(r.paidOut, currency)}</span>
-                          <span className="text-rose-600">Cr {formatMoney(r.received, currency)}</span>
-                          <span className="text-sky-700">Settled {formatMoney(r.settled, currency)}</span>
-                          <span>{r.count} {r.count === 1 ? "entry" : "entries"}</span>
-                        </p>
-                      </li>
-                    );
-                  })}
-                </ul>
-                {perEmployee.length > 6 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllEmployees((v) => !v)}
-                    className="mt-2 text-xs font-medium text-[#0A0082] hover:underline"
-                  >
-                    {showAllEmployees ? "Show top 6" : `Show all ${perEmployee.length} employees`}
-                  </button>
-                )}
-              </aside>
-            )}
-            </div>
           </div>
         )
+      )}
+      </>
       )}
     </div>
   );

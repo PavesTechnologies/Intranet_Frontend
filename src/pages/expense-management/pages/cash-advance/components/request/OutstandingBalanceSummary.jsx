@@ -1,10 +1,11 @@
 import React from "react";
+import { Link } from "react-router-dom";
 import { AlertCircle, CheckCircle2, Info } from "lucide-react";
 import { formatMoney } from "@/pages/expense-management/approval-engine/constants/approvalLabels";
 
 // A compact view of what the employee owes, from the advance list. The eligible amount for "Cash Advance + Outstanding"
 // is not shown here: the server calculates it, and it appears in the calculation preview.
-export default function OutstandingBalanceSummary({ loading, totalOutstanding, openCount, hasOverdue, overdueMessage, currency = "INR" }) {
+export default function OutstandingBalanceSummary({ loading, totalOutstanding, openCount, hasOverdue, overdueMessage, overdueLink, currency = "INR" }) {
   if (loading) {
     return <div className="h-12 animate-pulse rounded-lg bg-gray-100" aria-label="Checking your outstanding balance" />;
   }
@@ -13,7 +14,12 @@ export default function OutstandingBalanceSummary({ loading, totalOutstanding, o
     return (
       <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800" role="alert">
         <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-        <p>{overdueMessage}</p>
+        <p className="flex-1">{overdueMessage}</p>
+        {overdueLink && (
+          <Link to={overdueLink} className="shrink-0 font-semibold text-rose-800 underline hover:text-rose-900">
+            View advance
+          </Link>
+        )}
       </div>
     );
   }

@@ -66,7 +66,7 @@ const payload = {
 const renderPage = () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={["/expense-management/dashboard?view=data"]}>
       <QueryClientProvider client={client}>
         <DashboardPage />
       </QueryClientProvider>

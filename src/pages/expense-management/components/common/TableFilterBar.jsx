@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ChevronDown, FilterX, Search, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, FilterX, Search, SlidersHorizontal, X } from "lucide-react";
 import FormSelect from "@/components/forms/FormSelect";
 
 /**
@@ -67,13 +67,40 @@ const inputClass =
  * {@code collapsible}: one line (the first search box, the result count and a Filters button in the corner); the other
  * filters open below on click. The button shows how many of the hidden filters are set.
  */
-export default function TableFilterBar({ filters, values, onChange, onReset, resultCount, totalCount, noun = "records", collapsible = true }) {
-  const active = activeFilterCount(filters, values);
+/** Short text for an active filter's chip, e.g. "Direction: Credit" or "Amount: 100 – 500". */
+export function chipLabel(f, v) {
+  if (f.type === "search") return `"${String(v).trim()}"`;
+  if (f.type === "select") return `${f.label}: ${f.options?.find((o) => String(o.value) === String(v))?.label ?? v}`;
+  const [a, b] = f.type === "dateRange" ? [v?.from, v?.to] : [v?.min, v?.max];
+  const has = (x) => x !== "" && x != null;
+  if (has(a) && has(b)) return `${f.label}: ${a} – ${b}`;
+  return `${f.label}: ${has(a) ? `from ${a}` : `up to ${b}`}`;
+}
+
+/**
+ * Optional extras, used by the ledger page (other pages render as before):
+ *   actions     controls placed at the right of the top line, before the Filters button (view toggle, sort, ...)
+ *   panelLead   a control placed first in the opened panel (e.g. a period picker the page owns)
+ *   extraChips  [{ key, label, onRemove }] for filters the page owns; counted on the Filters button
+ *   showChips   list every active filter as a removable chip under the top line, also while the panel is closed
+ */
+export default function TableFilterBar({
+  filters, values, onChange, onReset, resultCount, totalCount, noun = "records", collapsible = true,
+  actions = null, panelLead = null, extraChips = [], showChips = false,
+}) {
   const set = (key, value) => onChange({ ...values, [key]: value });
   const [open, setOpen] = useState(false);
   const lead = collapsible ? filters.find((f) => f.type === "search") : null;
   const rest = lead ? filters.filter((f) => f !== lead) : filters;
-  const hiddenActive = activeFilterCount(rest, values);
+  const active = activeFilterCount(filters, values) + extraChips.length;
+  const hiddenActive = activeFilterCount(rest, values) + extraChips.length;
+  const emptyOf = (f) => emptyFilterValues([f])[f.key];
+  const chips = showChips
+    ? [
+        ...extraChips,
+        ...rest.filter((f) => isActive(f, values[f.key])).map((f) => ({ key: f.key, label: chipLabel(f, values[f.key]), onRemove: () => set(f.key, emptyOf(f)) })),
+      ]
+    : [];
 
   if (collapsible) {
     return (
@@ -96,8 +123,8 @@ export default function TableFilterBar({ filters, values, onChange, onReset, res
           <span className="text-[11px] text-gray-500" data-filter-summary>
             Showing <span className="font-semibold text-gray-800">{resultCount}</span> of {totalCount} {noun}
           </span>
-          <div className="ml-auto flex items-center gap-1.5">
-            {active > 0 && (
+          <div className="ml-auto flex flex-wrap items-center gap-1.5">
+            {active > 0 && !showChips && (
               <button
                 type="button"
                 onClick={onReset}
@@ -106,7 +133,8 @@ export default function TableFilterBar({ filters, values, onChange, onReset, res
                 <FilterX size={13} aria-hidden="true" /> Clear
               </button>
             )}
-            {rest.length > 0 && (
+            {actions}
+            {(rest.length > 0 || panelLead) && (
               <button
                 type="button"
                 onClick={() => setOpen((o) => !o)}
@@ -125,8 +153,24 @@ export default function TableFilterBar({ filters, values, onChange, onReset, res
             )}
           </div>
         </div>
+        {chips.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5" data-filter-chips>
+            {chips.map((c) => (
+              <span key={c.key} data-filter-chip={c.key} className="inline-flex items-center gap-1 rounded-full bg-[#0A0082]/5 py-0.5 pl-2.5 pr-1 text-xs font-medium text-[#0A0082] ring-1 ring-inset ring-[#0A0082]/15">
+                {c.label}
+                <button type="button" onClick={c.onRemove} aria-label={`Remove ${c.label}`} className="rounded-full p-0.5 hover:bg-[#0A0082]/10">
+                  <X size={12} aria-hidden="true" />
+                </button>
+              </span>
+            ))}
+            <button type="button" onClick={onReset} className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 hover:text-[#0A0082]">
+              <FilterX size={13} aria-hidden="true" /> Clear all
+            </button>
+          </div>
+        )}
         {open && (
-          <div className={`mt-3 grid grid-cols-1 gap-3 border-t border-gray-100 pt-3 sm:grid-cols-2 lg:grid-cols-4`}>
+          <div className={`mt-3 grid grid-cols-1 gap-3 border-t border-gray-100 pt-3 sm:grid-cols-2 lg:grid-cols-4`} data-filter-panel>
+            {panelLead}
             {rest.map((f) => renderFilter(f, values[f.key], set))}
           </div>
         )}
