@@ -78,7 +78,9 @@ export default function RequestCardForTrip({ tripType, tripId, onStatus }) {
     }
   };
 
-  const rejected = status.stage === "MANAGER_REJECTED";
+  // Rejected by the manager or declined by Finance: a new request goes back to the manager.
+  const rejected = status.stage === "MANAGER_REJECTED" || status.stage === "FINANCE_DECLINED";
+  const rejectedBy = status.stage === "FINANCE_DECLINED" ? "Finance declined" : "Your manager rejected";
   // A reminder only while a request is still waiting; after a rejection a new request goes back to the manager.
   const reminder = !!status.lastRequestedAt && !rejected;
   const withFinance = status.stage === "PENDING_FINANCE";
@@ -95,7 +97,7 @@ export default function RequestCardForTrip({ tripType, tripId, onStatus }) {
   const tooltip = !status.canRequest
     ? status.reason
     : rejected
-      ? `Your manager rejected the last request${status.stageNote ? `: ${status.stageNote}` : "."}`
+      ? `${rejectedBy} the last request${status.stageNote ? `: ${status.stageNote}` : "."}`
       : undefined;
 
   return (
@@ -140,7 +142,7 @@ export default function RequestCardForTrip({ tripType, tripId, onStatus }) {
             )}
             {rejected && (
               <p className="rounded-lg border border-rose-100 bg-rose-50 px-3 py-2 text-xs text-rose-800">
-                Your manager rejected the last request{status.stageNote ? `: ${status.stageNote}` : "."}
+                {rejectedBy} the last request{status.stageNote ? `: ${status.stageNote}` : "."}
               </p>
             )}
             <p>

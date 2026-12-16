@@ -12,7 +12,9 @@ import { corporateCardApi, errorMessage, formatCardDate, formatCardMoney, limitS
  * A card the line was already saved with stays selectable even if it has since been hotlisted (`keepCardId`).
  *
  * The value is two fields, as the API takes them: `method` (employeePaymentMethod) and `cardId` (corporateCardId).
- * `onChange({ method, cardId })` always sends both.
+ * `onChange({ method, cardId, card })` always sends both, plus the chosen card (null when none). `card.defaultCostCenter`
+ * is the cost center its spend defaults to (named card: the holder's home one; pooled card: its own, else the trip's),
+ * for the form to prefill the line's cost center with.
  *
  * Under a chosen card with a trip spending limit: what is left. `amount` in `amountCurrencyCode` warns when this
  * expense would go over (only when that is the limit's currency; a foreign-currency line is checked on review). Over the limit is never blocked, only flagged for review.
@@ -43,7 +45,11 @@ export default function PaymentMethodField({
     touched.current = false;
   }, [expenseDate]);
 
-  const set = (next) => onChange({ method: next.method || "", cardId: next.cardId || "" });
+  const set = (next) => onChange({
+    method: next.method || "",
+    cardId: next.cardId || "",
+    card: next.method === "COMPANY_CARD" && next.cardId ? usable.find((c) => c.cardId === next.cardId) || null : null,
+  });
 
   // Keep the choice consistent with the cards that cover the date.
   useEffect(() => {
@@ -98,14 +104,23 @@ export default function PaymentMethodField({
       >
         <option value="">Select how you paid</option>
         {usable.length > 0 ? (
-          <optgroup label="Company card issued to you">
+          <>
             {method === "COMPANY_CARD" && !cardId && <option value="COMPANY_CARD" disabled>Company card (choose which one)</option>}
-            {usable.map((c) => (
-              <option key={c.cardId} value={`CARD:${c.cardId}`}>
-                Company card · {cardLine(c)}
-              </option>
-            ))}
-          </optgroup>
+            {/* Named and pooled cards in their own groups, so an employee holding both picks the one they used. */}
+            {CARD_GROUPS.map((g) => {
+              const list = usable.filter(g.match);
+              if (!list.length) return null;
+              return (
+                <optgroup key={g.key} label={g.label}>
+                  {list.map((c) => (
+                    <option key={c.cardId} value={`CARD:${c.cardId}`}>
+                      Company card · {cardLine(c)} · {cardKind(c)}
+                    </option>
+                  ))}
+                </optgroup>
+              );
+            })}
+          </>
         ) : (
           <option value="COMPANY_CARD">Company card</option>
         )}
@@ -166,6 +181,21 @@ function LimitHint({ card, amount, savedAmount }) {
   );
 }
 
+const COST_CENTER_SOURCES = {
+  HOME: "your home cost center",
+  CARD: "this card's cost center",
+  TRIP: "the trip's cost center",
+};
+
+/** "Billed to ENG-01 · Engineering, your home cost center." Null when the server worked out none. */
+export function costCenterText(card) {
+  const cc = card?.defaultCostCenter;
+  if (!cc?.costCenterId) return null;
+  const name = [cc.costCenterCode, cc.costCenterName].filter(Boolean).join(" · ");
+  const why = COST_CENTER_SOURCES[cc.source];
+  return `Billed to ${name}${why ? `, ${why}` : ""}.`;
+}
+
 function Hint({ expenseDate, loading, loadError, method, usable, selected, prefilled, heldElsewhere }) {
   const companyCard = method === "COMPANY_CARD";
   const note = <p className="text-[11px] text-gray-500">Company card spend is settled by the company, so it is not added to your reimbursement.</p>;
@@ -193,6 +223,7 @@ function Hint({ expenseDate, loading, loadError, method, usable, selected, prefi
               ? <>Prefilled: the company card issued to you on {formatCardDate(expenseDate)}. Change it if you paid yourself.</>
               : heldText(selected)}
             {tripText(selected) && ` ${tripText(selected)}`}
+            {costCenterText(selected) && ` ${costCenterText(selected)}`}
           </p>
         </div>
         {note}
@@ -221,9 +252,13 @@ function Hint({ expenseDate, loading, loadError, method, usable, selected, prefi
     return <p className="text-[11px] text-gray-500">Choose which of your company cards you used.</p>;
   }
   if (!method && usable.length > 1) {
+    const hasNamed = usable.some(isNamed);
+    const hasPooled = usable.some((c) => !isNamed(c));
     return (
-      <p className="text-[11px] text-gray-500">
-        {usable.length} company cards were issued to you on {formatCardDate(expenseDate)}. Pick the one you used, or how you paid yourself.
+      <p data-card-choice-hint className="text-[11px] text-gray-500">
+        {hasNamed && hasPooled
+          ? <>You hold your named card and a pooled card on {formatCardDate(expenseDate)}. Pick the card you actually paid with, or how you paid yourself.</>
+          : <>{usable.length} company cards were issued to you on {formatCardDate(expenseDate)}. Pick the one you used, or how you paid yourself.</>}
       </p>
     );
   }
@@ -275,6 +310,13 @@ function useUsableCards(reportId, expenseDate, keepCardId) {
 
   return { cards, usable, loading, loadError };
 }
+
+const isNamed = (c) => c?.cardType === "INDIVIDUAL";
+const cardKind = (c) => (isNamed(c) ? "Named card" : "Pooled card");
+const CARD_GROUPS = [
+  { key: "named", label: "Your named card", match: isNamed },
+  { key: "pooled", label: "Pooled cards issued to you", match: (c) => !isNamed(c) },
+];
 
 const cardLine = (c) => `${c.issuingBank} ${c.network} ${c.maskedNumber} (${c.nickname})`;
 

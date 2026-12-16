@@ -85,6 +85,7 @@ import {
 import SummaryPanel from "@/pages/expense-management/components/expense-reports/SummaryPanel";
 import AdvanceLateNote from "@/pages/expense-management/components/expense-reports/AdvanceLateNote";
 import LateSubmissionReasonModal from "@/pages/expense-management/components/expense-reports/LateSubmissionReasonModal";
+import OverLimitReasonModal, { overLimitRowsNeedingReason } from "@/pages/expense-management/components/expense-reports/OverLimitReasonModal";
 import ReportHeroCard from "@/pages/expense-management/components/expense-reports/ReportHeroCard";
 import {
   LineItemAllocationDetails,
@@ -739,14 +740,29 @@ export default function ExpenseReportDetailPage() {
   // Past the deadline the employee submits with a reason for the delay (the backend requires and records it).
   const [lateReasonOpen, setLateReasonOpen] = useState(false);
 
-  const submitNow = (lateSubmissionReason) => {
+  // Company card spend over the trip's limit: the employee says why (asked once per report; the backend requires it).
+  const [overLimitPrompt, setOverLimitPrompt] = useState(null); // { rows, lateSubmissionReason }
+  const [checkingOverLimit, setCheckingOverLimit] = useState(false);
+
+  const submitNow = async ({ lateSubmissionReason, overLimitReason } = {}) => {
     if (deadlineInfo?.isOverdue && !lateSubmissionReason) {
       setLateReasonOpen(true);
       return;
     }
-    submitReport.mutate(lateSubmissionReason ? { reportId, lateSubmissionReason } : reportId, {
+    if (!overLimitReason) {
+      setCheckingOverLimit(true);
+      const overRows = await overLimitRowsNeedingReason(reportId);
+      setCheckingOverLimit(false);
+      if (overRows.length > 0) {
+        setLateReasonOpen(false);
+        setOverLimitPrompt({ rows: overRows, lateSubmissionReason });
+        return;
+      }
+    }
+    submitReport.mutate({ reportId, lateSubmissionReason, overLimitReason }, {
       onSuccess: () => {
         setLateReasonOpen(false);
+        setOverLimitPrompt(null);
         showStatusToast(["AWAITING_CORRECTION", "QUERY_RAISED"].includes(report.reportStatus) ? "Report resubmitted" : "Report submitted for approval", "success");
         fetchReport();
         fetchLineItems();
@@ -1407,9 +1423,17 @@ export default function ExpenseReportDetailPage() {
       <LateSubmissionReasonModal
         isOpen={lateReasonOpen}
         deadline={deadlineInfo?.deadline}
-        submitting={submitReport.isPending}
+        submitting={submitReport.isPending || checkingOverLimit}
         onCancel={() => setLateReasonOpen(false)}
-        onSubmit={(reason) => submitNow(reason)}
+        onSubmit={(reason) => submitNow({ lateSubmissionReason: reason })}
+      />
+
+      <OverLimitReasonModal
+        isOpen={!!overLimitPrompt}
+        rows={overLimitPrompt?.rows || []}
+        submitting={submitReport.isPending}
+        onCancel={() => setOverLimitPrompt(null)}
+        onSubmit={(reason) => submitNow({ lateSubmissionReason: overLimitPrompt?.lateSubmissionReason, overLimitReason: reason })}
       />
 
       <ConfirmationModal
@@ -2601,9 +2625,16 @@ export function LineItemDrawer({
           cardError={formErrors.corporateCardId}
           disabled={submitting}
           selectClassName="sm:text-sm sm:py-2"
-          onChange={({ method, cardId }) => {
-            setFormData((prev) => ({ ...prev, employeePaymentMethod: method, corporateCardId: cardId }));
-            setFormErrors((prev) => ({ ...prev, employeePaymentMethod: "", corporateCardId: "" }));
+          onChange={({ method, cardId, card }) => {
+            // A newly chosen card brings its cost center (named: home; pooled: its own, else the trip's). Editable.
+            const cardCostCenterId = card?.defaultCostCenter?.costCenterId;
+            setFormData((prev) => ({
+              ...prev,
+              employeePaymentMethod: method,
+              corporateCardId: cardId,
+              ...(cardCostCenterId && cardId !== prev.corporateCardId ? { costCenterId: cardCostCenterId } : {}),
+            }));
+            setFormErrors((prev) => ({ ...prev, employeePaymentMethod: "", corporateCardId: "", ...(cardCostCenterId ? { costCenterId: "" } : {}) }));
           }}
         />
 

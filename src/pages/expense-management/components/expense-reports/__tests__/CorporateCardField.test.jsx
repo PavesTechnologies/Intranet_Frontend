@@ -56,7 +56,7 @@ describe("PaymentMethodField", () => {
     myCards.mockResolvedValue([card()]);
     const spy = vi.fn();
     render(<Harness expenseDate="2026-12-05" spy={spy} />);
-    await waitFor(() => expect(spy).toHaveBeenCalledWith({ method: "COMPANY_CARD", cardId: "c1" }));
+    await waitFor(() => expect(spy).toHaveBeenCalledWith(expect.objectContaining({ method: "COMPANY_CARD", cardId: "c1" })));
     expect(myCards).toHaveBeenCalledWith({ reportId: "r1", date: "2026-12-05" });
     expect(select().value).toBe("CARD:c1");
     expect(screen.getByText(/Prefilled: the company card issued to you/)).toBeTruthy();
@@ -80,7 +80,7 @@ describe("PaymentMethodField", () => {
     expect(screen.getByText(/2 company cards were issued to you/)).toBeTruthy();
 
     await userEvent.selectOptions(select(), "CARD:c2");
-    expect(spy).toHaveBeenLastCalledWith({ method: "COMPANY_CARD", cardId: "c2" });
+    expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ method: "COMPANY_CARD", cardId: "c2" }));
   });
 
   it("lets the employee switch away from the prefilled card", async () => {
@@ -89,8 +89,20 @@ describe("PaymentMethodField", () => {
     render(<Harness expenseDate="2026-12-05" spy={spy} />);
     await waitFor(() => expect(select().value).toBe("CARD:c1"));
     await userEvent.selectOptions(select(), "UPI");
-    expect(spy).toHaveBeenLastCalledWith({ method: "UPI", cardId: "" });
+    expect(spy).toHaveBeenLastCalledWith({ method: "UPI", cardId: "", card: null });
     expect(select().value).toBe("UPI");
+  });
+
+  it("passes the chosen card with its default cost center, and says where it bills", async () => {
+    const named = card({
+      cardType: "INDIVIDUAL",
+      defaultCostCenter: { costCenterId: "cc-eng", costCenterCode: "ENG-01", costCenterName: "Engineering", source: "HOME" },
+    });
+    myCards.mockResolvedValue([named]);
+    const spy = vi.fn();
+    render(<Harness expenseDate="2026-12-05" spy={spy} />);
+    await waitFor(() => expect(spy).toHaveBeenCalledWith({ method: "COMPANY_CARD", cardId: "c1", card: named }));
+    expect(screen.getByText(/Billed to ENG-01 · Engineering, your home cost center\./)).toBeTruthy();
   });
 
   it("explains what to do when Company card is chosen but no card was issued that day", async () => {
@@ -98,7 +110,7 @@ describe("PaymentMethodField", () => {
     const spy = vi.fn();
     render(<Harness expenseDate="2026-11-20" initial={{ method: "COMPANY_CARD", cardId: "c1" }} spy={spy} />);
     await waitFor(() => expect(screen.getByText(/No company card was issued to you/)).toBeTruthy());
-    expect(spy).toHaveBeenCalledWith({ method: "COMPANY_CARD", cardId: "" });
+    expect(spy).toHaveBeenCalledWith({ method: "COMPANY_CARD", cardId: "", card: null });
   });
 });
 

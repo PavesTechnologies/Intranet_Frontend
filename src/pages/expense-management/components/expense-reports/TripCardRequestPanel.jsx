@@ -14,8 +14,10 @@ export function describeCardStatus(status) {
   const assigned = !!p.cardLabel;
   const returned = assigned && !!p.returnedOn;
   const rejected = !assigned && status.stage === "MANAGER_REJECTED";
-  // A manager approval is implied once Finance has the request or has assigned the card.
-  const managerApproved = assigned || status.stage === "PENDING_FINANCE";
+  // Approved by the manager, then declined by Finance (e.g. no card free); the employee may ask again.
+  const declined = !assigned && status.stage === "FINANCE_DECLINED";
+  // A manager approval is implied once Finance has the request, declined it or has assigned the card.
+  const managerApproved = assigned || declined || status.stage === "PENDING_FINANCE";
   // Held past the day it was due back to Finance.
   const overdue = assigned && !returned && !!p.expectedReturnDate && String(p.expectedReturnDate) < todayIso();
   const badge = returned
@@ -30,6 +32,11 @@ export function describeCardStatus(status) {
             text: "Assigned",
             cls: "bg-emerald-50 text-emerald-700 ring-emerald-600/20",
           }
+        : declined
+          ? {
+              text: "Declined by Finance",
+              cls: "bg-rose-50 text-rose-700 ring-rose-600/20",
+            }
         : rejected
           ? {
               text: "Rejected",
@@ -50,6 +57,7 @@ export function describeCardStatus(status) {
     assigned,
     returned,
     rejected,
+    declined,
     managerApproved,
     overdue,
     badge,
@@ -68,7 +76,7 @@ export default function TripCardRequestPanel({ status, viewer = "owner", default
   const d = describeCardStatus(status);
   if (!d) return null;
 
-  const { p, currency, assigned, returned, rejected, managerApproved, overdue, badge } = d;
+  const { p, currency, assigned, returned, rejected, declined, managerApproved, overdue, badge } = d;
   const own = viewer === "owner";
   const asked = p.firstRequestedAt != null;
   const limitDiffers =
@@ -105,7 +113,7 @@ export default function TripCardRequestPanel({ status, viewer = "owner", default
               title: "Approved by manager",
               lines: [
                 [p.managerName, day(p.managerDecidedAt)].filter(Boolean).join(" · ") || "Approved",
-                status.stageNote && `“${status.stageNote}”`,
+                !declined && status.stageNote && `“${status.stageNote}”`,
               ],
             }
           : {
@@ -119,7 +127,16 @@ export default function TripCardRequestPanel({ status, viewer = "owner", default
             },
     );
   }
-  if (!rejected) {
+  if (declined) {
+    steps.push({
+      state: "rejected",
+      title: "Declined by Finance",
+      lines: [
+        status.stageNote && `Reason: ${status.stageNote}`,
+        own ? "You can ask again; it goes back to your manager." : "The employee can ask again.",
+      ],
+    });
+  } else if (!rejected) {
     steps.push(
       assigned
         ? {

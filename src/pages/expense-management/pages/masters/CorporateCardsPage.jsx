@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import Select from "react-select";
 import {
@@ -16,9 +17,11 @@ import {
   Info,
   Link2,
   Lock,
+  MoreHorizontal,
   Pencil,
   Plus,
   RotateCcw,
+  Search,
   ShieldAlert,
   Trash2,
   UserCheck,
@@ -48,7 +51,6 @@ import {
   formatCardMoney,
   limitStatus,
   parseCardAmount,
-  requestSentMessage,
   todayIso,
   TRIP_TYPE_LABELS,
   tripDates,
@@ -69,6 +71,7 @@ import {
   TakenBackNotAssignedError,
   validate,
 } from "./cardRequestAssign";
+import DeclineCardRequestModal from "./DeclineCardRequestModal";
 
 /**
  * Corporate Cards.
@@ -104,6 +107,15 @@ const emptyCardForm = {
   currencyId: "",
   creditLimit: "",
   notes: "",
+  costCenterId: "",
+};
+
+/** Where a card's spend is charged, as one short line for the card list. */
+const cardCostCenterText = (card) => {
+  const cc = card.costCenter;
+  if (card.cardType === "INDIVIDUAL" || cc?.source === "HOME") return "Cost center: cardholder's home cost center";
+  if (cc?.costCenterId) return `Cost center: ${[cc.costCenterCode, cc.costCenterName].filter(Boolean).join(" · ")}`;
+  return "Cost center: the trip's cost center";
 };
 
 const pillClass = "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset";
@@ -117,11 +129,59 @@ const StatusPill = ({ status }) => (
   </span>
 );
 
+/** The card scheme's mark, drawn in its own colours. Unknown schemes fall back to a plain card icon. */
+const NetworkMark = ({ network, size }) => {
+  const small = size === "sm";
+  switch (network) {
+    case "VISA":
+      return <span className={`font-black italic leading-none tracking-tight text-[#1a1f71] ${small ? "text-[9px]" : "text-[12px]"}`}>VISA</span>;
+    case "MASTERCARD": {
+      const d = small ? "h-3 w-3" : "h-[15px] w-[15px]";
+      return (
+        <span className="flex items-center">
+          <span className={`${d} rounded-full bg-[#eb001b]`} />
+          <span className={`${d} -ml-1.5 rounded-full bg-[#f79e1b] mix-blend-multiply`} />
+        </span>
+      );
+    }
+    case "RUPAY":
+      return (
+        <span className={`font-extrabold italic leading-none tracking-tight ${small ? "text-[8px]" : "text-[10px]"}`}>
+          <span className="text-[#1b3a6b]">Ru</span><span className="text-[#f37021]">Pay</span>
+        </span>
+      );
+    case "AMEX":
+      return (
+        <span className={`rounded-[3px] bg-[#016fd0] px-1 py-px font-extrabold leading-none tracking-tight text-white ${small ? "text-[7px]" : "text-[8px]"}`}>
+          AMEX
+        </span>
+      );
+    case "DINERS":
+      return <span className={`font-bold leading-none text-[#0079be] ${small ? "text-[7px]" : "text-[9px]"}`}>Diners</span>;
+    default:
+      return <CreditCard size={small ? 13 : 16} className="text-gray-400" />;
+  }
+};
+
+/** A small white badge with the card scheme's logo. Greyed out when the card is hotlisted or cancelled. */
+const CardThumb = ({ card, size = "md" }) => {
+  const inactive = card.status === "CLOSED" || card.status === "BLOCKED" || (card.cardStatus && card.cardStatus !== "ACTIVE");
+  return (
+    <span
+      className={`flex shrink-0 items-center justify-center rounded-md border border-gray-200 bg-white shadow-sm ${
+        size === "sm" ? "h-6 w-10" : "h-8 w-12"
+      } ${inactive ? "opacity-50 grayscale" : ""}`}
+      title={CARD_NETWORKS.find((n) => n.value === card.network)?.label || card.network || "Card"}
+      aria-hidden="true"
+    >
+      <NetworkMark network={card.network} size={size} />
+    </span>
+  );
+};
+
 const CardIdentity = ({ card }) => (
   <div className="flex min-w-[220px] items-center gap-3 text-left">
-    <div className="flex h-9 w-14 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-[#0a174e] to-indigo-600 text-white shadow-sm">
-      <CreditCard size={16} />
-    </div>
+    <CardThumb card={card} />
     <div className="min-w-0">
       <p className="truncate font-semibold text-[#0a174e]">{card.nickname}</p>
       <p className="truncate text-xs text-gray-500">
@@ -159,17 +219,6 @@ const HolderTrip = ({ holder }) => {
   );
 };
 
-/** Under the card: everything ever charged on it. Nothing when it was never used. */
-const CardSpendTotal = ({ spend }) => {
-  if (!spend || !spend.lineCount) return null;
-  return (
-    <p className="mt-1 text-[11px] text-gray-500" title="Every expense ever charged on this card, across all cardholders">
-      Total spent <b className="tabular-nums text-gray-800">{formatAmount(spend.total, spend.currencyCode)}</b>
-      {" "}· {spend.lineCount} expense{spend.lineCount === 1 ? "" : "s"}
-    </p>
-  );
-};
-
 /**
  * Under the holder: what they charged on the card during this holding, against the spending limit when one is set
  * (red once over it: never blocked, only shown).
@@ -200,6 +249,163 @@ const HolderSpend = ({ spend, limit }) => {
     </p>
   );
 };
+
+const STAT_TONES = {
+  indigo: "bg-indigo-100 text-indigo-700",
+  emerald: "bg-emerald-100 text-emerald-700",
+  sky: "bg-sky-100 text-sky-700",
+  amber: "bg-amber-100 text-amber-700",
+  red: "bg-red-100 text-red-700",
+  gray: "bg-gray-100 text-gray-500",
+};
+
+/** A count in the header strip; clicking it (when it filters the list) jumps to that filter. */
+const StatTile = ({ label, value, icon: Icon, tone = "gray", onClick }) => {
+  const Tag = onClick ? "button" : "div";
+  return (
+    <Tag
+      {...(onClick ? { type: "button", onClick } : {})}
+      className={`flex items-center gap-3 px-4 py-3 text-left sm:px-5 ${onClick ? "transition hover:bg-white" : ""}`}
+    >
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${STAT_TONES[tone] || STAT_TONES.gray}`}>
+        <Icon size={17} aria-hidden="true" />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-xl font-bold leading-tight tabular-nums text-[#0a174e]">{value}</span>
+        <span className="block truncate text-xs font-medium text-gray-500">{label}</span>
+      </span>
+    </Tag>
+  );
+};
+
+const SectionHeader = ({ icon: Icon, title, subtitle, badge }) => (
+  <div className="flex items-start gap-3">
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700">
+      <Icon size={17} aria-hidden="true" />
+    </span>
+    <div className="min-w-0">
+      <h2 className="flex flex-wrap items-center gap-2 text-base font-bold text-[#0a174e]">{title}{badge}</h2>
+      {subtitle && <p className="mt-0.5 text-xs text-gray-500">{subtitle}</p>}
+    </div>
+  </div>
+);
+
+const initials = (name) =>
+  String(name || "?").trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("") || "?";
+
+const Avatar = ({ name }) => (
+  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-100 to-indigo-200 text-sm font-bold text-indigo-800" aria-hidden="true">
+    {initials(name)}
+  </span>
+);
+
+/** One line under the cardholder in the card list: spent so far, against the limit when one is set (red once over). */
+const CompactSpend = ({ spend, limit }) => {
+  if (!spend) return null;
+  const n = spend.holderLineCount || 0;
+  const status = limitStatus({ spendLimit: limit, spent: spend.holderTotal, currencyCode: spend.currencyCode });
+  const pct = status && status.limit > 0 ? Math.min(100, Math.round((status.used / status.limit) * 100)) : null;
+  return (
+    <div className="mt-0.5 flex items-center gap-2 text-gray-500" title={status?.text}>
+      <span className={status?.isOver ? "font-semibold text-red-600" : ""}>
+        <b className={`tabular-nums ${status?.isOver ? "" : "text-gray-800"}`}>{formatAmount(spend.holderTotal, spend.currencyCode)}</b>
+        {status && <> of {formatAmount(limit, spend.currencyCode)}</>}
+        {" "}· {n} exp.
+      </span>
+      {pct !== null && (
+        <span className="h-1 w-14 shrink-0 overflow-hidden rounded-full bg-gray-200" aria-hidden="true">
+          <span className={`block h-full rounded-full ${status.isOver ? "bg-red-500" : pct >= 80 ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${Math.max(pct, 2)}%` }} />
+        </span>
+      )}
+    </div>
+  );
+};
+
+const MENU_TONES = { red: "text-red-600 hover:bg-red-50", amber: "text-amber-700 hover:bg-amber-50", emerald: "text-emerald-700 hover:bg-emerald-50" };
+
+/**
+ * "More actions" menu for a card row. Rendered in a portal with fixed position so the table's horizontal scroll
+ * container does not clip it; flips upwards near the bottom of the window.
+ */
+function RowMenu({ items, label }) {
+  const [pos, setPos] = useState(null);
+  const btnRef = React.useRef(null);
+  const menuRef = React.useRef(null);
+  const close = useCallback(() => setPos(null), []);
+
+  const open = () => {
+    const r = btnRef.current.getBoundingClientRect();
+    const estHeight = items.length * 36 + 12;
+    const up = r.bottom + estHeight > window.innerHeight - 8;
+    setPos({ right: window.innerWidth - r.right, ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) });
+  };
+
+  useEffect(() => {
+    if (!pos) return undefined;
+    const onDown = (e) => {
+      if (!menuRef.current?.contains(e.target) && !btnRef.current?.contains(e.target)) close();
+    };
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [pos, close]);
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        aria-label={label}
+        title="More actions"
+        aria-haspopup="menu"
+        aria-expanded={!!pos}
+        onClick={() => (pos ? close() : open())}
+        className={`inline-flex h-8 w-8 items-center justify-center rounded-md border transition ${
+          pos ? "border-gray-300 bg-gray-100 text-gray-800" : "border-gray-200 bg-white text-gray-500 hover:bg-gray-50 hover:text-gray-800"
+        }`}
+      >
+        <MoreHorizontal size={16} />
+      </button>
+      {pos && createPortal(
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label={label}
+          style={{ position: "fixed", right: pos.right, top: pos.top, bottom: pos.bottom }}
+          className="z-[1000] min-w-[200px] rounded-lg border border-gray-200 bg-white py-1 shadow-lg"
+        >
+          {items.map((it, i) => (
+            <React.Fragment key={it.label}>
+              {it.divider && i > 0 && <div className="my-1 border-t border-gray-100" />}
+              <button
+                type="button"
+                role="menuitem"
+                disabled={it.disabled}
+                title={it.title}
+                onClick={() => { close(); it.onClick(); }}
+                className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                  MENU_TONES[it.tone] || "text-gray-700 hover:bg-gray-50"
+                }`}
+              >
+                <it.icon size={15} className="shrink-0" aria-hidden="true" />
+                {it.label}
+              </button>
+            </React.Fragment>
+          ))}
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+}
 
 const IconAction = ({ title, onClick, className, children, disabled }) => (
   <button
@@ -280,17 +486,20 @@ export default function CorporateCardsPage() {
   // Employees' card requests waiting for a card (Admin / Finance / Finance Executive).
   const [pendingRequests, setPendingRequests] = useState([]);
   const [requestsLoaded, setRequestsLoaded] = useState(false);
+  // Requests still with the reporting manager: shown read only, so Finance sees what is coming.
+  const [awaitingManager, setAwaitingManager] = useState([]);
   const loadRequests = useCallback(async () => {
     if (!canAssign) return;
-    try {
-      const data = await corporateCardApi.pendingRequests();
-      setPendingRequests(Array.isArray(data) ? data : []);
-    } catch {
-      setPendingRequests([]);
-    } finally {
-      setRequestsLoaded(true);
-    }
+    const [pending, awaiting] = await Promise.all([
+      corporateCardApi.pendingRequests().catch(() => []),
+      corporateCardApi.awaitingManagerRequests().catch(() => []),
+    ]);
+    setPendingRequests(Array.isArray(pending) ? pending : []);
+    setAwaitingManager(Array.isArray(awaiting) ? awaiting : []);
+    setRequestsLoaded(true);
   }, [canAssign]);
+  // The approved request Finance is declining (reason required; the employee is told).
+  const [requestToDecline, setRequestToDecline] = useState(null);
 
   // The waiting request whose assign dialog is open.
   const [requestToAssign, setRequestToAssign] = useState(null);
@@ -447,32 +656,52 @@ export default function CorporateCardsPage() {
     <div className="space-y-4">
       <Breadcrumb items={breadcrumbs} />
 
-      <div className="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5 lg:flex-row lg:items-center lg:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-xl font-bold text-[#0a174e]">Corporate Cards</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            {canManage
-              ? "Onboard company cards, issue them to cardholders and record their return. Card spend is settled by the company and never reimbursed."
-              : canAssign
-                ? "Every company card and its cardholder. You can onboard, edit, issue, return, hotlist and reactivate cards; only Admin and Finance can cancel or delete them."
-                : canViewAll
-                ? "Every company card and its cardholder. Only Admin and Finance can change cards."
-                : "The company cards issued to you. Choose one under “How did you pay?” when you add a company-card expense."}
-          </p>
-          {canViewAll && <HowItWorks />}
+      <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+        <div className="flex flex-col gap-4 p-4 sm:p-5 lg:flex-row lg:items-start lg:justify-between">
+          <div className="flex min-w-0 items-start gap-3.5">
+            <span className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#0a174e] to-indigo-600 text-white shadow-sm sm:flex">
+              <CreditCard size={20} />
+            </span>
+            <div className="min-w-0">
+              <h1 className="text-xl font-bold text-[#0a174e]">Corporate Cards</h1>
+              <p className="mt-0.5 max-w-3xl text-sm text-gray-500">
+                {canManage
+                  ? "Onboard company cards, issue them to cardholders and record their return. Card spend is settled by the company and never reimbursed."
+                  : canAssign
+                    ? "Every company card and its cardholder. You can onboard, edit, issue, return, hotlist and reactivate cards; only Admin and Finance can cancel or delete them."
+                    : canViewAll
+                    ? "Every company card and its cardholder. Only Admin and Finance can change cards."
+                    : "The company cards issued to you. Choose one under “How did you pay?” when you add a company-card expense."}
+              </p>
+              {canViewAll && <HowItWorks />}
+            </div>
+          </div>
+          {canAdd && (
+            <Button onClick={() => setCardModal({ card: null })} variant="primary" size="medium" className="w-full shrink-0 whitespace-nowrap shadow-sm sm:w-auto">
+              <Plus size={16} /> Onboard card
+            </Button>
+          )}
         </div>
-        {canAdd && (
-          <Button onClick={() => setCardModal({ card: null })} variant="primary" size="medium" className="w-full whitespace-nowrap shadow-sm sm:w-auto">
-            <Plus size={16} /> Onboard card
-          </Button>
+        {canViewAll && !loading && (
+          <div className="grid grid-cols-2 divide-x divide-y divide-gray-100 border-t border-gray-100 bg-gray-50/50 sm:grid-cols-3 sm:divide-y-0 lg:grid-cols-5">
+            <StatTile label="Total cards" value={stats.ALL} icon={CreditCard} tone="indigo" onClick={() => setFilter("ALL")} />
+            <StatTile label="Available" value={stats.AVAILABLE} icon={CheckCircle2} tone="emerald" onClick={() => setFilter("AVAILABLE")} />
+            <StatTile label="With cardholders" value={stats.ASSIGNED} icon={UserCheck} tone="sky" onClick={() => setFilter("ASSIGNED")} />
+            <StatTile label="Overdue" value={stats.OVERDUE} icon={Clock} tone={stats.OVERDUE > 0 ? "red" : "gray"} onClick={() => setFilter("OVERDUE")} />
+            {canAssign && (
+              <StatTile label="Requests waiting" value={pendingRequests.length} icon={Users} tone={pendingRequests.length > 0 ? "amber" : "gray"} />
+            )}
+          </div>
         )}
       </div>
 
       {canAssign && (
         <CardRequestsPanel
           requests={pendingRequests}
+          awaitingManager={awaitingManager}
           cards={cards}
           onAssign={openRequest}
+          onDecline={setRequestToDecline}
           onReturn={setUnassignCard}
           canAssign={canAssign}
           version={historyVersion}
@@ -481,9 +710,10 @@ export default function CorporateCardsPage() {
       )}
 
       {canViewAll && (
-        <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-          <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter cards">
+        <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+          <SectionHeader icon={CreditCard} title="All cards" subtitle="Every company card, who holds it now, and what you can do with it. Click a row to see its issuance history." />
+          <div className="mb-4 mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap gap-1 rounded-xl bg-gray-100 p-1" role="tablist" aria-label="Filter cards">
               {FILTERS.map((f) => {
                 const count = stats[f.key];
                 const alert = f.key === "OVERDUE" && count > 0;
@@ -494,23 +724,29 @@ export default function CorporateCardsPage() {
                     role="tab"
                     aria-selected={filter === f.key}
                     onClick={() => setFilter(f.key)}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
-                      filter === f.key ? "bg-[#0a174e] text-white" : alert ? "bg-red-50 text-red-700 hover:bg-red-100" : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      filter === f.key ? "bg-white text-[#0a174e] shadow-sm" : alert ? "text-red-700 hover:bg-red-50" : "text-gray-600 hover:bg-white/60 hover:text-gray-900"
                     }`}
                   >
                     {f.label}
-                    <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${filter === f.key ? "bg-white/20" : "bg-white"}`}>{count}</span>
+                    <span className={`min-w-[1.25rem] rounded-full px-1.5 text-center text-[10px] tabular-nums ${
+                      filter === f.key ? "bg-[#0a174e] text-white" : alert ? "bg-red-100 text-red-700" : "bg-gray-200/80 text-gray-600"
+                    }`}>{count}</span>
                   </button>
                 );
               })}
             </div>
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by card name, issuing bank, last 4 digits or cardholder..."
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-[#0A0082] focus:ring-2 focus:ring-[#0A0082]/20 lg:max-w-sm"
-            />
+            <div className="relative w-full lg:max-w-sm">
+              <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search card, bank, last 4 digits or cardholder"
+                aria-label="Search cards"
+                className="w-full rounded-lg border border-gray-300 py-2 pl-9 pr-3 text-sm outline-none focus:border-[#0A0082] focus:ring-2 focus:ring-[#0A0082]/20"
+              />
+            </div>
           </div>
 
           {loading ? (
@@ -523,175 +759,166 @@ export default function CorporateCardsPage() {
                 : "Try another filter or search."}
             />
           ) : (
-            <div className="w-full overflow-x-auto rounded-lg border border-gray-100">
+            <div className="w-full overflow-x-auto rounded-xl border border-gray-200">
               <table className="min-w-full divide-y divide-gray-100 text-sm">
                 <thead className="bg-gray-50 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500">
                   <tr>
-                    <th className="px-3 py-2.5">Card</th>
-                    <th className="px-3 py-2.5">Card type</th>
-                    <th className="px-3 py-2.5">Cardholder</th>
-                    <th className="px-3 py-2.5">Status</th>
-                    <th className="px-3 py-2.5 text-right">Actions</th>
+                    <th className="px-4 py-2.5">Card</th>
+                    <th className="px-4 py-2.5">Cardholder</th>
+                    <th className="px-4 py-2.5">Status</th>
+                    <th className="px-4 py-2.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 bg-white">
                   {visibleCards.map((card) => {
                     const expanded = expandedId === card.cardId;
                     const toggle = () => setExpandedId(expanded ? null : card.cardId);
-                    const awaitingReturn = !!card.currentHolder?.handBackReportedAt;
+                    const holder = card.currentHolder;
+                    const awaitingReturn = !!holder?.handBackReportedAt;
                     // The holder asked for a card for another trip: this card can move to it (highlighted).
-                    const movableRequest = card.status === "ACTIVE" && !isNamedCard(card) && card.currentHolder
-                      ? requestsByEmployee.get(card.currentHolder.employeeId) || null
+                    const movableRequest = card.status === "ACTIVE" && !isNamedCard(card) && holder
+                      ? requestsByEmployee.get(holder.employeeId) || null
                       : null;
+
+                    // One main action per row; everything else goes in the "more" menu.
+                    let primary = null;
+                    if (canAssign && holder && awaitingReturn) {
+                      primary = (
+                        <Button type="button" variant="primary" size="small"
+                          className="h-8 whitespace-nowrap border-amber-500 !bg-amber-500 px-3 text-xs text-white hover:!bg-amber-600"
+                          onClick={() => setUnassignCard(card)}
+                          title="The cardholder says they returned the card. Check you have it, then record the return.">
+                          <UserMinus size={14} /> Confirm return
+                        </Button>
+                      );
+                    } else if (canAssign && movableRequest) {
+                      primary = (
+                        <Button type="button" variant="primary" size="small" className="h-8 whitespace-nowrap px-3 text-xs"
+                          onClick={() => openRequest(movableRequest, card.cardId)}
+                          title={`Move this card to ${movableRequest.title}: the current holding is closed today and the card is issued again to ${holder.employeeName || holder.employeeId} for the requested trip.`}>
+                          <ArrowLeftRight size={14} /> Move to trip
+                        </Button>
+                      );
+                    } else if (canAssign && card.status === "ACTIVE" && !holder) {
+                      primary = (
+                        <Button type="button" variant="primary" size="small" className="h-8 whitespace-nowrap px-3 text-xs" onClick={() => setAssignCard(card)}>
+                          <UserCheck size={14} /> Issue
+                        </Button>
+                      );
+                    } else if (canAssign && holder) {
+                      primary = (
+                        <Button type="button" variant="outline" size="small" className="h-8 whitespace-nowrap px-3 text-xs" onClick={() => setUnassignCard(card)}>
+                          <UserMinus size={14} /> Return
+                        </Button>
+                      );
+                    }
+
+                    const menu = [
+                      canAssign && holder && (awaitingReturn || movableRequest) && { label: "Record return", icon: UserMinus, onClick: () => setUnassignCard(card) },
+                      canAssign && holder && !isNamedCard(card) && !movableRequest && { label: holder.trip ? "Change trip" : "Link trip", icon: Link2, onClick: () => setLinkTripCard(card) },
+                      canAssign && holder && { label: holder.spendLimit != null ? "Change spending limit" : "Set spending limit", icon: Gauge, onClick: () => setLimitCard(card) },
+                      canAssign && card.status !== "CLOSED" && { label: "Edit card", icon: Pencil, onClick: () => setCardModal({ card }) },
+                      canHotlist && card.status === "ACTIVE" && { label: "Hotlist (lost / stolen)", icon: Ban, tone: "amber", onClick: () => setStatusChange({ card, status: "BLOCKED" }), divider: true },
+                      canHotlist && card.status === "BLOCKED" && { label: "Reactivate card", icon: RotateCcw, tone: "emerald", onClick: () => setStatusChange({ card, status: "ACTIVE" }), divider: true },
+                      canManage && card.status !== "CLOSED" && {
+                        label: "Cancel card", icon: Lock, disabled: !!holder, onClick: () => setStatusChange({ card, status: "CLOSED" }),
+                        title: holder ? "Record the card's return before cancelling it" : "Cancel card permanently",
+                      },
+                      canManage && card.status !== "CLOSED" && { label: "Delete card", icon: Trash2, tone: "red", title: "Only if never issued or used", onClick: () => setDeleteCard(card) },
+                    ].filter(Boolean);
+
+                    const cardType = CARD_TYPES.find((t) => t.value === card.cardType)?.label || card.cardType;
                     return (
                     <React.Fragment key={card.cardId}>
                     <tr
-                      className={`cursor-pointer align-middle ${
+                      className={`cursor-pointer align-middle transition-colors ${
                         expanded ? "bg-indigo-50/40"
-                          : awaitingReturn ? "bg-amber-50/70 hover:bg-amber-50"
-                            : movableRequest ? "bg-indigo-50/60 hover:bg-indigo-50"
-                              : "hover:bg-gray-50/60"
+                          : awaitingReturn ? "bg-amber-50/60 hover:bg-amber-50"
+                            : movableRequest ? "bg-indigo-50/40 hover:bg-indigo-50/70"
+                              : "hover:bg-gray-50"
                       }`}
                       onClick={(e) => { if (!e.target.closest("button, a, input")) toggle(); }}
                       aria-expanded={expanded}
                     >
-                      <td className={`px-3 py-3 ${awaitingReturn ? "shadow-[inset_4px_0_0_0_#f59e0b]" : movableRequest ? "shadow-[inset_4px_0_0_0_#4f46e5]" : ""}`}>
-                        <div className="flex items-center gap-2">
+                      <td className={`px-4 py-2.5 ${awaitingReturn ? "shadow-[inset_3px_0_0_0_#f59e0b]" : movableRequest ? "shadow-[inset_3px_0_0_0_#4f46e5]" : ""}`}>
+                        <div className="flex items-center gap-2.5">
                           <button
                             type="button"
                             onClick={toggle}
                             aria-label={expanded ? "Hide issuance history" : "Show issuance history"}
                             title={expanded ? "Hide issuance history" : "Show issuance history"}
-                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-gray-500 hover:bg-gray-100"
+                            className="-ml-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-gray-400 hover:bg-gray-100 hover:text-gray-700"
                           >
-                            {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                            {expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                           </button>
+                          <CardThumb card={card} />
                           <div className="min-w-0">
-                            <CardIdentity card={card} />
-                            <CardSpendTotal spend={card.spend} />
+                            <p className="flex items-center gap-1.5 truncate font-semibold text-[#0a174e]">
+                              {card.nickname}
+                              <span className="rounded bg-gray-100 px-1.5 py-px text-[10px] font-medium text-gray-500">{cardType}</span>
+                            </p>
+                            <p className="truncate text-xs text-gray-500">
+                              {card.issuingBank} · {card.network} · <span className="font-mono">{card.maskedNumber}</span>
+                              {card.spend?.lineCount > 0 && (
+                                <span title="Every expense ever charged on this card, across all cardholders">
+                                  {" "}· {formatAmount(card.spend.total, card.spend.currencyCode)} spent
+                                </span>
+                              )}
+                            </p>
+                            <p className="truncate text-[11px] text-gray-400">{cardCostCenterText(card)}</p>
                           </div>
                         </div>
                       </td>
-                      <td className="px-3 py-3 text-xs text-gray-600">
-                        {CARD_TYPES.find((t) => t.value === card.cardType)?.label || card.cardType}
-                      </td>
-                      <td className="px-3 py-3">
-                        {card.currentHolder ? (
-                          <div className="text-xs">
-                            <p className="font-semibold text-gray-800">{card.currentHolder.employeeName || card.currentHolder.employeeId}</p>
-                            <p className="text-gray-500">Issued {formatCardDate(card.currentHolder.assignedFrom)}</p>
-                            <HolderTrip holder={card.currentHolder} />
-                            <HolderSpend spend={card.spend} limit={card.currentHolder.spendLimit} />
+                      <td className="px-4 py-2.5">
+                        {holder ? (
+                          <div className="min-w-0 max-w-[340px] text-xs">
+                            <p className="truncate text-sm font-semibold text-gray-800">{holder.employeeName || holder.employeeId}</p>
+                            <p className="truncate text-gray-500">
+                              {holder.trip && (
+                                <span className="text-indigo-700" title={`${tripTitle(holder.trip)} ${tripDates(holder.trip)}`}>{tripTitle(holder.trip)} · </span>
+                              )}
+                              {holder.expectedReturnDate ? (
+                                <span className={holder.overdue ? "font-semibold text-red-600" : ""}>
+                                  {holder.overdue ? "Overdue since " : "Due "}{formatCardDate(holder.expectedReturnDate)}
+                                </span>
+                              ) : (
+                                <>Issued {formatCardDate(holder.assignedFrom)}</>
+                              )}
+                            </p>
+                            <CompactSpend spend={card.spend} limit={holder.spendLimit} />
+                            {awaitingReturn && (
+                              <p className="mt-0.5 inline-flex items-center gap-1 font-medium text-amber-700">
+                                <CheckCircle2 size={12} /> Cardholder says returned on {formatCardDate(String(holder.handBackReportedAt).slice(0, 10))}
+                              </p>
+                            )}
                             {movableRequest && (
-                              <p
-                                className="mt-1 inline-flex max-w-[260px] items-center gap-1 rounded bg-indigo-100 px-1.5 py-0.5 font-semibold text-indigo-800 ring-1 ring-inset ring-indigo-600/20"
-                                title={`${movableRequest.title} · ${formatCardDate(movableRequest.startDate)} – ${formatCardDate(movableRequest.endDate)}`}
-                              >
+                              <p className="mt-0.5 flex items-center gap-1 truncate font-medium text-indigo-700"
+                                title={`${movableRequest.title} · ${formatCardDate(movableRequest.startDate)} – ${formatCardDate(movableRequest.endDate)}`}>
                                 <ArrowLeftRight size={12} className="shrink-0" />
-                                <span className="truncate">Card requested for {movableRequest.title}</span>
+                                <span className="truncate">Wants it for {withoutReference(movableRequest.title)}</span>
                               </p>
                             )}
                           </div>
                         ) : (
-                          <span className="text-xs text-gray-400">{card.status === "ACTIVE" ? "In Finance custody (unissued)" : "—"}</span>
+                          <span className="text-xs text-gray-400">{card.status === "ACTIVE" ? "In Finance custody" : "—"}</span>
                         )}
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-4 py-2.5">
                         <StatusPill status={card.status} />
                         {card.statusReason && card.status !== "ACTIVE" && (
-                          <p className="mt-1 max-w-[180px] truncate text-[11px] text-gray-400" title={card.statusReason}>{card.statusReason}</p>
+                          <p className="mt-0.5 max-w-[160px] truncate text-[11px] text-gray-400" title={card.statusReason}>{card.statusReason}</p>
                         )}
                       </td>
-                      <td className="px-3 py-3">
-                        <div className="flex items-center justify-end gap-1">
-                          {canAssign && card.status === "ACTIVE" && !card.currentHolder && (
-                            <Button type="button" variant="primary" size="small" className="h-8 whitespace-nowrap px-2.5 text-xs" onClick={() => setAssignCard(card)}>
-                              <UserCheck size={14} /> Issue
-                            </Button>
-                          )}
-                          {canAssign && movableRequest && (
-                            <Button
-                              type="button"
-                              variant="primary"
-                              size="small"
-                              className="h-8 whitespace-nowrap px-2.5 text-xs"
-                              onClick={() => openRequest(movableRequest, card.cardId)}
-                              title={`Move this card to ${movableRequest.title}: the current holding is closed today and the card is issued again to ${card.currentHolder.employeeName || card.currentHolder.employeeId} for the requested trip.`}
-                            >
-                              <ArrowLeftRight size={14} /> Move to requested trip
-                            </Button>
-                          )}
-                          {canAssign && card.currentHolder && !isNamedCard(card) && !movableRequest && (
-                            <Button type="button" variant="outline" size="small" className="h-8 whitespace-nowrap px-2.5 text-xs" onClick={() => setLinkTripCard(card)}>
-                              <Link2 size={14} /> {card.currentHolder.trip ? "Change trip" : "Link trip"}
-                            </Button>
-                          )}
-                          {canAssign && card.currentHolder && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="small"
-                              className="h-8 whitespace-nowrap px-2.5 text-xs"
-                              onClick={() => setLimitCard(card)}
-                              title="Change the spending limit for this holding"
-                            >
-                              <Gauge size={14} /> {card.currentHolder.spendLimit != null ? "Limit" : "Set limit"}
-                            </Button>
-                          )}
-                          {canAssign && card.currentHolder && (
-                            awaitingReturn ? (
-                              <Button
-                                type="button"
-                                variant="primary"
-                                size="small"
-                                className="h-8 whitespace-nowrap border-amber-500 !bg-amber-500 px-2.5 text-xs text-white hover:!bg-amber-600"
-                                onClick={() => setUnassignCard(card)}
-                                title="The cardholder says they returned the card. Check you have it, then record the return."
-                              >
-                                <UserMinus size={14} /> Confirm return
-                              </Button>
-                            ) : (
-                              <Button type="button" variant="outline" size="small" className="h-8 whitespace-nowrap px-2.5 text-xs" onClick={() => setUnassignCard(card)}>
-                                <UserMinus size={14} /> Return
-                              </Button>
-                            )
-                          )}
-                          {canAssign && card.status !== "CLOSED" && (
-                            <IconAction title="Edit card" onClick={() => setCardModal({ card })} className="text-blue-600 hover:bg-blue-50">
-                              <Pencil size={16} />
-                            </IconAction>
-                          )}
-                          {canHotlist && card.status === "ACTIVE" && (
-                            <IconAction title="Hotlist card (lost, stolen or misused)" onClick={() => setStatusChange({ card, status: "BLOCKED" })} className="text-amber-600 hover:bg-amber-50">
-                              <Ban size={16} />
-                            </IconAction>
-                          )}
-                          {canHotlist && card.status === "BLOCKED" && (
-                            <IconAction title="Reactivate card" onClick={() => setStatusChange({ card, status: "ACTIVE" })} className="text-emerald-600 hover:bg-emerald-50">
-                              <RotateCcw size={16} />
-                            </IconAction>
-                          )}
-                          {canManage && card.status !== "CLOSED" && (
-                            <IconAction
-                              title={card.currentHolder ? "Record the card's return before cancelling it" : "Cancel card permanently"}
-                              disabled={!!card.currentHolder}
-                              onClick={() => setStatusChange({ card, status: "CLOSED" })}
-                              className="text-gray-600 hover:bg-gray-100"
-                            >
-                              <Lock size={16} />
-                            </IconAction>
-                          )}
-                          {canManage && card.status !== "CLOSED" && (
-                            <IconAction title="Delete card (only if never issued or used)" onClick={() => setDeleteCard(card)} className="text-red-600 hover:bg-red-50">
-                              <Trash2 size={16} />
-                            </IconAction>
-                          )}
+                      <td className="px-4 py-2.5">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {primary}
+                          {menu.length > 0 && <RowMenu items={menu} label={`More actions for ${card.nickname}`} />}
                         </div>
                       </td>
                     </tr>
                     {expanded && (
                       <tr className="bg-indigo-50/20">
-                        <td colSpan={5} className="px-4 pb-4 pt-1">
+                        <td colSpan={4} className="px-4 pb-4 pt-1">
                           <AssignmentHistory card={card} version={historyVersion} />
                         </td>
                       </tr>
@@ -703,7 +930,7 @@ export default function CorporateCardsPage() {
               </table>
             </div>
           )}
-        </div>
+        </section>
       )}
 
       {isManager && (
@@ -736,6 +963,7 @@ export default function CorporateCardsPage() {
       {assignCard && (
         <AssignModal
           card={assignCard}
+          cards={cards}
           onClose={() => setAssignCard(null)}
           onSaved={() => { setAssignCard(null); refreshAll(); }}
         />
@@ -750,6 +978,13 @@ export default function CorporateCardsPage() {
           onClose={() => setRequestToAssign(null)}
           onCardsChanged={refreshAll}
           onSaved={() => { setRequestToAssign(null); refreshAll(); }}
+        />
+      )}
+      {requestToDecline && (
+        <DeclineCardRequestModal
+          request={requestToDecline}
+          onClose={() => setRequestToDecline(null)}
+          onDeclined={() => { setRequestToDecline(null); refreshAll(); }}
         />
       )}
       {linkTripCard && (
@@ -786,6 +1021,7 @@ const REQUEST_KIND_LABELS = { UPCOMING_TRIP: "Upcoming trip", CASH_ADVANCE: "Cas
 
 const FINANCE_TABS = [
   { key: "pending", label: "Pending", icon: Clock },
+  { key: "manager", label: "With manager", icon: Users },
   { key: "active", label: "Actively used", icon: CreditCard },
   { key: "returned", label: "Returned", icon: History },
 ];
@@ -807,10 +1043,11 @@ function issuedCardStatus(holder) {
 }
 
 /**
- * Finance: card requests in three tabs - Pending (requests waiting for a card; "Issue card"), Actively used (cards with a
- * cardholder now; "Record return") and Returned (past issues across every card, loaded when the tab is opened).
+ * Finance: card requests in four tabs - Pending (approved by the manager, waiting for a card; "Issue card" or
+ * "Decline"), With manager (not yet approved; read only), Actively used (cards with a cardholder now; "Record return")
+ * and Returned (past issues across every card, loaded when the tab is opened).
  */
-function CardRequestsPanel({ requests, cards, onAssign, onReturn, canAssign, version }) {
+function CardRequestsPanel({ requests, awaitingManager = [], cards, onAssign, onDecline, onReturn, canAssign, version }) {
   const issued = cards.filter((c) => c.currentHolder);
   const [tab, setTab] = useState(null);
   const activeTab = tab ?? (requests.length > 0 ? "pending" : issued.length > 0 ? "active" : "pending");
@@ -837,19 +1074,23 @@ function CardRequestsPanel({ requests, cards, onAssign, onReturn, canAssign, ver
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, cardKey, version]);
 
-  const counts = { pending: requests.length, active: issued.length, returned: returned ? returned.length : null };
+  const counts = { pending: requests.length, manager: awaitingManager.length, active: issued.length, returned: returned ? returned.length : null };
   const [viewing, setViewing] = useState(null); // { assignmentId, card, employeeName, employeeId }
 
   return (
-    <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm" data-finance-card-requests>
-      <h2 className="flex items-center gap-2 text-sm font-bold text-[#0a174e]">
-        <UserCheck size={16} /> Card requests
-        {requests.length > 0 && <span className={`${pillClass} bg-amber-50 text-amber-700 ring-amber-600/20`}>{requests.length} waiting</span>}
-      </h2>
-      <p className="mt-0.5 text-xs text-gray-500">
-        Employees asking for a company card before a trip, the cards with cardholders now, and cards already returned.
-      </p>
-      <div className="mt-3 flex gap-1 border-b border-gray-200" role="tablist" aria-label="Card requests">
+    <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5" data-finance-card-requests>
+      <SectionHeader
+        icon={UserCheck}
+        title="Card requests"
+        badge={requests.length > 0 && (
+          <span className={`${pillClass} gap-1 bg-amber-50 text-amber-700 ring-amber-600/20`}>
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" aria-hidden="true" />
+            {requests.length} waiting
+          </span>
+        )}
+        subtitle="Employees asking for a company card before a trip, the cards with cardholders now, and cards already returned."
+      />
+      <div className="mt-4 flex gap-1 overflow-x-auto border-b border-gray-200" role="tablist" aria-label="Card requests">
         {FINANCE_TABS.map(({ key, label, icon: Icon }) => {
           const selected = activeTab === key;
           return (
@@ -877,80 +1118,143 @@ function CardRequestsPanel({ requests, cards, onAssign, onReturn, canAssign, ver
 
       <div className="mt-4" role="tabpanel" aria-label={FINANCE_TABS.find((t) => t.key === activeTab).label}>
         {activeTab === "pending" && (
-          <MyCardsTableShell empty={requests.length === 0} emptyText="No card requests waiting. A request leaves this list once a card is issued against it, or when its trip ends.">
-            <thead className={myThead}>
-              <tr>
-                <th className={myTh}>Employee</th>
-                <th className={myTh}>Trip</th>
-                <th className={myTh}>Trip dates</th>
-                <th className={myTh}>Requested on</th>
-                <th className={myTh}>Note</th>
-                <th className={`${myTh} text-right`}>Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 bg-white">
+          requests.length === 0 ? (
+            <MyCardsTableShell empty emptyText="No card requests waiting. A request leaves this list once a card is issued against it, or when its trip ends." />
+          ) : (
+            <ul className="space-y-3">
               {requests.map((r) => {
                 // A pooled card the requester already holds from an earlier trip: highlighted, and it can move to this trip.
                 const held = cardsHeldByRequester(cards, r);
                 const heldCard = held[0] || null;
                 return (
-                <tr key={`${r.kind}:${r.requestId}`} className={heldCard ? "bg-indigo-50/50" : "hover:bg-gray-50/60"}>
-                  <td className={`${myTd} ${heldCard ? "shadow-[inset_4px_0_0_0_#4f46e5]" : ""}`}>
-                    <EmployeeCell name={r.employeeName} id={r.employeeId} />
-                    {held.map((c) => (
-                      <div key={c.cardId} className="mt-1.5 rounded-md border border-indigo-200 bg-white px-2 py-1 text-[11px]">
-                        <p className="flex items-center gap-1 font-semibold text-indigo-800">
-                          <CreditCard size={12} className="shrink-0" /> Already holds {c.nickname}
-                          <span className="font-mono font-normal text-gray-500">{c.maskedNumber}</span>
-                        </p>
-                        {c.currentHolder.trip && <p className="truncate text-gray-600" title={tripLabel(c.currentHolder.trip)}>For {tripLabel(c.currentHolder.trip)}</p>}
-                        {c.currentHolder.expectedReturnDate && (
-                          <p className={c.currentHolder.overdue ? "font-semibold text-red-600" : "text-gray-500"}>
-                            {c.currentHolder.overdue ? "Overdue since " : "Due back "}{formatCardDate(c.currentHolder.expectedReturnDate)}
-                          </p>
+                  <li
+                    key={`${r.kind}:${r.requestId}`}
+                    className={`overflow-hidden rounded-xl border bg-white transition hover:shadow-md ${heldCard ? "border-indigo-200" : "border-gray-200"}`}
+                  >
+                    <div className="flex flex-col gap-4 p-4 lg:flex-row lg:items-center">
+                      {/* Who */}
+                      <div className="flex min-w-0 items-center gap-3 lg:w-56 lg:shrink-0">
+                        <Avatar name={r.employeeName || r.employeeId} />
+                        <EmployeeCell name={r.employeeName} id={r.employeeId} />
+                      </div>
+
+                      {/* What & when */}
+                      <div className="grid min-w-0 flex-1 gap-x-6 gap-y-3 sm:grid-cols-3">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Trip</p>
+                          <p className="truncate font-semibold text-gray-800" title={withoutReference(r.title)}>{withoutReference(r.title)}</p>
+                          <span className="mt-1 inline-flex rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] font-medium text-gray-600">
+                            {REQUEST_KIND_LABELS[r.kind] || r.kind}
+                          </span>
+                          {r.amountNeeded != null && (
+                            <p className="mt-1 text-xs font-semibold text-gray-800">Needed on card: {formatCardMoney(r.amountNeeded)}</p>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Trip dates</p>
+                          <p className="whitespace-nowrap text-sm text-gray-800">{formatCardDate(r.startDate)} – {formatCardDate(r.endDate)}</p>
+                          <p className="mt-1 text-xs text-gray-500">Requested {formatCardDate((r.requestedAt || "").slice(0, 10))}</p>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Note</p>
+                          {r.note
+                            ? <p className="line-clamp-2 text-sm text-gray-700" title={r.note}>{r.note}</p>
+                            : <p className="text-sm text-gray-400">No note</p>}
+                        </div>
+                      </div>
+
+                      {/* Action */}
+                      <div className="flex shrink-0 flex-col items-stretch gap-1.5 sm:items-end">
+                        {heldCard ? (
+                          <>
+                            <Button
+                              type="button"
+                              variant="primary"
+                              size="small"
+                              className="h-9 whitespace-nowrap px-3 text-xs"
+                              onClick={() => onAssign(r, heldCard.cardId)}
+                              title={`${heldCard.nickname} stays with ${r.employeeName || r.employeeId}: its current holding is closed today and it is issued again for this trip.`}
+                            >
+                              <ArrowLeftRight size={14} /> Move {heldCard.nickname} to this trip
+                            </Button>
+                            <button type="button" onClick={() => onAssign(r)} className="text-center text-xs font-semibold text-indigo-700 hover:underline sm:text-right">
+                              Issue a different card
+                            </button>
+                          </>
+                        ) : (
+                          <Button type="button" variant="primary" size="small" className="h-9 whitespace-nowrap px-3 text-xs" onClick={() => onAssign(r)}>
+                            <UserCheck size={14} /> Issue card
+                          </Button>
                         )}
-                        <HolderSpend spend={c.spend} limit={c.currentHolder.spendLimit} />
+                        {onDecline && (
+                          <button
+                            type="button"
+                            onClick={() => onDecline(r)}
+                            className="text-center text-xs font-semibold text-rose-700 hover:underline sm:text-right"
+                            title="Decline with a reason; the employee is told and can ask again"
+                          >
+                            Decline request
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* The card this employee already holds, shown as a strip under the request */}
+                    {held.map((c) => (
+                      <div key={c.cardId} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-indigo-100 bg-indigo-50/60 px-4 py-2.5 text-xs">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-800">
+                          <CardThumb card={c} size="sm" />
+                          Already holds {c.nickname}
+                          <span className="font-mono font-normal text-gray-500">{c.maskedNumber}</span>
+                        </span>
+                        {c.currentHolder.trip && (
+                          <span className="max-w-[320px] truncate text-gray-600" title={tripLabel(c.currentHolder.trip)}>
+                            For {tripLabel(c.currentHolder.trip)}
+                          </span>
+                        )}
+                        {c.currentHolder.expectedReturnDate && (
+                          <span className={c.currentHolder.overdue ? "font-semibold text-red-600" : "text-gray-600"}>
+                            {c.currentHolder.overdue ? "Overdue since " : "Due back "}{formatCardDate(c.currentHolder.expectedReturnDate)}
+                          </span>
+                        )}
+                        <div className="sm:ml-auto"><HolderSpend spend={c.spend} limit={c.currentHolder.spendLimit} /></div>
                       </div>
                     ))}
-                  </td>
-                  <td className={myTd}>
-                    <p className="max-w-[280px] truncate font-medium text-gray-800" title={withoutReference(r.title)}>{withoutReference(r.title)}</p>
-                    <p className="text-xs text-gray-500">{REQUEST_KIND_LABELS[r.kind] || r.kind}</p>
-                    {r.amountNeeded != null && (
-                      <p className="mt-0.5 text-xs font-semibold text-gray-800">Needed on card: {formatCardMoney(r.amountNeeded)}</p>
-                    )}
-                  </td>
-                  <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(r.startDate)} – {formatCardDate(r.endDate)}</td>
-                  <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate((r.requestedAt || "").slice(0, 10))}</td>
-                  <td className={`${myTd} max-w-[220px] text-xs text-gray-600`}>
-                    {r.note ? <span className="line-clamp-2" title={r.note}>{r.note}</span> : <span className="text-gray-400">—</span>}
-                  </td>
-                  <td className={`${myTd} text-right`}>
-                    {heldCard ? (
-                      <div className="flex flex-col items-end gap-1.5">
-                        <Button
-                          type="button"
-                          variant="primary"
-                          size="small"
-                          className="h-8 whitespace-nowrap px-2.5 text-xs"
-                          onClick={() => onAssign(r, heldCard.cardId)}
-                          title={`${heldCard.nickname} stays with ${r.employeeName || r.employeeId}: its current holding is closed today and it is issued again for this trip.`}
-                        >
-                          <ArrowLeftRight size={14} /> Move {heldCard.nickname} to this trip
-                        </Button>
-                        <button type="button" onClick={() => onAssign(r)} className="text-[11px] font-semibold text-indigo-700 hover:underline">
-                          Issue a different card
-                        </button>
-                      </div>
-                    ) : (
-                      <Button type="button" variant="primary" size="small" className="h-8 whitespace-nowrap px-2.5 text-xs" onClick={() => onAssign(r)}>
-                        <UserCheck size={14} /> Issue card
-                      </Button>
-                    )}
-                  </td>
-                </tr>
+                  </li>
                 );
               })}
+            </ul>
+          )
+        )}
+
+        {activeTab === "manager" && (
+          <MyCardsTableShell empty={awaitingManager.length === 0} emptyText="No card request is waiting for a manager's approval.">
+            <thead className={myThead}>
+              <tr>
+                <th className={myTh}>Employee</th>
+                <th className={myTh}>Trip</th>
+                <th className={myTh}>Trip dates</th>
+                <th className={myTh}>Needed on card</th>
+                <th className={myTh}>Requested</th>
+                <th className={myTh}>Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 bg-white">
+              {awaitingManager.map((r) => (
+                <tr key={`${r.kind}:${r.requestId}`} className="hover:bg-gray-50/60">
+                  <td className={myTd}><EmployeeCell name={r.employeeName} id={r.employeeId} /></td>
+                  <td className={myTd}>
+                    <p className="max-w-[260px] truncate font-medium text-gray-800" title={withoutReference(r.title)}>{withoutReference(r.title)}</p>
+                    <span className="text-[11px] text-gray-500">{REQUEST_KIND_LABELS[r.kind] || r.kind}</span>
+                  </td>
+                  <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(r.startDate)} – {formatCardDate(r.endDate)}</td>
+                  <td className={`${myTd} whitespace-nowrap text-gray-700`}>{r.amountNeeded != null ? formatCardMoney(r.amountNeeded) : <span className="text-gray-400">—</span>}</td>
+                  <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate((r.requestedAt || "").slice(0, 10))}</td>
+                  <td className={myTd}>
+                    <span className={`${pillClass} whitespace-nowrap bg-amber-50 text-amber-700 ring-amber-600/20`}>Waiting for manager</span>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </MyCardsTableShell>
         )}
@@ -1370,6 +1674,7 @@ const myTd = "px-3 py-2.5 align-top";
 /** Where a card request stands: manager first, then Finance. Requests that already got a card are under Actively used / Returned. */
 function requestStage(r) {
   if (r.stage === "MANAGER_REJECTED") return { label: "Rejected by manager", tone: "bg-rose-50 text-rose-700 ring-rose-600/20" };
+  if (r.stage === "FINANCE_DECLINED") return { label: "Declined by Finance", tone: "bg-rose-50 text-rose-700 ring-rose-600/20" };
   if (r.stage === "PENDING_FINANCE") return { label: "Approved · waiting for Finance", tone: "bg-sky-50 text-sky-700 ring-sky-600/20" };
   return { label: "Waiting for manager approval", tone: "bg-amber-50 text-amber-700 ring-amber-600/20" };
 }
@@ -1404,9 +1709,7 @@ const myThead = "bg-gray-50 text-left text-[11px] font-semibold uppercase tracki
 function CardCell({ card: c }) {
   return (
     <div className="flex min-w-0 items-center gap-2.5">
-      <span className="flex h-7 w-10 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-[#0a174e] to-indigo-500 text-white">
-        <CreditCard size={13} />
-      </span>
+      <CardThumb card={c} size="sm" />
       <div className="min-w-0">
         <p className="truncate font-semibold text-gray-800">{c.nickname}</p>
         <p className="font-mono text-xs text-gray-500">{c.maskedNumber}</p>
@@ -1434,8 +1737,13 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
   const current = cards.filter((c) => c.current);
   const past = cards.filter((c) => !c.current);
   const [requests, setRequests] = useState([]);
-  const [requestOpen, setRequestOpen] = useState(false);
   const navigate = useNavigate();
+  // A card is asked for through the cash advance form, with "Corporate Card" chosen, so it carries the same details
+  // (title, cost centre, currency, purpose, dates, documents). Submitting it also sends the card request to Finance.
+  const openCardRequest = () =>
+    navigate("/expense-management/cash-advance/request", {
+      state: { requestType: "CORPORATE_CARD", returnTo: "/expense-management/corporate-cards" },
+    });
   const [tab, setTab] = useState(null);
 
   const loadRequests = useCallback(() => {
@@ -1453,11 +1761,6 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
   // Opens on the first tab with something in it, active cards first.
   const activeTab = tab ?? (current.length > 0 ? "active" : pending.length > 0 ? "pending" : past.length > 0 ? "returned" : "active");
 
-  const requestModal = requestOpen && (
-    <UpcomingTripRequestModal heldCards={current} onClose={() => setRequestOpen(false)} onSent={() => { setRequestOpen(false); loadRequests(); setTab("pending"); }} />
-
-  );
-
   if (compact && current.length === 0 && past.length === 0 && requests.length === 0) {
     return (
       <section className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
@@ -1465,10 +1768,9 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
           <CreditCard size={16} className="text-indigo-700" />
           <span><b className="text-[#0a174e]">My cards</b> · No card with you right now</span>
         </p>
-        <Button type="button" variant="outline" size="small" onClick={() => setRequestOpen(true)} className="w-full shrink-0 whitespace-nowrap sm:w-auto">
+        <Button type="button" variant="outline" size="small" onClick={openCardRequest} className="w-full shrink-0 whitespace-nowrap sm:w-auto">
           <Plus size={14} /> Request card for a trip
         </Button>
-        {requestModal}
       </section>
     );
   }
@@ -1489,7 +1791,7 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
             </p>
           </div>
         </div>
-        <Button type="button" variant="primary" size="small" onClick={() => setRequestOpen(true)} className="w-full shrink-0 whitespace-nowrap sm:w-auto">
+        <Button type="button" variant="primary" size="small" onClick={openCardRequest} className="w-full shrink-0 whitespace-nowrap sm:w-auto">
           <Plus size={14} /> Request card for a trip
         </Button>
       </div>
@@ -1645,177 +1947,11 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
         )}
       </div>
 
-      {requestModal}
     </section>
   );
 }
 
 // ---------------------------------------------------------------------------------------------- modals
-
-/**
- * Employee: ask Finance for a card before a trip. The expense report comes after the trip, so either pick the trip's
- * cash advance (the card is then linked to it) or give the dates and purpose.
- */
-function UpcomingTripRequestModal({ heldCards = [], onClose, onSent }) {
-  const [form, setForm] = useState({ startDate: "", endDate: "", purpose: "", note: "", amountNeeded: "" });
-  const [advances, setAdvances] = useState(null); // null = loading
-  const [advanceId, setAdvanceId] = useState(""); // "" = no cash advance for this trip
-  const [errors, setErrors] = useState({});
-  const [sending, setSending] = useState(false);
-  const onInput = (e) => {
-    const { name, value } = e.target;
-    setForm((p) => ({ ...p, [name]: value }));
-    setErrors((p) => ({ ...p, [name]: "" }));
-  };
-
-  useEffect(() => {
-    let live = true;
-    corporateCardApi
-      .requestableAdvances()
-      .then((data) => live && setAdvances(Array.isArray(data) ? data : []))
-      .catch(() => live && setAdvances([]));
-    return () => { live = false; };
-  }, []);
-
-  const advance = useMemo(() => (advances || []).find((a) => a.id === advanceId) || null, [advances, advanceId]);
-
-  // Picking an advance shows its dates and title (read only); clearing it gives the fields back to the employee.
-  const chooseAdvance = (id) => {
-    setAdvanceId(id);
-    setErrors({});
-    const a = (advances || []).find((x) => x.id === id);
-    setForm((p) => (a
-      ? { ...p, startDate: a.startDate || "", endDate: a.endDate || "", purpose: tripLabel(a) }
-      : { ...p, startDate: "", endDate: "", purpose: "" }));
-  };
-
-  const submit = async (ev) => {
-    ev.preventDefault();
-    // How much they expect to spend on the card: required; Finance's spending limit is pre-filled with it.
-    const needed = parseCardAmount(form.amountNeeded);
-    const amountError = needed === null
-      ? "Enter how much you need on the card. Finance uses it as the card's spending limit."
-      : Number.isNaN(needed) ? "Enter a valid amount above zero, with at most 2 decimals." : "";
-    if (advance) {
-      if (amountError) {
-        setErrors({ amountNeeded: amountError });
-        return;
-      }
-      try {
-        setSending(true);
-        const sent = await corporateCardApi.requestCard({
-          tripType: "CASH_ADVANCE",
-          tripId: advance.id,
-          note: form.note.trim() || null,
-          amountNeeded: needed,
-        });
-        showStatusToast(requestSentMessage(sent?.stage, tripLabel(advance)), "success", 6000);
-        onSent();
-      } catch (err) {
-        showStatusToast(errorMessage(err, "Could not send the request."), "error", 8000);
-      } finally {
-        setSending(false);
-      }
-      return;
-    }
-    const e = {};
-    if (!form.startDate) e.startDate = "Choose the first day of the trip.";
-    if (!form.endDate) e.endDate = "Choose the last day of the trip.";
-    else if (form.endDate < todayIso()) e.endDate = "This trip has already ended. Cards are requested before the trip.";
-    if (form.startDate && form.endDate && form.endDate < form.startDate) e.endDate = "The trip can't end before it starts.";
-    if (!form.purpose.trim()) e.purpose = "Say where and why, e.g. Client visit, Pune.";
-    if (amountError) e.amountNeeded = amountError;
-    setErrors(e);
-    if (Object.keys(e).length) return;
-    try {
-      setSending(true);
-      const sent = await corporateCardApi.requestUpcomingTrip({
-        startDate: form.startDate,
-        endDate: form.endDate,
-        purpose: form.purpose.trim(),
-        note: form.note.trim() || null,
-        amountNeeded: needed,
-      });
-      showStatusToast(requestSentMessage(sent?.stage, "your trip"), "success", 6000);
-      onSent();
-    } catch (err) {
-      showStatusToast(errorMessage(err, "Could not send the request."), "error", 8000);
-    } finally {
-      setSending(false);
-    }
-  };
-
-  return (
-    <Modal
-      isOpen
-      onClose={() => !sending && onClose()}
-      title="Request a company card for a trip"
-      subtitle="Ask before you travel. Your reporting manager approves it, then Finance issues a card to you."
-      size="md"
-      fullScreenMobile
-      closeOnBackdrop={false}
-      footer={<ModalFooter onCancel={onClose} submitting={sending} formId="upcoming-trip-card-form" label="Send request" />}
-    >
-      <form id="upcoming-trip-card-form" onSubmit={submit} className="space-y-4 py-2">
-        {heldCards.length > 0 && (
-          <p data-held-cards-note className="flex gap-2 rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs text-indigo-900">
-            <Info size={14} className="mt-0.5 shrink-0 text-indigo-600" />
-            <span>
-              You already hold{" "}
-              <b>{heldCards.map((c) => c.nickname || c.maskedNumber || "a company card").join(", ")}</b>. You can still ask for
-              another card for this trip if you need one.
-            </span>
-          </p>
-        )}
-        <div className="space-y-1">
-          <label htmlFor="request-advance" className="block text-sm font-medium text-gray-700">Cash advance for this trip (optional)</label>
-          <select
-            id="request-advance"
-            value={advanceId}
-            onChange={(e) => chooseAdvance(e.target.value)}
-            disabled={sending || advances === null}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-[#0A0082] focus:ring-2 focus:ring-[#0A0082]/20"
-          >
-            <option value="">
-              {advances === null ? "Loading your cash advances..." : advances.length === 0 ? "You have no open cash advance" : "No cash advance - I'll enter the trip dates"}
-            </option>
-            {(advances || []).map((a) => (
-              <option key={a.id} value={a.id}>
-                {tripLabel(a)}{tripDates(a) ? ` (${tripDates(a)})` : ""}
-              </option>
-            ))}
-          </select>
-          <p className="text-xs text-gray-500">
-            {advance
-              ? "The card will be linked to this advance. Raise your expense report against it after the trip."
-              : "Pick the trip's cash advance to link the card to it, or leave this empty and enter the dates."}
-          </p>
-        </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormInput label="Trip starts" name="startDate" type="date" value={form.startDate} onChange={onInput} requiredMark={!advance}
-            error={errors.startDate} disabled={sending || !!advance} />
-          <FormInput label="Trip ends" name="endDate" type="date" value={form.endDate} onChange={onInput} requiredMark={!advance}
-            min={form.startDate || todayIso()} error={errors.endDate} disabled={sending || !!advance} />
-        </div>
-        <FormInput label="Purpose" name="purpose" value={form.purpose} onChange={onInput} requiredMark={!advance} maxLength={200}
-          placeholder="e.g. Client visit, Pune" error={errors.purpose} disabled={sending || !!advance} />
-        <FormInput label="Amount needed on card (INR)" name="amountNeeded" type="number" min="0" step="0.01"
-          value={form.amountNeeded} onChange={onInput} requiredMark placeholder="e.g. 40000" error={errors.amountNeeded}
-          disabled={sending} />
-        <p className="-mt-2 text-xs text-gray-500">
-          Your manager sees this amount, and Finance sets it as the card&apos;s spending limit for the trip. Spend above it is
-          flagged for review.
-        </p>
-        <FormTextArea label="Note for Finance (optional)" name="note" value={form.note} onChange={onInput} maxLength={500}
-          placeholder="e.g. Hotel and flights to be booked on the card" disabled={sending} />
-        <p className="rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-900">
-          After the trip, add the card expenses to your expense report as usual (How did you pay? → Company card).
-          Card spend is settled by the company: it is not reimbursed to you and does not use up your cash advance.
-        </p>
-      </form>
-    </Modal>
-  );
-}
 
 function ModalFooter({ onCancel, submitting, formId, label, variant = "primary" }) {
   return (
@@ -1842,16 +1978,32 @@ function CardFormModal({ card, onClose, onSaved }) {
           currencyId: card.currencyId || "",
           creditLimit: card.creditLimit != null ? String(card.creditLimit) : "",
           notes: card.notes || "",
+          costCenterId: card.costCenter?.costCenterId || "",
         }
       : emptyCardForm
   );
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [currencies, setCurrencies] = useState([]);
+  const [costCenters, setCostCenters] = useState([]);
 
   useEffect(() => {
     lookupService.getActiveCurrencies().then(setCurrencies).catch(() => setCurrencies([]));
+    lookupService.getActiveCostCenters().then(setCostCenters).catch(() => setCostCenters([]));
   }, []);
+
+  // The card's saved cost center stays selectable even if it has since been made inactive.
+  const costCenterOptions = useMemo(() => {
+    const options = costCenters.map((c) => ({
+      value: c.costCenterId,
+      label: [c.costCenterCode, c.costCenterName].filter(Boolean).join(" · "),
+    }));
+    const saved = card?.costCenter;
+    if (saved?.costCenterId && saved.source === "CARD" && !options.some((o) => o.value === saved.costCenterId)) {
+      options.push({ value: saved.costCenterId, label: `${[saved.costCenterCode, saved.costCenterName].filter(Boolean).join(" · ")} (inactive)` });
+    }
+    return options;
+  }, [costCenters, card]);
 
   const set = (name, value) => {
     setForm((prev) => ({ ...prev, [name]: value }));
@@ -1881,6 +2033,8 @@ function CardFormModal({ card, onClose, onSaved }) {
       currencyId: form.currencyId || null,
       creditLimit: form.creditLimit ? Number(form.creditLimit) : null,
       notes: form.notes.trim() || null,
+      // Only a pooled card carries its own cost center; a named card bills the cardholder's home cost center.
+      costCenterId: form.cardType === "SHARED_POOL" ? form.costCenterId || null : null,
     };
     try {
       setSubmitting(true);
@@ -1956,6 +2110,25 @@ function CardFormModal({ card, onClose, onSaved }) {
           <FormSelect label="Billing currency (optional)" name="currencyId" value={form.currencyId} onChange={onInput} anchorOptions
             placeholder="Select currency" disabled={submitting}
             options={[{ value: "", label: "Not set" }, ...currencies.map((c) => ({ value: c.currencyId, label: `${c.currencyCode} · ${c.currencyName}` }))]} />
+          {form.cardType === "SHARED_POOL" ? (
+            <div>
+              <FormSelect label="Cost center (optional)" name="costCenterId" value={form.costCenterId} onChange={onInput} anchorOptions
+                placeholder="Select cost center" disabled={submitting}
+                options={[{ value: "", label: "The trip's cost center" }, ...costCenterOptions]} />
+              <p className="mt-1 text-xs text-gray-500">
+                {form.costCenterId
+                  ? "Every expense on this card bills this cost center, e.g. a Marketing Events card always bills Marketing."
+                  : "Not set: each expense bills the cost center of the trip the card is issued for."}
+              </p>
+            </div>
+          ) : (
+            <div>
+              <p className="mb-1.5 text-sm font-medium text-gray-700">Cost center</p>
+              <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600">
+                A named card bills the cardholder's home cost center (their department's) automatically.
+              </p>
+            </div>
+          )}
         </div>
 
         <FormTextArea label="Notes (optional)" name="notes" value={form.notes} onChange={onInput} maxLength={500} disabled={submitting}
@@ -1966,8 +2139,18 @@ function CardFormModal({ card, onClose, onSaved }) {
 }
 
 /** Assign an available card to any employee, optionally for one of their trips. Card requests use RequestAssignModal. */
-function AssignModal({ card, onClose, onSaved }) {
+function AssignModal({ card, cards = [], onClose, onSaved }) {
   const named = isNamedCard(card);
+  // A named card is mapped to one employee, and an employee holds only one named card: who already has one.
+  const namedHolders = useMemo(() => {
+    const held = new Map();
+    if (!named) return held;
+    cards.forEach((c) => {
+      const id = c.currentHolder?.employeeId;
+      if (id && isNamedCard(c) && c.cardId !== card.cardId) held.set(id, c);
+    });
+    return held;
+  }, [cards, card.cardId, named]);
   const { data: employees = [], isLoading } = useEmployeeList();
   const [employee, setEmployee] = useState(null);
   const [assignedFrom, setAssignedFrom] = useState(todayIso());
@@ -1980,8 +2163,16 @@ function AssignModal({ card, onClose, onSaved }) {
   const [submitting, setSubmitting] = useState(false);
 
   const options = useMemo(
-    () => employees.map((e) => ({ value: e.employeeId, label: `${e.name || e.employeeId} (${e.employeeId})${e.email ? ` · ${e.email}` : ""}` })),
-    [employees]
+    () => employees.map((e) => {
+      const heldNamed = namedHolders.get(e.employeeId);
+      return {
+        value: e.employeeId,
+        label: `${e.name || e.employeeId} (${e.employeeId})${e.email ? ` · ${e.email}` : ""}`
+          + (heldNamed ? ` · already holds named card ${heldNamed.nickname || heldNamed.maskedNumber}` : ""),
+        isDisabled: !!heldNamed,
+      };
+    }),
+    [employees, namedHolders]
   );
 
   // The chosen employee's open trips (expense reports and cash advances). Named cards are never tied to a trip.
@@ -2015,6 +2206,9 @@ function AssignModal({ card, onClose, onSaved }) {
     ev.preventDefault();
     const e = {};
     if (!employee) e.employee = "Choose the cardholder.";
+    else if (named && namedHolders.has(employee.value)) {
+      e.employee = "This employee already holds a named card. Return it first (with the reason) to issue this one.";
+    }
     if (!assignedFrom) e.assignedFrom = "Choose the issue date.";
     if (!named && !expectedReturnDate) {
       e.expectedReturnDate = "A pooled card must have a return due date.";
@@ -2078,7 +2272,9 @@ function AssignModal({ card, onClose, onSaved }) {
             <FormInput label="Issue date" name="assignedFrom" type="date" value={assignedFrom} requiredMark error={errors.assignedFrom}
               onChange={(e) => setAssignedFrom(e.target.value)} disabled={submitting} />
             <p className="-mt-2 text-xs text-gray-500">
-              Named card: the cardholder keeps it for any of their business expenses from the issue date. It is not tied to a trip and has no return date.
+              Named card: permanently mapped to this one employee, who keeps it for any of their business expenses from the
+              issue date until they leave or their role changes. It is not tied to a trip and has no return date. An employee
+              can hold only one named card.
             </p>
           </>
         ) : (
@@ -2152,7 +2348,7 @@ function AssignModal({ card, onClose, onSaved }) {
           <Info size={14} className="mt-0.5 shrink-0" />
           <span>
             {named
-              ? <>A card has only one cardholder at a time. If they leave or change role, use <b>Return</b> so it can be issued again.</>
+              ? <>To give this card to someone else later, use <b>Return</b> and give the reason (e.g. leaving, role change), then issue it again.</>
               : <>A card has only one cardholder at a time. When the card comes back, use <b>Return</b> so it can be issued again.</>}
           </span>
         </div>
@@ -2218,7 +2414,7 @@ function RequestAssignModal({ request, preferCardId = null, cards, canAddCard, o
       onClose={onClose}
       title={movingOwn ? `Move ${name}'s card to this trip` : `Issue a card to ${name}`}
       subtitle={`${kindLabel} request`}
-      size="md"
+      size="2xl"
       fullScreenMobile
       closeOnBackdrop={false}
       footer={usable.length > 0
@@ -2235,6 +2431,13 @@ function RequestAssignModal({ request, preferCardId = null, cards, canAddCard, o
           </p>
           {request.amountNeeded != null && (
             <p className="mt-1 text-xs font-semibold">Needed on card: {formatCardMoney(request.amountNeeded)}</p>
+          )}
+          {(request.neededByDate || request.settlementDueDate) && (
+            <p className="mt-1 text-xs text-indigo-800">
+              {request.neededByDate && <>Card must reach them by <b>{formatCardDate(request.neededByDate)}</b></>}
+              {request.neededByDate && request.settlementDueDate && " · "}
+              {request.settlementDueDate && <>Expenses by {formatCardDate(request.settlementDueDate)}</>}
+            </p>
           )}
           {request.note && <p className="mt-1 text-xs italic text-indigo-800">“{request.note}”</p>}
         </div>
@@ -2489,14 +2692,23 @@ function LinkTripModal({ card, onClose, onSaved }) {
   );
 }
 
+const NAMED_RETURN_REASONS = ["Employee leaving the company", "Role changed", "Reassigning to another employee", "Card damaged or replaced"];
+
 function UnassignModal({ card, onClose, onSaved }) {
   const holder = card.currentHolder;
+  const named = isNamedCard(card);
   const [returnDate, setReturnDate] = useState(todayIso());
   const [reason, setReason] = useState("");
+  const [reasonError, setReasonError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const submit = async (ev) => {
     ev.preventDefault();
+    // A named card stays with its holder until they leave or change role: taking it back (to reassign it) needs a reason.
+    if (named && !reason.trim()) {
+      setReasonError("Give the reason this named card is taken back, e.g. employee leaving, role change, or reassigning it.");
+      return;
+    }
     try {
       setSubmitting(true);
       await corporateCardApi.unassign(card.cardId, { returnDate, reason: reason.trim() || null });
@@ -2532,8 +2744,30 @@ function UnassignModal({ card, onClose, onSaved }) {
         <p className="-mt-2 text-xs text-gray-500">
           Can't be in the future, or earlier than an expense the employee already recorded on this card.
         </p>
-        <FormTextArea label="Note (optional)" name="reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500}
-          placeholder="e.g. Trip finished, card returned to Finance" disabled={submitting} />
+        {named && (
+          <p data-named-return-note className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <Info size={14} className="mt-0.5 shrink-0" />
+            <span>
+              This is a named card, mapped permanently to {holder?.employeeName || holder?.employeeId}. Take it back only when
+              they leave, their role changes, or it must be reassigned, and say why.
+            </span>
+          </p>
+        )}
+        {named && (
+          <div className="flex flex-wrap gap-1.5">
+            {NAMED_RETURN_REASONS.map((r) => (
+              <button key={r} type="button" disabled={submitting}
+                onClick={() => { setReason(r); setReasonError(""); }}
+                className={`rounded-full border px-2.5 py-1 text-xs transition ${reason === r ? "border-[#0A0082] bg-indigo-50 text-[#0A0082]" : "border-gray-300 text-gray-600 hover:border-gray-400"}`}>
+                {r}
+              </button>
+            ))}
+          </div>
+        )}
+        <FormTextArea label={named ? "Reason for taking the card back" : "Note (optional)"} name="reason" value={reason}
+          onChange={(e) => { setReason(e.target.value); setReasonError(""); }} maxLength={500} requiredMark={named} error={reasonError}
+          placeholder={named ? "e.g. Employee leaving on 31 Dec, card to be reassigned" : "e.g. Trip finished, card returned to Finance"}
+          disabled={submitting} />
       </form>
     </Modal>
   );

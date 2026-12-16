@@ -228,7 +228,7 @@ const Header = ({ onToggleSidebar, isSidebarOpen, activeApplication }) => {
 
   return (
     <>
-      <header className="bg-white border-b border-gray-200 px-5 py-2 sticky top-0 z-[50]">
+      <header data-app-header className="bg-white border-b border-gray-200 px-5 py-2 sticky top-0 z-[50]">
         <div className="flex items-center gap-6">
 
           {/* ── Left: sidebar toggle + welcome ── */}

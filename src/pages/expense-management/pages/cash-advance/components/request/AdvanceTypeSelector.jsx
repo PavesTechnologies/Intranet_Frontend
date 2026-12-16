@@ -26,7 +26,7 @@ const OPTIONS = [
   {
     value: ADVANCE_TYPE.CORPORATE_CARD,
     title: "Corporate Card",
-    help: "Charge to your corporate card. Only the card value is asked for, nothing else.",
+    help: "Finance issues a company card for this trip instead of paying you cash. What you enter becomes the card's spending limit.",
   },
 ];
 
