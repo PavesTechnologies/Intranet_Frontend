@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import SplitHint from "@/pages/expense-management/components/common/SplitHint";
-import { Plus, Pencil, Trash2, Eye, Layers, AlertCircle, X, Paperclip, ReceiptText, Wallet, BadgeCheck, Clock3, Inbox, ChevronDown, ArrowRight, ExternalLink } from "lucide-react";
+import { Plus, Pencil, Trash2, Eye, Layers, AlertCircle, X, Paperclip, ReceiptText, BadgeCheck, Clock3, Inbox, ChevronDown, ArrowRight, ExternalLink } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import { PageCard, PageCardContent } from "@/components/Cards/PageCard";
 import GenericTable from "@/components/Table/table";
@@ -258,7 +258,6 @@ export function reportKpiCards(rows) {
   const submitted = rows.filter((r) => !NOT_CLAIMED_STATUSES.includes(String(r.reportStatus || "").toUpperCase()));
   const settled = rows.map(settlementOf).filter(Boolean);
   const paid = settled.filter((s) => s.paid > 0);
-  const advance = settled.filter((s) => s.againstAdvance > 0);
   const due = settled.filter((s) => s.due > 0);
   const drafts = rows.filter((r) => String(r.reportStatus || "").toUpperCase() === "DRAFT").length;
   const returned = rows.filter((r) => RETURNED_STATUSES.includes(String(r.reportStatus || "").toUpperCase())).length;
@@ -267,7 +266,6 @@ export function reportKpiCards(rows) {
   return [
     { key: "claimed", label: "Gross Claims Submitted", value: amt(sum(submitted, (r) => Number(r.totalAmount) || 0)), hint: `${plural(submitted.length, "report")} · submitted for approval${mixed}`, icon: ReceiptText, tone: "bg-indigo-50 text-indigo-600" },
     { key: "paid", label: "Reimbursement Credited", value: amt(sum(paid, (s) => s.paid)), hint: `${plural(paid.length, "report")} · credited to bank`, icon: BadgeCheck, tone: "bg-emerald-50 text-emerald-600" },
-    { key: "advance", label: "Adjusted Against Advance", value: amt(sum(advance, (s) => s.againstAdvance)), hint: `${plural(advance.length, "report")} · set off, no transfer`, icon: Wallet, tone: "bg-sky-50 text-sky-600" },
     { key: "due", label: "Pending Disbursement", value: amt(sum(due, (s) => s.due)), hint: due.length ? `${plural(due.length, "report")} · awaiting AP release` : "0 reports · nil outstanding", icon: Clock3, tone: "bg-amber-50 text-amber-600" },
     { key: "action", label: "Action Required", value: String(drafts + returned), hint: `${plural(drafts, "draft")} · ${returned} returned`, icon: Inbox, tone: "bg-rose-50 text-rose-600" },
   ];
