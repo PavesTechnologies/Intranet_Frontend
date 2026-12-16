@@ -19,7 +19,10 @@ import AdvanceCalculationPreview from "@/pages/expense-management/pages/cash-adv
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
-import { corporateCardApi, errorMessage as cardErrorMessage } from "@/pages/expense-management/api/corporateCardApi";
+import {
+  corporateCardApi,
+  errorMessage as cardErrorMessage,
+} from "@/pages/expense-management/api/corporateCardApi";
 import { lookupService } from "@/pages/expense-management/api/expenseReportsApi";
 
 /* Required label */
@@ -269,8 +272,6 @@ export default function RequestAdvancePage() {
 
   if (initialFormRef.current === null) initialFormRef.current = formData;
 
-  // A company card is asked for before the trip, so the option is hidden once the trip end date is in the past.
-  const cardOffered = !formData.expectedTripEndDate || String(formData.expectedTripEndDate).slice(0, 10) >= todayIso();
 
   const [errors, setErrors] = useState({});
   // Request type and the justification for a separate advance. The total and the cash are calculated by the server.
@@ -309,10 +310,9 @@ export default function RequestAdvancePage() {
   }, [requestType, formData.amount, formData.currencyId]);
 
   const [submitting, setSubmitting] = useState(false);
-  // "Also request a company card": sent for the new advance right after it is submitted, so Finance assigns the
-  // card already linked to this advance. A failure here never undoes the advance.
-  const [wantCard, setWantCard] = useState(false);
-  const [cardNote, setCardNote] = useState("");
+  // A "Corporate Card" request: on submit a company card request is sent for it, with the amount entered as the card's
+  // spending limit, so Finance assigns a card linked to this request. A failure here never undoes the request.
+  const isCardRequest = requestType === ADVANCE_TYPE.CORPORATE_CARD;
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
 
@@ -708,11 +708,9 @@ export default function RequestAdvancePage() {
     ? !!preview.justificationRequired
     : requestType === ADVANCE_TYPE.COMPLETE_NEW && (serverNeedsReason || outstandingBalance > 0);
 
-  const REASON_MIN_LENGTH = 20;
   const reasonProblem = () => {
     const reason = employeeJustification.trim();
     if (!reason) return "Explain why a separate new advance is needed while your outstanding balance remains.";
-    if (reason.length < REASON_MIN_LENGTH) return `The reason must be at least ${REASON_MIN_LENGTH} characters.`;
     return "";
   };
   // Shows the reason box with its message and brings it into view. Deferred so the box is on the page before scrolling.
@@ -850,7 +848,10 @@ export default function RequestAdvancePage() {
    * Ask the server for the calculation before submitting.
    */
   // The figures the employee is confirming, taken from the server's preview.
-  const confirmMessage = preview
+  const confirmMessage = preview && preview.requestType === ADVANCE_TYPE.CORPORATE_CARD
+    ? `Corporate card amount: ${formatMoney(preview.cashRequested, preview.currencyCode || "INR")}. ` +
+      "This sends the request to your approver. You cannot change the amount or details after it is submitted."
+    : preview
     ? `Cash requested now: ${formatMoney(preview.cashRequested, preview.currencyCode || "INR")}. ` +
       `Total advance amount: ${formatMoney(preview.totalAdvanceAllocation, preview.currencyCode || "INR")}. ` +
       "This sends the request to your approver. You cannot change the amount or details after it is submitted."
@@ -910,7 +911,7 @@ export default function RequestAdvancePage() {
     }
     // The server refuses to save the request without this reason, which made the upload fail with no pointer to
     // the field. Check it here and show the field instead.
-    const reasonMessage = "Fill in \"Reason for Separate Advance\" above (at least 20 characters) before adding documents.";
+    const reasonMessage = "Fill in \"Reason for Separate Advance\" above before adding documents.";
     if (justificationRequired && reasonProblem()) {
       askForReason(reasonMessage);
       throw new Error(reasonMessage);
@@ -1026,17 +1027,22 @@ export default function RequestAdvancePage() {
       draftIdRef.current = null;
 
       let cardProblem = null;
-      if (wantCard && cardOffered) {
+      if (isCardRequest) {
         try {
-          await corporateCardApi.requestCard({ tripType: "CASH_ADVANCE", tripId: advanceId, note: cardNote.trim() || null });
+          await corporateCardApi.requestCard({
+            tripType: "CASH_ADVANCE",
+            tripId: advanceId,
+            note: formData.notes?.trim() || null,
+            amountNeeded: Number(formData.amount),
+          });
         } catch (cardErr) {
           cardProblem = cardErrorMessage(cardErr, "The company card request could not be sent.");
         }
       }
 
       showStatusToast(
-        wantCard && cardOffered && !cardProblem
-          ? "Cash advance submitted for approval. Your company card request goes to your reporting manager first, then to Finance."
+        isCardRequest && !cardProblem
+          ? "Corporate card request submitted. It goes to your reporting manager first, then to Finance."
           : "Cash advance request submitted for approval.",
         "success"
       );
@@ -1211,7 +1217,7 @@ export default function RequestAdvancePage() {
           }
         />
 
-        {pendingCarryForwardClaims.length > 0 && (
+        {requestType !== ADVANCE_TYPE.CORPORATE_CARD && pendingCarryForwardClaims.length > 0 && (
           <div
             role="note"
             data-testid="carry-forward-claimed-note"
@@ -1234,7 +1240,7 @@ export default function RequestAdvancePage() {
           </div>
         )}
 
-        {waitingCarryForwards.length > 0 && (
+        {requestType !== ADVANCE_TYPE.CORPORATE_CARD && waitingCarryForwards.length > 0 && (
           <div
             role="status"
             className="flex items-start gap-2 rounded-lg border border-violet-200 bg-violet-50 p-3 text-xs text-violet-900"
@@ -1337,7 +1343,11 @@ export default function RequestAdvancePage() {
             inputClassName="h-10"
             label={
               <RequiredLabel>
-                {requestType === ADVANCE_TYPE.ADVANCE_PLUS_CARRY_FORWARD ? "Additional Amount Required" : "Amount Required"}
+                {requestType === ADVANCE_TYPE.CORPORATE_CARD
+                  ? "Corporate Card Amount"
+                  : requestType === ADVANCE_TYPE.ADVANCE_PLUS_CARRY_FORWARD
+                    ? "Additional Amount Required"
+                    : "Amount Required"}
               </RequiredLabel>
             }
             name="amount"
@@ -1351,7 +1361,7 @@ export default function RequestAdvancePage() {
                 event.target.value
               )
             }
-            placeholder="Enter amount"
+            placeholder={requestType === ADVANCE_TYPE.CORPORATE_CARD ? "Enter corporate card amount" : "Enter amount"}
             error={errors.amount}
           />
 
@@ -1519,40 +1529,6 @@ export default function RequestAdvancePage() {
           placeholder="Add any additional information."
           rows={3}
         />
-
-        {/* Company card for this trip (optional), requested together with the advance */}
-        {cardOffered && (
-          <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs text-gray-600">
-            <label className="flex cursor-pointer items-start gap-2">
-              <input
-                type="checkbox"
-                className="mt-0.5 h-4 w-4 shrink-0 accent-[#0A0082]"
-                checked={wantCard}
-                onChange={(e) => setWantCard(e.target.checked)}
-                disabled={submitting}
-              />
-              <span>
-                <span className="block text-sm font-medium text-gray-800">Also request a company card for this trip</span>
-                Finance is asked when you submit, and assigns the card linked to this advance. Card spend is paid by the
-                company: it is not reimbursed to you and does not use up this advance.
-              </span>
-            </label>
-            {wantCard && (
-              <div className="mt-2">
-                <FormTextArea
-                  label={<OptionalLabel>Note for Finance about the card</OptionalLabel>}
-                  name="cardNote"
-                  value={cardNote}
-                  onChange={(e) => setCardNote(e.target.value)}
-                  maxLength={500}
-                  rows={2}
-                  disabled={submitting}
-                  placeholder="e.g. Need it from 5 Dec for hotel and cab bookings"
-                />
-              </div>
-            )}
-          </div>
-        )}
 
         {/* Overdue Error */}
         {errors.overdue && (

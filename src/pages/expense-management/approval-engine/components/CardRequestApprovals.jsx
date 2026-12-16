@@ -1,11 +1,15 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, CreditCard, XCircle } from "lucide-react";
 import Button from "@/components/Button/Button";
 import Modal from "@/components/Modal/modal";
 import FormTextArea from "@/components/forms/FormTextArea";
 import { showStatusToast } from "@/components/toastfy/toast";
-import { corporateCardApi, errorMessage, formatCardDate } from "@/pages/expense-management/api/corporateCardApi";
+import { corporateCardApi, errorMessage, formatCardDate, formatCardMoney, MANAGER_CARD_REQUESTS_KEY, managerCardRequestsQuery } from "@/pages/expense-management/api/corporateCardApi";
+import { cashAdvanceApprovalsQuery, tabToCashStatus } from "@/pages/expense-management/approval-engine/components/CashAdvanceApprovalsList";
+
+const EMPTY = [];
 
 const KIND_LABELS = { UPCOMING_TRIP: "Upcoming trip", CASH_ADVANCE: "Cash advance", EXPENSE_REPORT: "Expense report" };
 
@@ -14,9 +18,14 @@ const KIND_LABELS = { UPCOMING_TRIP: "Upcoming trip", CASH_ADVANCE: "Cash advanc
  * Approving sends the request to Finance (who choose and assign a card); rejecting needs a reason, which the
  * employee sees. Renders nothing when there is nothing waiting (or the caller manages nobody).
  * Opened from the manager's notification with ?cardRequests=1, which scrolls it into view.
+ *
+ * advanceOutcomes names the cash advance lists the table below shows ("pending", "approved", "rejected"). A card asked
+ * for with an advance in one of them is left out here: that row shows it and decides it (with the advance while the
+ * advance waits for the manager, otherwise on its own), so the same trip is not listed twice. A card whose advance is
+ * not in the table stays here, so nothing waiting is hidden.
  */
-export default function CardRequestApprovals({ reloadKey }) {
-  const [requests, setRequests] = useState([]);
+export default function CardRequestApprovals({ reloadKey, advanceOutcomes = [] }) {
+  const queryClient = useQueryClient();
   const [busyId, setBusyId] = useState(null);
   const [rejecting, setRejecting] = useState(null);
   const [reason, setReason] = useState("");
@@ -25,14 +34,31 @@ export default function CardRequestApprovals({ reloadKey }) {
   const sectionRef = useRef(null);
   const focusRequested = searchParams.get("cardRequests") === "1";
 
-  const load = useCallback(() => {
-    corporateCardApi
-      .managerRequests()
-      .then((data) => setRequests(Array.isArray(data) ? data : []))
-      .catch(() => setRequests([]));
-  }, []);
+  const { data: allRequests = EMPTY } = useQuery(managerCardRequestsQuery);
+  // The same queries the cash advance lists use, so this costs no extra request.
+  const advanceLists = useQueries({
+    queries: advanceOutcomes.map((outcome) => cashAdvanceApprovalsQuery(tabToCashStatus(outcome))),
+  });
+  const load = () => queryClient.invalidateQueries({ queryKey: MANAGER_CARD_REQUESTS_KEY });
 
-  useEffect(() => { load(); }, [load, reloadKey]);
+  const isFirstLoad = useRef(true);
+  useEffect(() => {
+    if (isFirstLoad.current) {
+      isFirstLoad.current = false;
+      return;
+    }
+    queryClient.invalidateQueries({ queryKey: MANAGER_CARD_REQUESTS_KEY });
+  }, [reloadKey, queryClient]);
+
+  const advanceIdsKey = advanceLists
+    .flatMap((q) => (q.data?.list || []).map((adv) => String(adv.advanceId || adv.id)))
+    .sort()
+    .join(",");
+  const requests = useMemo(() => {
+    if (!advanceIdsKey) return allRequests;
+    const onAdvanceRows = new Set(advanceIdsKey.split(","));
+    return allRequests.filter((r) => !(r.kind === "CASH_ADVANCE" && r.tripId && onAdvanceRows.has(String(r.tripId))));
+  }, [allRequests, advanceIdsKey]);
 
   useEffect(() => {
     if (focusRequested && requests.length > 0) {
@@ -40,7 +66,11 @@ export default function CardRequestApprovals({ reloadKey }) {
     }
   }, [focusRequested, requests.length]);
 
-  if (requests.length === 0) return null;
+  // Until the table's advance lists have loaded we cannot tell which cards belong on its rows; showing them here
+  // first would list them in this panel and then move them into the table. A list that failed does not hold the
+  // panel back (its cards stay here, so nothing waiting is hidden).
+  const advancesLoading = advanceLists.some((q) => q.data === undefined && !q.isError);
+  if (advancesLoading || requests.length === 0) return null;
 
   const approve = async (r) => {
     try {
@@ -102,6 +132,9 @@ export default function CardRequestApprovals({ reloadKey }) {
                 {(r.startDate || r.endDate) && <> · {formatCardDate(r.startDate)} – {formatCardDate(r.endDate)}</>}
                 {r.requestedAt && <> · asked {formatCardDate(r.requestedAt.slice(0, 10))}</>}
               </p>
+              {r.amountNeeded != null && (
+                <p className="text-xs font-medium text-gray-800">Needed on card: {formatCardMoney(r.amountNeeded)}</p>
+              )}
               {r.note && <p className="truncate text-xs text-gray-600" title={r.note}>Note: {r.note}</p>}
             </div>
             <div className="flex shrink-0 gap-2">

@@ -134,6 +134,7 @@ import Pagination from "@/components/Pagination/pagination";
 import { XMS_BASE_URL } from "@/pages/expense-management/api/xmsBaseUrl";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
 import PaymentMethodField, { companyCardChip, companyCardLabel, paymentMethodText } from "@/pages/expense-management/components/expense-reports/CorporateCardField";
+import CardLimitBanner from "@/pages/expense-management/components/expense-reports/CardLimitBanner";
 import { RECEIPT_ACCEPT, RECEIPT_EXTENSIONS, RECEIPT_TYPES_LABEL } from "@/pages/expense-management/components/common/receiptFileTypes";
 
 const formatDate = (value) => {
@@ -1255,6 +1256,9 @@ export default function ExpenseReportDetailPage() {
               </div>
             )}
           </ReportHeroCard>
+
+          {/* Company card spend against the trip limit (nothing when no card on this report has a limit) */}
+          <CardLimitBanner reportId={reportId} version={`${report.totalAmount ?? ""}:${lineItems.length}`} />
 
           {/* Line Items */}
           <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_1px_2px_rgba(10,0,130,0.04),0_10px_30px_-18px_rgba(10,0,130,0.18)] sm:p-5" data-line-items>
@@ -2590,6 +2594,9 @@ export function LineItemDrawer({
           method={formData.employeePaymentMethod}
           cardId={formData.corporateCardId}
           keepCardId={savedLineItem?.corporateCardId || lineItem?.corporateCardId || null}
+          amount={formData.amount}
+          amountCurrencyCode={currencyOptions.find((o) => o.value === formData.currencyId)?.label?.split(" - ")[0] || ""}
+          savedAmount={Number((savedLineItem || lineItem)?.baseAmount ?? (savedLineItem || lineItem)?.amount ?? 0)}
           methodError={formErrors.employeePaymentMethod}
           cardError={formErrors.corporateCardId}
           disabled={submitting}

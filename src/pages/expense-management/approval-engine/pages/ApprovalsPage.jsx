@@ -469,8 +469,9 @@ export default function ApprovalsPage({ embedded = false }) {
       {/* Delegate: only relevant while there is a queue to cover */}
       {(activeTab === "pending" || activeTab === "all") && <MyDelegateCard />}
 
-      {/* Company card requests from direct reports: the manager approves them before they reach Finance. */}
-      <CardRequestApprovals reloadKey={reloadKey} />
+      {/* Company card requests from direct reports: the manager approves them before they reach Finance. A card asked
+          for with a cash advance the table shows is on that row instead of here. */}
+      <CardRequestApprovals reloadKey={reloadKey} advanceOutcomes={showType("CASH") ? outcomes : []} />
 
       {/* Filters: one per table column, the same bar as My Expenses and My Advances. The cards above choose the status. */}
       <TableFilterBar
