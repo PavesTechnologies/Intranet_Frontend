@@ -1192,10 +1192,17 @@ export default function LineItemEntryFlow({
                       expenseDate={ocrReviewData.expenseDate}
                       method={ocrReviewData.employeePaymentMethod}
                       cardId={ocrReviewData.corporateCardId}
+                      amount={ocrReviewData.amount}
+                      amountCurrencyCode={currencyOptions.find((o) => o.value === ocrReviewData.currencyId)?.code || ""}
                       methodError={ocrReviewErrors.employeePaymentMethod}
                       cardError={ocrReviewErrors.corporateCardId}
                       disabled={ocrSubmitting}
-                      onChange={({ method, cardId }) => {
+                      onChange={({ method, cardId, card }) => {
+                        // A newly chosen card brings its cost center (named: home; pooled: its own, else the trip's). Editable.
+                        const cardCostCenterId = card?.defaultCostCenter?.costCenterId;
+                        if (cardCostCenterId && cardId !== ocrReviewData.corporateCardId) {
+                          handleOcrSelectChange("costCenterId", cardCostCenterId);
+                        }
                         handleOcrSelectChange("employeePaymentMethod", method);
                         handleOcrSelectChange("corporateCardId", cardId);
                       }}

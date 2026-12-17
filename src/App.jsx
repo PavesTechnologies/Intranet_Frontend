@@ -255,6 +255,7 @@ const XmsMyLedgerPage = lazy(() => import("./pages/expense-management/pages/ledg
 const XmsSettlementPage = lazy(() => import("./pages/expense-management/pages/cash-advance/SettlementPage.jsx"));
 const XmsCashAdvanceApprovalsPage = lazy(() => import("./pages/expense-management/pages/cash-advance/CashAdvanceApprovalsPage.jsx"));
 const XmsCashAdvanceDetailPage = lazy(() => import("./pages/expense-management/pages/cash-advance/CashAdvanceDetailPage.jsx"));
+const XmsCardRequestDetailPage = lazy(() => import("./pages/expense-management/pages/corporate-card/CardRequestDetailPage.jsx"));
 const XmsApprovalsPage = lazy(() => import("./pages/expense-management/approval-engine/pages/ApprovalsPage.jsx"));
 const XmsApprovalFlowsPage = lazy(() => import("./pages/expense-management/approval-engine/pages/ApprovalFlowsPage.jsx"));
 const XmsApprovalFlowBuilderPage = lazy(() => import("./pages/expense-management/approval-engine/pages/ApprovalFlowBuilderPage.jsx"));
@@ -2174,6 +2175,7 @@ const AppRoutes = () => {
           <Route path="/expense-management/approvals/rejected" element={<Navigate to="/expense-management/approvals" replace />} />
           <Route path="/expense-management/approvals" element={<ProtectedRoute allowedRoles={XMS_APPROVALS_PAGE_ROLES}><XmsApprovalsPage /></ProtectedRoute>} />
           <Route path="/expense-management/approvals/cash-advance/:advanceId" element={<ProtectedRoute><XmsCashAdvanceDetailPage /></ProtectedRoute>} />
+          <Route path="/expense-management/approvals/corporate-card/:requestId" element={<ProtectedRoute><XmsCardRequestDetailPage /></ProtectedRoute>} />
 
           {/* Approval Rules (Admin config) - ADMIN-only, matching the Masters section's own role gate. */}
           <Route path="/expense-management/approval-rules/flows" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin"]}><XmsApprovalFlowsPage /></ProtectedRoute>} />

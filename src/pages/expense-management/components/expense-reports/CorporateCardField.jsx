@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CreditCard, Loader2 } from "lucide-react";
-import { corporateCardApi, errorMessage, formatCardDate } from "@/pages/expense-management/api/corporateCardApi";
+import { corporateCardApi, errorMessage, formatCardDate, formatCardMoney, limitStatus } from "@/pages/expense-management/api/corporateCardApi";
 
 /**
  * "How did you pay?" for an expense line, with the employee's company cards listed in the same dropdown.
@@ -12,7 +12,13 @@ import { corporateCardApi, errorMessage, formatCardDate } from "@/pages/expense-
  * A card the line was already saved with stays selectable even if it has since been hotlisted (`keepCardId`).
  *
  * The value is two fields, as the API takes them: `method` (employeePaymentMethod) and `cardId` (corporateCardId).
- * `onChange({ method, cardId })` always sends both.
+ * `onChange({ method, cardId, card })` always sends both, plus the chosen card (null when none). `card.defaultCostCenter`
+ * is the cost center its spend defaults to (named card: the holder's home one; pooled card: its own, else the trip's),
+ * for the form to prefill the line's cost center with.
+ *
+ * Under a chosen card with a trip spending limit: what is left. `amount` in `amountCurrencyCode` warns when this
+ * expense would go over (only when that is the limit's currency; a foreign-currency line is checked on review). Over the limit is never blocked, only flagged for review.
+ * `savedAmount` is what this line already counted on the same card (when editing), so it is not counted twice.
  */
 export default function PaymentMethodField({
   id = "employeePaymentMethod",
@@ -26,6 +32,9 @@ export default function PaymentMethodField({
   cardError,
   disabled = false,
   selectClassName = "",
+  amount = null,
+  amountCurrencyCode = "",
+  savedAmount = 0,
 }) {
   const { cards, usable, loading, loadError } = useUsableCards(reportId, expenseDate, keepCardId);
 
@@ -36,7 +45,11 @@ export default function PaymentMethodField({
     touched.current = false;
   }, [expenseDate]);
 
-  const set = (next) => onChange({ method: next.method || "", cardId: next.cardId || "" });
+  const set = (next) => onChange({
+    method: next.method || "",
+    cardId: next.cardId || "",
+    card: next.method === "COMPANY_CARD" && next.cardId ? usable.find((c) => c.cardId === next.cardId) || null : null,
+  });
 
   // Keep the choice consistent with the cards that cover the date.
   useEffect(() => {
@@ -91,14 +104,23 @@ export default function PaymentMethodField({
       >
         <option value="">Select how you paid</option>
         {usable.length > 0 ? (
-          <optgroup label="Company card issued to you">
+          <>
             {method === "COMPANY_CARD" && !cardId && <option value="COMPANY_CARD" disabled>Company card (choose which one)</option>}
-            {usable.map((c) => (
-              <option key={c.cardId} value={`CARD:${c.cardId}`}>
-                Company card · {cardLine(c)}
-              </option>
-            ))}
-          </optgroup>
+            {/* Named and pooled cards in their own groups, so an employee holding both picks the one they used. */}
+            {CARD_GROUPS.map((g) => {
+              const list = usable.filter(g.match);
+              if (!list.length) return null;
+              return (
+                <optgroup key={g.key} label={g.label}>
+                  {list.map((c) => (
+                    <option key={c.cardId} value={`CARD:${c.cardId}`}>
+                      Company card · {cardLine(c)} · {cardKind(c)}
+                    </option>
+                  ))}
+                </optgroup>
+              );
+            })}
+          </>
         ) : (
           <option value="COMPANY_CARD">Company card</option>
         )}
@@ -120,9 +142,58 @@ export default function PaymentMethodField({
         prefilled={prefilled}
         heldElsewhere={heldElsewhere}
       />
+      {method === "COMPANY_CARD" && selected && (
+        <LimitHint
+          card={selected}
+          amount={amountCurrencyCode && amountCurrencyCode === selected.limitCurrencyCode ? amount : null}
+          savedAmount={keepCardId === selected.cardId ? savedAmount : 0}
+        />
+      )}
       {error && <span className="mt-0.5 block text-[11px] text-red-600">{error}</span>}
     </div>
   );
+}
+
+/** "₹11,500.00 left of ₹40,000.00 trip limit", and a warning when this expense would take the card over it. */
+function LimitHint({ card, amount, savedAmount }) {
+  const status = limitStatus({ spendLimit: card.spendLimit, spent: card.spent, currencyCode: card.limitCurrencyCode });
+  if (!status) return null;
+  const thisLine = Number(amount) > 0 ? Number(amount) : 0;
+  // The line being edited is already inside `spent`: count only the change.
+  const after = status.used - (Number(savedAmount) || 0) + thisLine;
+  const overAfter = after - status.limit;
+  if (thisLine > 0 && overAfter > 0) {
+    return (
+      <div data-card-limit-warning className="flex gap-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-900">
+        <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+        <span>
+          This expense takes the card <b>{formatCardMoney(overAfter, card.limitCurrencyCode)}</b> over its trip limit of{" "}
+          {formatCardMoney(status.limit, card.limitCurrencyCode)}. You can still save it; it will be flagged for your manager
+          and Finance. Ask Finance if you need a higher limit.
+        </span>
+      </div>
+    );
+  }
+  return (
+    <p data-card-limit className={`text-[11px] ${status.isOver ? "font-medium text-red-700" : "text-gray-500"}`}>
+      {status.text}.
+    </p>
+  );
+}
+
+const COST_CENTER_SOURCES = {
+  HOME: "your home cost center",
+  CARD: "this card's cost center",
+  TRIP: "the trip's cost center",
+};
+
+/** "Billed to ENG-01 · Engineering, your home cost center." Null when the server worked out none. */
+export function costCenterText(card) {
+  const cc = card?.defaultCostCenter;
+  if (!cc?.costCenterId) return null;
+  const name = [cc.costCenterCode, cc.costCenterName].filter(Boolean).join(" · ");
+  const why = COST_CENTER_SOURCES[cc.source];
+  return `Billed to ${name}${why ? `, ${why}` : ""}.`;
 }
 
 function Hint({ expenseDate, loading, loadError, method, usable, selected, prefilled, heldElsewhere }) {
@@ -152,6 +223,7 @@ function Hint({ expenseDate, loading, loadError, method, usable, selected, prefi
               ? <>Prefilled: the company card issued to you on {formatCardDate(expenseDate)}. Change it if you paid yourself.</>
               : heldText(selected)}
             {tripText(selected) && ` ${tripText(selected)}`}
+            {costCenterText(selected) && ` ${costCenterText(selected)}`}
           </p>
         </div>
         {note}
@@ -180,9 +252,13 @@ function Hint({ expenseDate, loading, loadError, method, usable, selected, prefi
     return <p className="text-[11px] text-gray-500">Choose which of your company cards you used.</p>;
   }
   if (!method && usable.length > 1) {
+    const hasNamed = usable.some(isNamed);
+    const hasPooled = usable.some((c) => !isNamed(c));
     return (
-      <p className="text-[11px] text-gray-500">
-        {usable.length} company cards were issued to you on {formatCardDate(expenseDate)}. Pick the one you used, or how you paid yourself.
+      <p data-card-choice-hint className="text-[11px] text-gray-500">
+        {hasNamed && hasPooled
+          ? <>You hold your named card and a pooled card on {formatCardDate(expenseDate)}. Pick the card you actually paid with, or how you paid yourself.</>
+          : <>{usable.length} company cards were issued to you on {formatCardDate(expenseDate)}. Pick the one you used, or how you paid yourself.</>}
       </p>
     );
   }
@@ -234,6 +310,13 @@ function useUsableCards(reportId, expenseDate, keepCardId) {
 
   return { cards, usable, loading, loadError };
 }
+
+const isNamed = (c) => c?.cardType === "INDIVIDUAL";
+const cardKind = (c) => (isNamed(c) ? "Named card" : "Pooled card");
+const CARD_GROUPS = [
+  { key: "named", label: "Your named card", match: isNamed },
+  { key: "pooled", label: "Pooled cards issued to you", match: (c) => !isNamed(c) },
+];
 
 const cardLine = (c) => `${c.issuingBank} ${c.network} ${c.maskedNumber} (${c.nickname})`;
 

@@ -19,6 +19,10 @@ vi.mock("../../../approval-engine/components/SupplementaryApprovalsList", () => 
   supplementaryApprovalsQuery: (status) => ({ queryKey: ["supp", status], queryFn: async () => ({ rows: [] }) }),
 }));
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ hasRole: () => true }) }));
+vi.mock("@/pages/expense-management/api/corporateCardApi", async (importOriginal) => ({
+  ...(await importOriginal()),
+  corporateCardApi: { pendingRequests: () => Promise.resolve([]) },
+}));
 
 function renderPage(entry = "/expense-management/finance") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

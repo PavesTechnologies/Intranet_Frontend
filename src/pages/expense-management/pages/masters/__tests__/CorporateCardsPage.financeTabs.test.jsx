@@ -20,6 +20,7 @@ vi.mock("@/pages/expense-management/api/corporateCardApi", async (importOriginal
     ...actual,
     corporateCardApi: {
       list: vi.fn(), myCards: vi.fn(), teamCards: vi.fn(), pendingRequests: vi.fn(),
+      awaitingManagerRequests: vi.fn(() => Promise.resolve([])), declineRequest: vi.fn(),
       myUpcomingTripRequests: vi.fn(), history: vi.fn(), transactions: vi.fn(),
     },
   };
@@ -90,6 +91,32 @@ describe("Corporate Cards: Finance card requests tabs", () => {
     expect(details.textContent).toMatch(/INR 4,850\.50/);
     expect(details.textContent).toMatch(/INR 3,149\.50/); // not used
     expect(details.textContent).toMatch(/Uber/);
+  });
+
+  it("declines a pending request with a reason, and shows requests still with the manager read only", async () => {
+    const user = userEvent.setup();
+    corporateCardApi.declineRequest.mockResolvedValue(request);
+    corporateCardApi.awaitingManagerRequests.mockImplementation(() => Promise.resolve([
+      { ...request, requestId: "r2", employeeName: "Kiran", title: "Client visit Pune", amountNeeded: 5000 },
+    ]));
+    renderPage();
+    const panel = await screen.findByRole("tabpanel", { name: "Pending" });
+    await user.click(await within(panel).findByRole("button", { name: /Decline request/ }));
+
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: /Decline request/ }));
+    expect(await within(dialog).findByText(/Give a reason/)).toBeTruthy();
+    expect(corporateCardApi.declineRequest).not.toHaveBeenCalled();
+    await user.type(within(dialog).getByRole("textbox"), "No pooled card free");
+    await user.click(within(dialog).getByRole("button", { name: /Decline request/ }));
+    await waitFor(() => expect(corporateCardApi.declineRequest).toHaveBeenCalledWith("r1", "No pooled card free"));
+
+    const tablist = screen.getByRole("tablist", { name: "Card requests" });
+    await user.click(within(tablist).getByRole("tab", { name: /With manager/ }));
+    const managerPanel = screen.getByRole("tabpanel", { name: "With manager" });
+    expect(within(managerPanel).getByText("Kiran")).toBeTruthy();
+    expect(within(managerPanel).getByText("Waiting for manager")).toBeTruthy();
+    expect(within(managerPanel).queryByRole("button")).toBeNull();
   });
 
   it("loads returned cards from each card's history when the tab opens", async () => {
