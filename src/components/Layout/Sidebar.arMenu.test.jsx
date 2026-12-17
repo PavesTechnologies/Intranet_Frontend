@@ -41,9 +41,10 @@ describe("AR menu configuration", () => {
         "Customer Issues", "Payment Reminders", "Reminders & Collections", "Aging & Customer Ledger", "Credit & Debit Notes", "Configuration",
       ].sort()
     );
-    // Finance Manager only: approvals + receivables pages + operations reconciliation; no Maker pages.
+    // Finance Manager only: approvals + receivables pages + operations reconciliation; no Maker pages,
+    // and not the How It Works guide — the Checker's part of billing is just the two approvals.
     expect(tree([FM])).toEqual({
-      "Billing & Invoicing": ["How It Works", "Billing Approvals", "Invoice Approval"],
+      "Billing & Invoicing": ["Billing Approvals", "Invoice Approval"],
       "Receivables & Payments": ["Outstanding Receivables", "Payment Tracking", "Payment Confirmations", "Promise-to-Pay", "Payments"],
       "Customer Management": ["Incoming Client Emails", "Customer Follow-ups", "Customer Issues"],
       "Collections & Reminders": ["Payment Reminders", "Reminders & Collections"],
@@ -236,7 +237,7 @@ describe("AR sidebar flyouts", () => {
       "Billing & Invoicing", "Receivables & Payments", "Customer Management", "Collections & Reminders", "Reports & Adjustments",
     ]);
     fireEvent.click(category("Billing & Invoicing"));
-    expect(within(secondLevel("Billing & Invoicing")).getAllByRole("menuitem").map((a) => a.textContent)).toEqual(["How It Works", "Billing Approvals", "Invoice Approval"]);
+    expect(within(secondLevel("Billing & Invoicing")).getAllByRole("menuitem").map((a) => a.textContent)).toEqual(["Billing Approvals", "Invoice Approval"]);
   });
 
   it("keeps the second flyout inside a narrow viewport", () => {
