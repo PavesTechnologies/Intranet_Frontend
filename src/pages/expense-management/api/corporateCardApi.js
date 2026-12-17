@@ -63,6 +63,8 @@ export const corporateCardApi = {
   myUpcomingTripRequests:() => api.get("/xms/employee/corporate-cards/requests/planned", config()).then(unwrap),
   // Finance: employees' card requests still waiting for a card.
   pendingRequests: () => api.get(`${ADMIN}/requests`, config()).then(unwrap),
+  // Finance: every request that reached Finance (last 60 days), waiting or not; stage CARD_ASSIGNED + assignedCard once given.
+  financeRequestHistory: () => api.get(`${ADMIN}/requests/history`, config()).then(unwrap),
   // Finance: one upcoming-trip request, opened from the notification.
   cardRequest: (requestId) => api.get(`${ADMIN}/requests/${requestId}`, config()).then(unwrap),
   // Employee, their reporting manager, Finance: one request on its own page (stage, card story, card's line items).
@@ -78,6 +80,8 @@ export const corporateCardApi = {
   teamCards: () => api.get("/xms/manager/corporate-cards", config()).then(unwrap),
   // Reporting manager: card requests from direct reports waiting for their approval (approved ones go to Finance).
   managerRequests: () => api.get("/xms/manager/corporate-cards/requests", config()).then(unwrap),
+  // Reporting manager: every request from direct reports (last 60 days), whatever its stage, incl. cards assigned.
+  managerRequestHistory: () => api.get("/xms/manager/corporate-cards/requests/history", config()).then(unwrap),
   approveRequest: (requestId, note) =>
     api.post(`/xms/manager/corporate-cards/requests/${requestId}/approve`, { note: note || null }, config()).then(unwrap),
   rejectRequest: (requestId, reason) =>
@@ -95,6 +99,25 @@ export const managerCardRequestsQuery = {
   queryFn: () => corporateCardApi.managerRequests().then((d) => (Array.isArray(d) ? d : [])).catch(() => []),
   staleTime: 30_000,
 };
+
+/**
+ * Every card request from the caller's direct reports (any stage), for the Approved / Rejected views of My Approvals,
+ * so a request stays listed after the manager decides and after Finance assigns the card.
+ */
+export const MANAGER_CARD_HISTORY_KEY = ["corporateCardManagerHistory"];
+export const managerCardHistoryQuery = {
+  queryKey: MANAGER_CARD_HISTORY_KEY,
+  queryFn: () => corporateCardApi.managerRequestHistory().then((d) => (Array.isArray(d) ? d : [])).catch(() => []),
+  staleTime: 30_000,
+};
+
+/** Which My Approvals outcome a card request's stage belongs to. */
+export const cardRequestOutcome = (stage) =>
+  stage === "PENDING_FINANCE" || stage === "CARD_ASSIGNED"
+    ? "approved"
+    : stage === "MANAGER_REJECTED" || stage === "FINANCE_DECLINED"
+      ? "rejected"
+      : "pending";
 
 /**
  * What the employee is told once a card request is sent. It goes to the reporting manager first; with no manager on
@@ -176,7 +199,14 @@ export const formatCardDate = (iso) => {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 };
 
-export const TRIP_TYPE_LABELS = { EXPENSE_REPORT: "Expense report", CASH_ADVANCE: "Cash advance" };
+export const TRIP_TYPE_LABELS = { EXPENSE_REPORT: "Expense report", CASH_ADVANCE: "Cash advance", UPCOMING_TRIP: "Upcoming trip" };
+
+/**
+ * The trip to show for a card's holder: the linked report or advance, else the upcoming-trip request the card was
+ * issued for ({@code plannedTrip}; such a trip has nothing to link, e.g. after "Move card to this trip"). Display only:
+ * linking and issuing still use {@code holder.trip}.
+ */
+export const shownTrip = (holder) => holder?.trip || holder?.plannedTrip || null;
 
 /** "ER-101 · Client visit Pune" for a trip; "Trip removed" when its report or advance was deleted. */
 export const tripLabel = (trip) => {

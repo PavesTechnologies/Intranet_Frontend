@@ -179,7 +179,7 @@ export default function TripCardRequestPanel({ status, viewer = "owner", default
     assigned ? p.cardLabel : steps[steps.length - 1]?.title,
     returned
       ? `Returned ${formatCardDate(p.returnedOn)}`
-      : assigned && p.expectedReturnDate && `Return by ${formatCardDate(p.expectedReturnDate)}`,
+      : assigned && p.expectedReturnDate && `Card due back ${formatCardDate(p.expectedReturnDate)}`,
   ]
     .filter(Boolean)
     .join(" · ");

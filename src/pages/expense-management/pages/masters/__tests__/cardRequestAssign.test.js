@@ -144,6 +144,13 @@ describe("validate", () => {
   it("refuses a due-back date before the hand-over", () => {
     expect(validate(available, { assignedFrom: "2026-12-09", expectedReturnDate: "2026-12-08" }, TODAY).expectedReturnDate).toBeTruthy();
   });
+
+  it("refuses a due-back date after the settlement date, allows it on or before", () => {
+    const form = { assignedFrom: "2026-12-09", expectedReturnDate: "2026-12-20" };
+    expect(validate(available, form, TODAY, "2026-12-19").expectedReturnDate).toMatch(/settlement date/);
+    expect(validate(available, form, TODAY, "2026-12-20").expectedReturnDate).toBeUndefined();
+    expect(validate(available, form, TODAY, null).expectedReturnDate).toBeUndefined();
+  });
 });
 
 describe("assignForRequest", () => {

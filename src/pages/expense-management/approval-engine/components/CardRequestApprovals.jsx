@@ -6,10 +6,10 @@ import Button from "@/components/Button/Button";
 import Modal from "@/components/Modal/modal";
 import FormTextArea from "@/components/forms/FormTextArea";
 import { showStatusToast } from "@/components/toastfy/toast";
-import { corporateCardApi, errorMessage, formatCardDate, formatCardMoney, MANAGER_CARD_REQUESTS_KEY, managerCardRequestsQuery } from "@/pages/expense-management/api/corporateCardApi";
+import { cardRequestOutcome, corporateCardApi, errorMessage, formatCardDate, formatCardMoney, MANAGER_CARD_HISTORY_KEY, MANAGER_CARD_REQUESTS_KEY, managerCardHistoryQuery, managerCardRequestsQuery } from "@/pages/expense-management/api/corporateCardApi";
 import { cashAdvanceApprovalsQuery, tabToCashStatus } from "@/pages/expense-management/approval-engine/components/CashAdvanceApprovalsList";
 import RowActionButton, { RowActions } from "./RowActionButton";
-import { ApprovalStatusBadge } from "./approvalStatus";
+import { ApprovalStatusBadge, cardRequestStatus } from "./approvalStatus";
 import { CARD_REQUEST_KIND_LABELS, cardTripDates } from "./CardRequestDetailsModal";
 
 const EMPTY = [];
@@ -41,6 +41,7 @@ const keyDates = (r) =>
  * page's pager gives it (windowStart / windowEnd), filtered by the page's search and column filters.
  */
 export default function CardRequestApprovals({
+  outcome = "pending",
   reloadKey,
   advanceOutcomes = [],
   searchTerm = "",
@@ -60,12 +61,27 @@ export default function CardRequestApprovals({
   const bodyRef = useRef(null);
   const focusRequested = searchParams.get("cardRequests") === "1";
 
-  const { data: allRequests = EMPTY, isPending: requestsLoading } = useQuery(managerCardRequestsQuery);
-  // The same queries the cash advance lists use, so this costs no extra request.
+  // Pending: the requests waiting for this manager (they decide here). Approved / Rejected: the decided ones from the
+  // history, which keeps them listed after Finance assigns the card or declines.
+  const isPendingView = outcome === "pending";
+  const pendingQuery = useQuery({ ...managerCardRequestsQuery, enabled: isPendingView });
+  const historyQuery = useQuery({ ...managerCardHistoryQuery, enabled: !isPendingView });
+  const allRequests = useMemo(
+    () => (isPendingView
+      ? pendingQuery.data || EMPTY
+      : (historyQuery.data || EMPTY).filter((r) => cardRequestOutcome(r.stage) === outcome)),
+    [isPendingView, outcome, pendingQuery.data, historyQuery.data]
+  );
+  const requestsLoading = isPendingView ? pendingQuery.isPending : historyQuery.isPending;
+  // The same queries the cash advance lists use, so this costs no extra request. Only the pending view moves a card
+  // asked for with an advance onto that advance's row (it is decided there).
   const advanceLists = useQueries({
-    queries: advanceOutcomes.map((outcome) => cashAdvanceApprovalsQuery(tabToCashStatus(outcome))),
+    queries: (isPendingView ? advanceOutcomes : []).map((o) => cashAdvanceApprovalsQuery(tabToCashStatus(o))),
   });
-  const load = () => queryClient.invalidateQueries({ queryKey: MANAGER_CARD_REQUESTS_KEY });
+  const load = () => {
+    queryClient.invalidateQueries({ queryKey: MANAGER_CARD_REQUESTS_KEY });
+    queryClient.invalidateQueries({ queryKey: MANAGER_CARD_HISTORY_KEY });
+  };
 
   const isFirstLoad = useRef(true);
   useEffect(() => {
@@ -74,6 +90,7 @@ export default function CardRequestApprovals({
       return;
     }
     queryClient.invalidateQueries({ queryKey: MANAGER_CARD_REQUESTS_KEY });
+    queryClient.invalidateQueries({ queryKey: MANAGER_CARD_HISTORY_KEY });
   }, [reloadKey, queryClient]);
 
   const advanceIdsKey = advanceLists
@@ -91,13 +108,13 @@ export default function CardRequestApprovals({
     return requests.filter((r) => {
       if (rowFilter && !rowFilter({
         employeeId: r.employeeId, employeeName: r.employeeName, costCenter: "",
-        amount: r.amountNeeded, date: r.requestedAt, status: STATUS_KEY,
+        amount: r.amountNeeded, date: r.requestedAt, status: isPendingView ? STATUS_KEY : cardRequestStatus(r).key,
       })) return false;
       if (!q) return true;
-      return [r.title, r.employeeName, r.employeeId, r.note, "corporate card", "company card"]
+      return [r.title, r.employeeName, r.employeeId, r.note, r.assignedCard, "corporate card", "company card"]
         .some((v) => String(v || "").toLowerCase().includes(q));
     });
-  }, [requests, searchTerm, rowFilter]);
+  }, [requests, searchTerm, rowFilter, isPendingView]);
 
   // Until the table's advance lists have loaded we cannot tell which cards belong on their rows; showing them here first
   // would list them and then move them onto the advance rows. A list that failed does not hold the rows back (its cards
@@ -112,7 +129,7 @@ export default function CardRequestApprovals({
   const visible = windowEnd === undefined ? filtered : filtered.slice(windowStart, windowEnd);
 
   useEffect(() => {
-    if (focusRequested && ready && visible.length > 0) {
+    if (focusRequested && isPendingView && ready && visible.length > 0) {
       bodyRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   }, [focusRequested, ready, visible.length]);
@@ -173,8 +190,9 @@ export default function CardRequestApprovals({
           const dates = tripDates(r);
           const due = keyDates(r);
           const sub = [KIND_LABELS[r.kind] || "Trip", dates].filter(Boolean).join(" · ");
+          const status = isPendingView ? { key: STATUS_KEY, detail: null } : cardRequestStatus(r);
           return (
-            <tr key={r.requestId} className="transition hover:bg-gray-50/80" data-card-request={r.requestId}>
+            <tr key={`${outcome}-${r.requestId}`} className="transition hover:bg-gray-50/80" data-card-request={r.requestId}>
               <td className="px-2.5 py-1.5 text-left">
                 <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
                   <CreditCard size={11} aria-hidden="true" /> Corporate card
@@ -190,22 +208,25 @@ export default function CardRequestApprovals({
               </td>
               <td className="px-2.5 py-1.5 text-left text-xs text-gray-400">—</td>
               <td className="px-2.5 py-1.5 text-left whitespace-nowrap">
-                <ApprovalStatusBadge statusKey={STATUS_KEY} />
+                {/* Status only: the card given is shown on the request's View page. */}
+                <ApprovalStatusBadge statusKey={status.key} />
               </td>
               <td className="px-2.5 py-1.5 text-right whitespace-nowrap text-xs font-semibold text-gray-900" title="Amount needed on the card">
                 {amount(r)}
               </td>
-              <td className="px-2.5 py-1.5 text-right whitespace-nowrap text-xs text-gray-400">Not yet</td>
+              <td className="px-2.5 py-1.5 text-right whitespace-nowrap text-xs text-gray-400">
+                {r.stage === "CARD_ASSIGNED" ? <span className="text-emerald-700" title={r.assignedCard || "Card assigned"}>Card given</span> : "Not yet"}
+              </td>
               <td className="px-2.5 py-1.5 text-right whitespace-nowrap text-xs font-semibold text-gray-900">{amount(r)}</td>
               <td className="px-2.5 py-1.5 text-right whitespace-nowrap">
                 <RowActions>
                   <RowActionButton tone="view" icon={Eye} label={`View card request from ${r.employeeName}`} title="Open the request" onClick={() => navigate(`/expense-management/approvals/corporate-card/${r.requestId}`)} />
-                  <RowActionButton tone="approve" icon={CheckCircle2} label={`Approve card request from ${r.employeeName}`} title="Approve: Finance will assign a card"
-                    disabled={busyId !== null} onClick={() => approve(r)} />
+                  <RowActionButton tone="approve" icon={CheckCircle2} label={`Approve card request from ${r.employeeName}`} title={isPendingView ? "Approve: Finance will assign a card" : "Already decided"}
+                    disabled={!isPendingView || busyId !== null} onClick={() => approve(r)} />
                   <RowActionButton tone="clarify" icon={MessageSquareWarning} label="Ask for clarification" title="Not available for card requests: reject with a reason instead"
                     disabled onClick={() => {}} />
-                  <RowActionButton tone="reject" icon={XCircle} label={`Reject card request from ${r.employeeName}`} title="Reject with a reason"
-                    disabled={busyId !== null} onClick={() => startReject(r)} />
+                  <RowActionButton tone="reject" icon={XCircle} label={`Reject card request from ${r.employeeName}`} title={isPendingView ? "Reject with a reason" : "Already decided"}
+                    disabled={!isPendingView || busyId !== null} onClick={() => startReject(r)} />
                 </RowActions>
               </td>
             </tr>

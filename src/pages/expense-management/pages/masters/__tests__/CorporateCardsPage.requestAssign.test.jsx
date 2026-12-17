@@ -171,9 +171,11 @@ describe("Corporate Cards: assigning from a card request", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("shows card counts on the filter tabs instead of separate tiles, and no request banner", async () => {
+  it("shows card counts in the All cards status filter, and no request banner", async () => {
+    const user = userEvent.setup();
     renderPage();
-    expect(await screen.findByRole("tab", { name: /Available\s*1/ })).toBeInTheDocument();
+    await user.click(await screen.findByRole("tab", { name: /All cards/ }));
+    expect(await screen.findByRole("option", { name: "Available (1)" })).toBeInTheDocument();
     expect(screen.queryByText(/Available to assign/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/requested a company card/i)).not.toBeInTheDocument();
   });
