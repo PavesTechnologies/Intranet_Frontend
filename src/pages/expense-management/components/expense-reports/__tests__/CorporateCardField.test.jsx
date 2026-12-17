@@ -59,7 +59,8 @@ describe("PaymentMethodField", () => {
     await waitFor(() => expect(spy).toHaveBeenCalledWith(expect.objectContaining({ method: "COMPANY_CARD", cardId: "c1" })));
     expect(myCards).toHaveBeenCalledWith({ reportId: "r1", date: "2026-12-05" });
     expect(select().value).toBe("CARD:c1");
-    expect(screen.getByText(/Prefilled: the company card issued to you/)).toBeTruthy();
+    expect(screen.getByText(/Prefilled with your company card\./)).toBeTruthy();
+    expect(screen.queryByText(/Given for trip/)).toBeNull();
   });
 
   it("does not override a method the line already has", async () => {
@@ -102,7 +103,7 @@ describe("PaymentMethodField", () => {
     const spy = vi.fn();
     render(<Harness expenseDate="2026-12-05" spy={spy} />);
     await waitFor(() => expect(spy).toHaveBeenCalledWith({ method: "COMPANY_CARD", cardId: "c1", card: named }));
-    expect(screen.getByText(/Billed to ENG-01 · Engineering, your home cost center\./)).toBeTruthy();
+    expect(screen.getByText(/Billed to ENG-01 · Engineering\./)).toBeTruthy();
   });
 
   it("explains what to do when Company card is chosen but no card was issued that day", async () => {

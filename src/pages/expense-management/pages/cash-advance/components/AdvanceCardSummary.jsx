@@ -32,7 +32,7 @@ export default function AdvanceCardSummary({ status }) {
         ) : (
           assigned && (
             <Row
-              label="Return by"
+              label="Card due back"
               value={p.expectedReturnDate ? formatCardDate(p.expectedReturnDate) : "—"}
               tone={overdue ? "text-rose-700 font-semibold" : undefined}
             />

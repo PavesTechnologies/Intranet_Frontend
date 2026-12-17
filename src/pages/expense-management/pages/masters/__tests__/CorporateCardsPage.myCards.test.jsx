@@ -66,11 +66,11 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks());
 
 describe("Corporate Cards: My cards tabs", () => {
-  it("shows Pending, Actively used and Returned tabs with counts, each as a table", async () => {
+  it("shows Requests, Actively used and Returned tabs with counts, each as a table", async () => {
     const user = userEvent.setup();
     renderPage();
     const tablist = await screen.findByRole("tablist", { name: "My cards" });
-    await waitFor(() => expect(within(tablist).getByRole("tab", { name: /Pending/ }).textContent).toMatch(/2/));
+    await waitFor(() => expect(within(tablist).getByRole("tab", { name: /Requests/ }).textContent).toMatch(/3/));
     expect(within(tablist).getByRole("tab", { name: /Actively used/ }).textContent).toMatch(/1/);
     expect(within(tablist).getByRole("tab", { name: /Returned/ }).textContent).toMatch(/2/);
 
@@ -80,13 +80,14 @@ describe("Corporate Cards: My cards tabs", () => {
     expect(within(panel).getByText("With you")).toBeTruthy();
     expect(within(panel).getByRole("button", { name: /I've returned the card/ })).toBeTruthy();
 
-    // Pending lists only requests without a card yet, with their stage.
-    await user.click(within(tablist).getByRole("tab", { name: /Pending/ }));
+    // Requests lists every request with its stage; one already given a card stays, with the card.
+    await user.click(within(tablist).getByRole("tab", { name: /Requests/ }));
     panel = screen.getByRole("tabpanel");
-    expect(within(panel).getAllByRole("row")).toHaveLength(3); // header + 2
+    expect(within(panel).getAllByRole("row")).toHaveLength(4); // header + 3
     expect(within(panel).getByText("Waiting for manager approval")).toBeTruthy();
     expect(within(panel).getByText("Approved · waiting for Finance")).toBeTruthy();
-    expect(within(panel).queryByText(/pune visit/)).toBeNull();
+    expect(within(panel).getByText(/pune visit/)).toBeTruthy();
+    expect(within(panel).getByText("Card assigned · ttk •••• 4321")).toBeTruthy();
 
     await user.click(within(tablist).getByRole("tab", { name: /Returned/ }));
     panel = screen.getByRole("tabpanel");

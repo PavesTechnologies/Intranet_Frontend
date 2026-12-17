@@ -39,7 +39,7 @@ describe("company card on a cash advance", () => {
     render(<AdvanceCardSummary status={status(progress())} />);
     expect(screen.getByText("HDFC Bank VISA •••• 4321 (Travel Pool 1)")).toBeInTheDocument();
     expect(screen.getByText("Assigned")).toBeInTheDocument();
-    expect(screen.getByText("Return by")).toBeInTheDocument();
+    expect(screen.getByText("Card due back")).toBeInTheDocument();
   });
 
   it("flags a card kept past its return date", () => {
@@ -68,7 +68,7 @@ describe("card request panel is collapsible", () => {
     render(<TripCardRequestPanel viewer="owner" status={status(progress())} />);
     const header = screen.getByRole("button", { name: /Corporate card request/ });
     expect(header).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByText(/HDFC Bank VISA •••• 4321 \(Travel Pool 1\) · Return by/)).toBeInTheDocument();
+    expect(screen.getByText(/HDFC Bank VISA •••• 4321 \(Travel Pool 1\) · Card due back/)).toBeInTheDocument();
     expect(screen.queryByText("Card requested")).not.toBeInTheDocument();
     await userEvent.click(header);
     expect(header).toHaveAttribute("aria-expanded", "true");

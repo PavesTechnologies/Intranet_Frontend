@@ -181,24 +181,16 @@ function LimitHint({ card, amount, savedAmount }) {
   );
 }
 
-const COST_CENTER_SOURCES = {
-  HOME: "your home cost center",
-  CARD: "this card's cost center",
-  TRIP: "the trip's cost center",
-};
-
-/** "Billed to ENG-01 · Engineering, your home cost center." Null when the server worked out none. */
+/** "Billed to ENG-01 · Engineering." Null when the server worked out none. */
 export function costCenterText(card) {
   const cc = card?.defaultCostCenter;
   if (!cc?.costCenterId) return null;
   const name = [cc.costCenterCode, cc.costCenterName].filter(Boolean).join(" · ");
-  const why = COST_CENTER_SOURCES[cc.source];
-  return `Billed to ${name}${why ? `, ${why}` : ""}.`;
+  return `Billed to ${name}.`;
 }
 
 function Hint({ expenseDate, loading, loadError, method, usable, selected, prefilled, heldElsewhere }) {
   const companyCard = method === "COMPANY_CARD";
-  const note = <p className="text-[11px] text-gray-500">Company card spend is settled by the company, so it is not added to your reimbursement.</p>;
 
   if (!expenseDate) {
     return <p className="text-[11px] text-gray-500">Enter the expense date to see the company cards issued to you.</p>;
@@ -219,14 +211,11 @@ function Hint({ expenseDate, loading, loadError, method, usable, selected, prefi
         <div className="flex items-start gap-2 rounded-md border border-indigo-200 bg-indigo-50/60 px-2.5 py-2">
           <CreditCard size={16} className="mt-0.5 shrink-0 text-indigo-600" />
           <p className="text-[11px] text-gray-600">
-            {prefilled
-              ? <>Prefilled: the company card issued to you on {formatCardDate(expenseDate)}. Change it if you paid yourself.</>
-              : heldText(selected)}
-            {tripText(selected) && ` ${tripText(selected)}`}
+            {prefilled ? "Prefilled with your company card." : heldText(selected)}
             {costCenterText(selected) && ` ${costCenterText(selected)}`}
           </p>
         </div>
-        {note}
+        <p className="text-[11px] text-gray-500">Paid by the company, not added to your reimbursement.</p>
       </>
     );
   }
@@ -324,13 +313,6 @@ const heldText = (c) =>
   c.assignedTo
     ? `Issued to you ${formatCardDate(c.assignedFrom)} – ${formatCardDate(c.assignedTo)}.`
     : `Issued to you since ${formatCardDate(c.assignedFrom)}.`;
-
-/** "Given for trip ER-101 (Client visit Pune)." or "" when the card was not given for a trip. */
-const tripText = (c) => {
-  const t = c?.trip;
-  if (!t || t.removed) return "";
-  return `Given for trip ${t.reference || ""}${t.title ? ` (${t.title})` : ""}.`;
-};
 
 const covers = (c, date) => !!date && c.assignedFrom <= date && (!c.assignedTo || date <= c.assignedTo);
 
