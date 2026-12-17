@@ -1033,10 +1033,14 @@ const AppRoutes = () => {
           <Route path="/account-receivable" element={<AccountReceivableLayout />}>
             <Route index element={<Navigate to="dashboard" replace />} />
             <Route path="dashboard" element={<ProtectedRoute allowedRoles={AR_MAKER_ROLES}><AccountReceivableDashboard /></ProtectedRoute>} />
-            {/* "How it works" for the whole Billing & Invoicing chain. Open to every AR
-                user: it explains both the Maker and the Checker side of the flow. */}
+            {/* "How it works" for the whole Billing & Invoicing chain — Maker only. The Finance
+                Manager's part of this category is just Billing Approvals and Invoice Approval, so
+                the guide is hidden from their menu (navigationMenus.js) and from the URL alike. */}
             <Route path="billing-invoicing" element={<Navigate to="how-it-works" replace />} />
-            <Route path="billing-invoicing/how-it-works" element={<BillingInvoiceGuide />} />
+            <Route
+              path="billing-invoicing/how-it-works"
+              element={<ProtectedRoute allowedRoles={AR_MAKER_ROLES}><BillingInvoiceGuide /></ProtectedRoute>}
+            />
             <Route
               path="project-billing-setup"
               element={<Navigate to="overview" replace />}
