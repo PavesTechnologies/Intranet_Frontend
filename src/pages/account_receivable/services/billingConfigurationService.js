@@ -2390,13 +2390,28 @@ export const buildBillingConfigurationRequestPayload = (wizardPayload = {}) => {
   const currencyId =
     wizardPayload.currencyId || projectInfo.currencyId || billingConfig.currencyId || null;
 
+  // For RECURRING the recurring window IS the configuration's effective window —
+  // the user only ever edits recurringStartDate/recurringEndDate (those are the
+  // fields labelled "Effective From"/"Effective To" in the Recurring form), and
+  // they are the same dates loadSchedulePreview sends to preview-schedule.
+  // billingConfig.effectiveFrom/To are not touched by that form, so without this
+  // the parent record keeps a stale window while the recurring child holds the
+  // real one — and the backend rejects the parent PUT with "Effective To date
+  // cannot be after Project End Date" for a window the user never set.
+  const recurringConfig =
+    (billingConfig.billingType || wizardPayload.billingType) === "RECURRING"
+      ? billingConfig.recurring || {}
+      : {};
+
   const effectiveFrom = toLocalDateString(
-    billingConfig.effectiveFrom ||
+    recurringConfig.recurringStartDate ||
+      billingConfig.effectiveFrom ||
       wizardPayload.effectiveFrom ||
       projectInfo.startDate,
   );
   const effectiveTo = toLocalDateString(
-    billingConfig.effectiveTo ||
+    recurringConfig.recurringEndDate ||
+      billingConfig.effectiveTo ||
       wizardPayload.effectiveTo ||
       projectInfo.endDate,
   );
