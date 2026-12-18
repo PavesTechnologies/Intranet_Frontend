@@ -3,12 +3,13 @@ import { createPortal } from "react-dom";
 import CashAdvanceApprovalPanel from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceApprovalPanel";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, XCircle, Eye, DollarSign, Calendar, Send, AlertCircle, ChevronRight, MessageSquareWarning } from "lucide-react";
+import { CheckCircle2, XCircle, Eye, DollarSign, Calendar, Send, AlertCircle, ChevronRight, MessageSquareWarning, CreditCard } from "lucide-react";
 import { ApprovalStatusBadge, cashStatusKey } from "@/pages/expense-management/approval-engine/components/approvalStatus";
 import Button from "@/components/Button/Button";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import { showStatusToast } from "@/components/toastfy/toast";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
+import { corporateCardApi, errorMessage as cardErrorMessage, formatCardDate, formatCardMoney, MANAGER_CARD_REQUESTS_KEY, managerCardRequestsQuery } from "@/pages/expense-management/api/corporateCardApi";
 import { lookupService } from "@/pages/expense-management/api/expenseReportsApi";
 import { useAuth } from "@/contexts/AuthContext";
 import EmployeeLabel from "@/pages/expense-management/approval-engine/components/EmployeeLabel";
@@ -18,6 +19,7 @@ import SplitHint from "@/pages/expense-management/components/common/SplitHint";
 import { formatTripDates } from "@/pages/expense-management/pages/cash-advance/cashAdvanceDisplay";
 import { carryForwardRequest } from "@/pages/expense-management/pages/cash-advance/carryForwardRequest";
 import { useApprovalWebSocket } from "@/pages/expense-management/approval-engine/websocket/ApprovalWebSocketProvider";
+import CardRequestDecisionModal from "@/pages/expense-management/approval-engine/components/CardRequestDecisionModal";
 
 const EMPTY_LIST = [];
 const EMPTY_MAP = new Map();
@@ -137,7 +139,11 @@ function AmountCells({ adv }) {
       >
         <span className="font-semibold tabular-nums text-gray-900">{formatMoney(requested, cur)}</span>
         {carryForward > 0 && (
-          <span className="block text-[10px] text-violet-700">incl. {formatMoney(carryForward, cur)} carry forward</span>
+          // Two short lines: on one line this ran past the column into "Approved".
+          <span className="mt-0.5 block text-[10px] leading-tight text-violet-700">
+            <span className="block">incl. {formatMoney(carryForward, cur)}</span>
+            <span className="block">carry forward</span>
+          </span>
         )}
       </td>
       <td
@@ -446,7 +452,7 @@ export const canApproveAdvance = (adv, user, hasRole) => {
  */
 // `rowFilter` (optional): the Approvals page's column filters. Called with { employeeId, employeeName, costCenter, amount, date }.
 // Statuses where the reporting manager decides. Later stages approve in the stage dialog.
-const MANAGER_STAGE = ["SUBMITTED", "PENDING", "PENDING_APPROVAL", "PENDING_MANAGER_APPROVAL"];
+export const MANAGER_STAGE = ["SUBMITTED", "PENDING", "PENDING_APPROVAL", "PENDING_MANAGER_APPROVAL"];
 const FINANCE_STAGE = ["PENDING_FINANCE_APPROVAL", "PENDING_FINANCE"];
 
 export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab = "pending", searchTerm = "", amountFilter = "ALL", embedded = false, onRowCount, onDecided, windowStart = 0, windowEnd }) {
@@ -465,6 +471,8 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
   const [reducedAmount, setReducedAmount] = useState("");
   const [setOffSourceId, setSetOffSourceId] = useState("");
   const [setOffAmount, setSetOffAmount] = useState("");
+  // A company card asked for with this advance is decided in the same dialog (see cardRequestByAdvance).
+  const [approveCard, setApproveCard] = useState(true);
 
   // Reject Modal
   const [rejectingAdvance, setRejectingAdvance] = useState(null);
@@ -483,6 +491,24 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
   // A failed load (with nothing cached to show) is an error, not an empty queue.
   const loadFailed = advancesQuery.isError && !advancesQuery.data;
   const fetchAdvances = () => queryClient.invalidateQueries({ queryKey: CASH_ADVANCE_APPROVALS_KEY });
+
+  // Company card requests asked for with an advance in this list are shown on the advance's row, not repeated as a
+  // separate "Corporate card" row (CardRequestApprovals leaves out every advance the table shows). An advance
+  // still waiting for the manager decides its card in the same dialog; on any other row the chip opens the card's own
+  // decision (cardDeciding).
+  const cardRequestsQuery = useQuery(managerCardRequestsQuery);
+  const [cardDeciding, setCardDeciding] = useState(null);
+  const cardRequestByAdvance = useMemo(() => {
+    const map = new Map();
+    (cardRequestsQuery.data || []).forEach((r) => {
+      if (r.kind === "CASH_ADVANCE" && r.tripId) map.set(String(r.tripId), r);
+    });
+    return map;
+  }, [cardRequestsQuery.data]);
+  const cardRequestOnRow = (adv) => (adv ? cardRequestByAdvance.get(String(adv.advanceId || adv.id)) || null : null);
+  // Decided together with the advance: only while the advance itself is waiting for the manager's decision.
+  const cardRequestFor = (adv) =>
+    activeTab === "pending" && MANAGER_STAGE.includes(String(adv?.status || "").toUpperCase()) ? cardRequestOnRow(adv) : null;
 
   // Keep the pending list current while the approver is on the page: reload on any approval queue
   // or notification push (the query also polls every minute in case a push is missed).
@@ -566,6 +592,7 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
     setReducedAmount("");
     setSetOffSourceId("");
     setSetOffAmount("");
+    setApproveCard(true);
   };
 
   // Client-side checks mirror the server. The server re-checks everything and is the source of truth.
@@ -605,11 +632,24 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
       body.setOffSourceAdvanceId = setOffSourceId;
       body.setOffAmount = Number(setOffAmount);
     }
+    // Deferring leaves the card request waiting with the advance; any approval can approve the card with it.
+    const cardRequest = decisionCode !== "DEFER" && approveCard ? cardRequestFor(approvingAdvance) : null;
     setActionLoading(true);
     try {
       await cashAdvanceApi.managerDecision(advanceId, body);
       const verb = { APPROVE_FULL: "approved", APPROVE_REDUCED: "approved at a reduced amount", SET_OFF: "approved with a set-off recommended", DEFER: "deferred" }[decisionCode];
-      showStatusToast(`Cash advance ${formatAdvanceNumber(approvingAdvance)} ${verb}.`, "success");
+      let cardNote = "";
+      if (cardRequest) {
+        try {
+          await corporateCardApi.approveRequest(cardRequest.requestId, approvalRemarks.trim() || null);
+          cardNote = " Company card approved; Finance will assign one.";
+        } catch (cardErr) {
+          // The advance decision stands. The card request stays in the approvals table to decide on its own.
+          showStatusToast(cardErrorMessage(cardErr, "The company card request could not be approved. It stays in your approvals to decide on its own."), "error", 8000);
+        }
+      }
+      queryClient.invalidateQueries({ queryKey: MANAGER_CARD_REQUESTS_KEY });
+      showStatusToast(`Cash advance ${formatAdvanceNumber(approvingAdvance)} ${verb}.${cardNote}`, "success");
       setApprovingAdvance(null);
       setApprovalRemarks("");
       fetchAdvances();
@@ -655,6 +695,8 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
       setRejectingAdvance(null);
       setRejectionReason("");
       fetchAdvances();
+      // A rejected advance closes its trip, so the server drops any card request made with it.
+      queryClient.invalidateQueries({ queryKey: MANAGER_CARD_REQUESTS_KEY });
       onDecided?.();
     } catch (err) {
       showStatusToast(err.response?.data?.message || "Failed to reject cash advance", "error");
@@ -674,6 +716,8 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
                     activeTab === "pending" && (isActionable || PENDING_STATUSES.includes((adv.status || "").toUpperCase()));
                   const neededBy = getNeededByDateValue(adv);
                   const empId = adv.employeeId || adv.employee_id || adv.userId || adv.createdById || adv.createdBy;
+                  const cardRequest = cardRequestOnRow(adv);
+                  const cardWithAdvance = !!cardRequestFor(adv);
 
                   return (
                     <tr key={advId} className="hover:bg-gray-50/80 transition">
@@ -685,9 +729,35 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
                       </td>
                       <td className="px-2.5 py-1.5 text-left max-w-[220px]">
                         <p className="font-semibold text-gray-900 truncate text-xs">{adv.title || "Cash Advance"}</p>
+                        {adv.requestType === "CORPORATE_CARD" && (
+                          <span className="mt-1 mr-1 inline-flex items-center rounded-full bg-violet-50 px-2 py-0.5 text-[10.5px] font-semibold text-violet-700 ring-1 ring-inset ring-violet-600/20">
+                            Corporate card request
+                          </span>
+                        )}
                         <p className="text-[11px] text-gray-500 truncate mt-0.5">
                           {neededBy ? `Needed by ${formatDate(neededBy)}` : `Requested on ${formatDate(adv.createdAt)}`}
                         </p>
+                        {cardRequest && cardWithAdvance && (
+                          <span
+                            data-card-request-chip
+                            title="A company card was asked for with this advance. You decide it when you approve the advance."
+                            className="mt-1 inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-600/20"
+                          >
+                            <CreditCard size={11} aria-hidden="true" /> Company card requested
+                            {cardRequest.amountNeeded != null && <> · {formatCardMoney(cardRequest.amountNeeded)}</>}
+                          </span>
+                        )}
+                        {cardRequest && !cardWithAdvance && (
+                          <button
+                            type="button"
+                            data-card-request-chip
+                            onClick={() => setCardDeciding(cardRequest)}
+                            title="A company card was asked for this trip and is waiting for you. Click to approve or reject it."
+                            className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-600/30 transition hover:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                          >
+                            <CreditCard size={11} aria-hidden="true" /> Company card waiting · Decide
+                          </button>
+                        )}
                       </td>
                       <td className="px-2.5 py-1.5 text-left text-xs text-gray-600 truncate">{getCostCenterValue(adv, costCentersMap)}</td>
                       <td className="px-2.5 py-1.5 text-left whitespace-nowrap">
@@ -973,6 +1043,48 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
                   </div>
                 )}
 
+                {/* The company card asked for with this advance: decided here, so it is not a second item to approve. */}
+                {cardRequestFor(approvingAdvance) && (() => {
+                  const cardRequest = cardRequestFor(approvingAdvance);
+                  const cardDates = cardRequest.startDate || cardRequest.endDate
+                    ? `${formatCardDate(cardRequest.startDate)} – ${formatCardDate(cardRequest.endDate)}`
+                    : null;
+                  const cardFacts = [
+                    cardRequest.amountNeeded != null && `${formatCardMoney(cardRequest.amountNeeded)} needed on card`,
+                    cardRequest.title,
+                    cardDates && `Trip ${cardDates}`,
+                    cardRequest.requestedAt && `Asked ${formatCardDate(String(cardRequest.requestedAt).slice(0, 10))}`,
+                  ].filter(Boolean);
+                  return (
+                    <label data-card-request-option className="flex cursor-pointer items-start gap-3 rounded-xl border border-indigo-200 bg-indigo-50/60 px-4 py-3 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={approveCard}
+                        onChange={(e) => setApproveCard(e.target.checked)}
+                        className="mt-0.5 shrink-0"
+                      />
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-1.5 font-semibold text-indigo-900">
+                          <CreditCard size={14} aria-hidden="true" /> Also approve the company card requested for this trip
+                        </span>
+                        {cardFacts.length > 0 && (
+                          <span data-card-request-facts className="mt-0.5 block text-[11px] font-medium text-indigo-900/80">
+                            {cardFacts.join(" · ")}
+                          </span>
+                        )}
+                        <span className="mt-0.5 block text-[11px] leading-snug text-gray-600">
+                          {approveCard
+                            ? "Finance will assign a card once you confirm. Untick to decide the card separately later."
+                            : "The card request stays in your approvals for you to decide separately."}
+                        </span>
+                        {cardRequest.note && (
+                          <span className="mt-1 block truncate text-[11px] text-gray-600" title={cardRequest.note}>Employee's note: {cardRequest.note}</span>
+                        )}
+                      </span>
+                    </label>
+                  );
+                })()}
+
                 {/* 4. The outcome, in one line, recalculated as the approver types. */}
                 <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-xs">
                   <span className="text-gray-700">
@@ -995,6 +1107,17 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
                       in total, including {money(broughtIn)} carried forward that they already hold.
                     </p>
                   )}
+                  {/* Everything "Confirm decision" does, including the card asked for with this advance. */}
+                  {cardRequestFor(approvingAdvance) && (
+                    <div data-card-request-summary className="flex basis-full items-baseline justify-between gap-2 border-t border-emerald-200 pt-2">
+                      <span className="flex items-center gap-1.5 text-gray-700">
+                        <CreditCard size={12} aria-hidden="true" /> Company card
+                      </span>
+                      <span className={`text-xs font-semibold ${approveCard ? "text-emerald-800" : "text-gray-500"}`}>
+                        {approveCard ? "Approved · Finance assigns a card" : "Not decided here"}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1012,6 +1135,12 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
                     className="w-full rounded-md border border-gray-300 p-2.5 text-xs focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
                   />
                 </div>
+
+                {cardRequestFor(approvingAdvance) && (
+                  <p data-card-request-buttons-note className="text-right text-[11px] leading-snug text-gray-500">
+                    Reject also withdraws the company card request. Defer leaves the card waiting with the advance.
+                  </p>
+                )}
 
                 <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-gray-100">
                   <Button type="button" variant="outline" onClick={() => setApprovingAdvance(null)} disabled={actionLoading} className="text-xs">
@@ -1083,6 +1212,8 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
         </div>
       )}
 
+      {cardDeciding && <CardRequestDecisionModal request={cardDeciding} onClose={() => setCardDeciding(null)} />}
+
       {/* Reject Reason Modal */}
       {rejectingAdvance && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
@@ -1097,6 +1228,12 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
               <p className="text-xs text-gray-600">
                 You are about to reject cash advance request <strong className="text-gray-900">{formatAdvanceNumber(rejectingAdvance)}</strong> ({formatMoney(rejectingAdvance.amount, rejectingAdvance.currencyCode)}).
               </p>
+              {cardRequestFor(rejectingAdvance) && (
+                <p data-card-request-reject-note className="flex items-start gap-1.5 rounded-md bg-indigo-50 px-2.5 py-1.5 text-[11px] text-indigo-900">
+                  <CreditCard size={13} className="mt-px shrink-0" aria-hidden="true" />
+                  The company card asked for with this advance is withdrawn with it.
+                </p>
+              )}
               <div>
                 <label className="block text-xs font-medium text-gray-700 mb-1">
                   Reason for Rejection <span className="text-red-500">* (Mandatory)</span>

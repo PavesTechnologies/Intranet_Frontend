@@ -57,8 +57,10 @@ export const accountReceivableSubmenu = [
   {
     label: "Billing & Invoicing",
     children: [
-      // The guide to the whole billing chain — no allowedRoles, so both Maker and Checker can read it.
-      { label: "How It Works", to: `${AR}/billing-invoicing/how-it-works`, match: [`${AR}/billing-invoicing`] },
+      // The guide to the whole billing chain, for the Maker who walks it end to end. Not for the
+      // Finance Manager: their part of Billing & Invoicing is only Billing Approvals and Invoice
+      // Approval, so a page describing the six-step flow is noise on their menu.
+      { label: "How It Works", to: `${AR}/billing-invoicing/how-it-works`, match: [`${AR}/billing-invoicing`], allowedRoles: AR_MAKER_ROLES },
       // Overview links to the Billing Config Workspace ("+ Create Billing Setup"); both stay under this entry.
       { label: "Project Billing Setup", to: `${AR}/project-billing-setup/overview`, match: [`${AR}/project-billing-setup`], allowedRoles: AR_MAKER_ROLES },
       // Approvals are the Finance Manager's (Checker) billing/invoice pages.

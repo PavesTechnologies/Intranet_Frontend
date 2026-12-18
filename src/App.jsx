@@ -255,6 +255,7 @@ const XmsMyLedgerPage = lazy(() => import("./pages/expense-management/pages/ledg
 const XmsSettlementPage = lazy(() => import("./pages/expense-management/pages/cash-advance/SettlementPage.jsx"));
 const XmsCashAdvanceApprovalsPage = lazy(() => import("./pages/expense-management/pages/cash-advance/CashAdvanceApprovalsPage.jsx"));
 const XmsCashAdvanceDetailPage = lazy(() => import("./pages/expense-management/pages/cash-advance/CashAdvanceDetailPage.jsx"));
+const XmsCardRequestDetailPage = lazy(() => import("./pages/expense-management/pages/corporate-card/CardRequestDetailPage.jsx"));
 const XmsApprovalsPage = lazy(() => import("./pages/expense-management/approval-engine/pages/ApprovalsPage.jsx"));
 const XmsApprovalFlowsPage = lazy(() => import("./pages/expense-management/approval-engine/pages/ApprovalFlowsPage.jsx"));
 const XmsApprovalFlowBuilderPage = lazy(() => import("./pages/expense-management/approval-engine/pages/ApprovalFlowBuilderPage.jsx"));
@@ -1032,10 +1033,14 @@ const AppRoutes = () => {
           <Route path="/account-receivable" element={<AccountReceivableLayout />}>
             <Route index element={<Navigate to="dashboard" replace />} />
             <Route path="dashboard" element={<ProtectedRoute allowedRoles={AR_MAKER_ROLES}><AccountReceivableDashboard /></ProtectedRoute>} />
-            {/* "How it works" for the whole Billing & Invoicing chain. Open to every AR
-                user: it explains both the Maker and the Checker side of the flow. */}
+            {/* "How it works" for the whole Billing & Invoicing chain — Maker only. The Finance
+                Manager's part of this category is just Billing Approvals and Invoice Approval, so
+                the guide is hidden from their menu (navigationMenus.js) and from the URL alike. */}
             <Route path="billing-invoicing" element={<Navigate to="how-it-works" replace />} />
-            <Route path="billing-invoicing/how-it-works" element={<BillingInvoiceGuide />} />
+            <Route
+              path="billing-invoicing/how-it-works"
+              element={<ProtectedRoute allowedRoles={AR_MAKER_ROLES}><BillingInvoiceGuide /></ProtectedRoute>}
+            />
             <Route
               path="project-billing-setup"
               element={<Navigate to="overview" replace />}
@@ -2170,6 +2175,7 @@ const AppRoutes = () => {
           <Route path="/expense-management/approvals/rejected" element={<Navigate to="/expense-management/approvals" replace />} />
           <Route path="/expense-management/approvals" element={<ProtectedRoute allowedRoles={XMS_APPROVALS_PAGE_ROLES}><XmsApprovalsPage /></ProtectedRoute>} />
           <Route path="/expense-management/approvals/cash-advance/:advanceId" element={<ProtectedRoute><XmsCashAdvanceDetailPage /></ProtectedRoute>} />
+          <Route path="/expense-management/approvals/corporate-card/:requestId" element={<ProtectedRoute><XmsCardRequestDetailPage /></ProtectedRoute>} />
 
           {/* Approval Rules (Admin config) - ADMIN-only, matching the Masters section's own role gate. */}
           <Route path="/expense-management/approval-rules/flows" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin"]}><XmsApprovalFlowsPage /></ProtectedRoute>} />

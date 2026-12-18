@@ -22,11 +22,29 @@ import {
   GuideTabs,
   OrbitVisual,
 } from "@/pages/expense-management/components/page-guide/GuideSections";
-import { MODES, SCOPES, TYPE_LABELS } from "@/pages/expense-management/pages/ledger/MyLedgerPage";
+import { MODES, TYPE_LABELS } from "@/pages/expense-management/pages/ledger/MyLedgerPage";
+
+// Guide-only wording, read alongside the page's MODES (which win where both name the same thing).
+const GUIDE_TEXT = {
+  employee: {
+    inLabel: "Paid to you",
+    inNote: "Cash advances and reimbursements the company paid you",
+    outLabel: "Paid back",
+    outNote: "Advance cash you returned and salary deductions",
+    memoNote: "No cash moves: it shows what the advance was spent on.",
+  },
+  team: {
+    inLabel: "Paid out",
+    inNote: "Cash advances and reimbursements paid to employees",
+    outLabel: "Received back",
+    outNote: "Advance cash returned and salary deductions",
+    memoNote: "No cash moves: it shows what the advance was spent on.",
+  },
+};
 
 /**
  * "How it works" view of My Ledger (employee) and Team Ledger (Finance). The wording comes from the page's own MODES,
- * TYPE_LABELS and SCOPES, so the guide always names things the way the ledger does. The rules are the ledger's:
+ * TYPE_LABELS (plus GUIDE_TEXT), so the guide always names things the way the ledger does. The rules are the ledger's:
  * money in and money out change the balance; bills settled from an advance move no cash and never change it, so the
  * same rupee is never counted twice (once when the advance is paid, again when a bill uses it).
  */
@@ -116,7 +134,7 @@ function ExampleSummaryCard({ cfg }) {
 
 export default function MyLedgerGuide({ mode = "employee", onShowLedger }) {
   const team = mode === "team";
-  const cfg = MODES[mode] || MODES.employee;
+  const cfg = { ...(GUIDE_TEXT[mode] || GUIDE_TEXT.employee), ...(MODES[mode] || MODES.employee) };
   const openAction = { label: `Open ${cfg.title.toLowerCase()}`, icon: Table2, onClick: onShowLedger };
 
   const tabs = [
@@ -164,8 +182,8 @@ export default function MyLedgerGuide({ mode = "employee", onShowLedger }) {
       key: "team",
       icon: Users,
       label: "Team views",
-      heading: "Whole team, processed by you, or your own money",
-      body: `Tabs above the table switch between ${Object.values(SCOPES).map((s) => s.label.toLowerCase()).join(", ")}. The By employee card totals what the table shows; click a name to see only their entries.`,
+      heading: "One employee, or the payments you recorded",
+      body: "Every employee's entries are in one ledger. Use the Employee and Processed by filters to narrow it to one person, or to the payments you recorded.",
       points: ["Every line says whose money it is and who processed the payment."],
       visual: <OrbitVisual icon={Users} around={[{ icon: UserCheck, tone: "text-emerald-600" }, { icon: Table2 }, { icon: Wallet, tone: "text-indigo-600" }]} />,
     });

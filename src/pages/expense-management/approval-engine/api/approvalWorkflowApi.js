@@ -48,8 +48,16 @@ export const approvalWorkflowApi = {
     api.get(`/xms/approvals/${reportId}/line-item-reviews`, withBase()),
 
   // lateSubmissionReason: only for a report past its submission deadline - the employee's reason for the delay.
-  submit: (reportId, lateSubmissionReason) =>
-    api.post(`/xms/approvals/${reportId}/submit`, lateSubmissionReason ? { lateSubmissionReason } : {}, withBase()),
+  // overLimitReason: only when the report's company card spend is over the trip's spending limit.
+  submit: (reportId, lateSubmissionReason, overLimitReason) =>
+    api.post(
+      `/xms/approvals/${reportId}/submit`,
+      {
+        ...(lateSubmissionReason ? { lateSubmissionReason } : {}),
+        ...(overLimitReason ? { overLimitReason } : {}),
+      },
+      withBase()
+    ),
 
   recall: (reportId) => api.post(`/xms/approvals/${reportId}/recall`, {}, withBase()),
 

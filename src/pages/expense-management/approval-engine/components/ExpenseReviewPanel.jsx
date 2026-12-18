@@ -34,6 +34,7 @@ import {
 import { resolveApproverRelevantLines } from "../utils/approvalAmounts";
 import { formatMoney, formatDate, formatDateTime } from "../constants/approvalLabels";
 import { paymentMethodText } from "@/pages/expense-management/components/expense-reports/CorporateCardField";
+import CardLimitBanner from "@/pages/expense-management/components/expense-reports/CardLimitBanner";
 
 const normalizeViolations = (line) => {
   if (Array.isArray(line?.policyWarnings)) return line.policyWarnings;
@@ -305,6 +306,7 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
                 </p>
               )}
               {fullReport?.cashAdvanceId && <AdvanceLateNote report={fullReport} className="mt-3" />}
+              <CardLimitBanner reportId={reportId} enabled={isOpen} className="mt-3" />
             </Section>
 
             {selectedLine ? (
