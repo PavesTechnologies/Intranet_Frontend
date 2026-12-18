@@ -211,8 +211,8 @@ export default function SupplementaryClaimsPage() {
   const [searchParams] = useSearchParams();
   const presetReport = searchParams.get("reportId");
   // "How it works" (the default) or "My claims" (the data). A link that names a report to claim against opens the data.
-  const [view, setView] = usePageView();
-  const showGuide = view === PAGE_VIEWS.GUIDE && !presetReport;
+  const [view, setView] = usePageView(presetReport ? PAGE_VIEWS.DATA : PAGE_VIEWS.GUIDE);
+  const showGuide = view === PAGE_VIEWS.GUIDE;
   useEffect(() => {
     if (presetReport && reportId !== presetReport && settledReports.some((r) => r.reportId === presetReport)) {
       setRaiseOpen(true);

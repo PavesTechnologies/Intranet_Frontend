@@ -313,6 +313,7 @@ export default function CashAdvanceDetailPage() {
           {/* 7-Stage Workflow Lifecycle Stepper */}
           <CashAdvanceWorkflowStepper
             currentStatus={advance.status}
+            paidOut={isPaidOut(advance)}
             linkedExpenseReport={advance.linkedExpenseReport}
           />
 
@@ -451,14 +452,6 @@ export default function CashAdvanceDetailPage() {
               }}
               linkedReports={utilization?.linkedReports}
               salaryOnly={Boolean(cardHistory)}
-            />
-          )}
-
-          {isApprovalView && (
-            <CashAdvanceApprovalPanel
-              advance={advance}
-              canAct={canApproveAdvance(advance, user, hasRole)}
-              onChanged={fetchAdvance}
             />
           )}
 
