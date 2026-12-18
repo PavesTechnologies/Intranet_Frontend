@@ -255,9 +255,10 @@ export default function FinancePage() {
   const [searchParams] = useSearchParams();
   // "How it works" (the default) or "Review queue" (the data). A link that opens a stage, payment state, type or the
   // tax filter (the Finance dashboard's cards) opens the data straight away.
-  const [view, setView] = usePageView();
   const deepLinked = ["tab", "payment", "type", "tax"].some((key) => searchParams.get(key));
-  const showGuide = view === PAGE_VIEWS.GUIDE && !deepLinked;
+  // A link to a record opens the data, but "How it works" can still be chosen (it is then kept in the URL).
+  const [view, setView] = usePageView(deepLinked ? PAGE_VIEWS.DATA : PAGE_VIEWS.GUIDE);
+  const showGuide = view === PAGE_VIEWS.GUIDE;
   const [activeTab, setActiveTab] = useState(() => {
     const t = String(searchParams.get("tab") || "").toUpperCase();
     return ["ALL", "PENDING", "ADVANCES", "QUERIED", "VERIFIED"].includes(t) ? t : "ALL";

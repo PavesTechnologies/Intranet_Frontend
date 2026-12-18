@@ -247,7 +247,7 @@ describe("related records", () => {
     const titled = ENTRIES.map((e) =>
       e.type === "SETTLED_FROM_ADVANCE" ? { ...e, title: "Client visit bills", relatedTitle: "Client visit" } : e);
     ledgerApi.getMyLedger.mockResolvedValue({ data: { data: ledger(titled) } });
-    const { container } = render(<MemoryRouter><MyLedgerPage /></MemoryRouter>);
+    const { container } = render(<MemoryRouter initialEntries={["/expense-management/ledger/my?view=data"]}><MyLedgerPage /></MemoryRouter>);
     await screen.findAllByText("Advance received");
     const related = (i) => tableRows(container)[i].querySelector("[data-related]").textContent;
     expect(related(0)).toBe("Bills settled from it: Client visit bills (INR 6,000.00)");

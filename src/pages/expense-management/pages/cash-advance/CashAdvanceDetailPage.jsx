@@ -283,9 +283,20 @@ export default function CashAdvanceDetailPage() {
             </dl>
           </section>
 
+          {/* Who approved each level and who is still pending. Shown on every view (read-only outside Approvals), so
+              Finance can see right away why an advance cannot be disbursed yet. */}
+          {status !== "DRAFT" && (
+            <CashAdvanceApprovalPanel
+              advance={advance}
+              canAct={isApprovalView && canApproveAdvance(advance, user, hasRole)}
+              onChanged={fetchAdvance}
+            />
+          )}
+
           {/* 7-Stage Workflow Lifecycle Stepper */}
           <CashAdvanceWorkflowStepper
             currentStatus={advance.status}
+            paidOut={isPaidOut(advance)}
             linkedExpenseReport={advance.linkedExpenseReport}
           />
 
@@ -423,14 +434,6 @@ export default function CashAdvanceDetailPage() {
                 carryLock.reload();
               }}
               linkedReports={utilization?.linkedReports}
-            />
-          )}
-
-          {isApprovalView && (
-            <CashAdvanceApprovalPanel
-              advance={advance}
-              canAct={canApproveAdvance(advance, user, hasRole)}
-              onChanged={fetchAdvance}
             />
           )}
 

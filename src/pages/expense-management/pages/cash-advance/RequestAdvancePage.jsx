@@ -226,8 +226,8 @@ export default function RequestAdvancePage() {
   const location = useLocation();
   const prefill = location.state?.prefill ?? {};
   // "How it works" (the default) or the form. Arriving with details to fill in (e.g. "request again") opens the form.
-  const [view, setView] = usePageView();
-  const showGuide = view === PAGE_VIEWS.GUIDE && Object.keys(prefill).length === 0;
+  const [view, setView] = usePageView(Object.keys(prefill).length > 0 ? PAGE_VIEWS.DATA : PAGE_VIEWS.GUIDE);
+  const showGuide = view === PAGE_VIEWS.GUIDE;
   // The draft created by a submit attempt. A retry updates this draft instead of creating a second one.
   const draftIdRef = useRef(null);
   const [cancelOpen, setCancelOpen] = useState(false);

@@ -76,12 +76,13 @@ const STAGES = [
 
 import { getStageIndex } from "../cashAdvanceStages";
 
-export default function CashAdvanceWorkflowStepper({ currentStatus, linkedExpenseReport = null, className = "" }) {
+export default function CashAdvanceWorkflowStepper({ currentStatus, linkedExpenseReport = null, className = "", paidOut = true }) {
   const currentStageIndex = getStageIndex(currentStatus);
   const upperStatus = (currentStatus || "").toUpperCase();
   const isRejected = upperStatus === "REJECTED";
   const isCancelled = upperStatus === "CANCELLED";
-  const isOverdue = upperStatus === "OVERDUE";
+  // Overdue only once the money was paid out.
+  const isOverdue = upperStatus === "OVERDUE" && paidOut;
   // A closed advance has finished stage 7, so it is completed rather than still active.
   const isClosed = currentStageIndex === 7 && (upperStatus === "CLOSED" || upperStatus === "SETTLED");
 
