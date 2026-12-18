@@ -450,6 +450,7 @@ export default function CashAdvanceDetailPage() {
                 carryLock.reload();
               }}
               linkedReports={utilization?.linkedReports}
+              salaryOnly={Boolean(cardHistory)}
             />
           )}
 
