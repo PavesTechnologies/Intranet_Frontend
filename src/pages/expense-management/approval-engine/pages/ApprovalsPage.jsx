@@ -75,9 +75,9 @@ export default function ApprovalsPage({ embedded = false }) {
   const queryClient = useQueryClient();
   // "How it works" (the default) or "My approvals" (the data, ?view=data). A notification link that opens the card
   // requests (?cardRequests=1) goes straight to the data; an embedded copy never shows the guide.
-  const [view, setView] = usePageView();
   const [searchParams] = useSearchParams();
-  const showGuide = !embedded && view === PAGE_VIEWS.GUIDE && searchParams.get("cardRequests") !== "1";
+  const [view, setView] = usePageView(searchParams.get("cardRequests") === "1" ? PAGE_VIEWS.DATA : PAGE_VIEWS.GUIDE);
+  const showGuide = !embedded && view === PAGE_VIEWS.GUIDE;
 
   // -----------------------------
   // State

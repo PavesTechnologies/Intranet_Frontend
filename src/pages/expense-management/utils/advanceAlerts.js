@@ -1,4 +1,5 @@
 import { myAdvancesLink } from "@/pages/expense-management/pages/cash-advance/advanceMovement";
+import { isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 
 const CLOSED_STATUSES = ["SETTLED", "CLOSED", "CANCELLED", "REJECTED"];
 
@@ -6,6 +7,8 @@ const CLOSED_STATUSES = ["SETTLED", "CLOSED", "CANCELLED", "REJECTED"];
 export const isOverdueAdvance = (advance, today = new Date()) => {
   if (!advance) return false;
   if (CLOSED_STATUSES.includes(String(advance.status || "").toUpperCase())) return false;
+  // Only money actually paid out can be overdue.
+  if (!isPaidOut(advance)) return false;
   const balance = Number(advance.outstandingBalance ?? advance.outstanding_balance ?? advance.balance ?? 0) || 0;
   if (balance <= 0) return false;
   const dueDate = advance.settlementDueDate || advance.settlement_due_date || advance.expectedSettlementDate;

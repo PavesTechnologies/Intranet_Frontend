@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import api from "@/api/axiosInstance";
 import { XMS_BASE_URL } from "@/pages/expense-management/api/xmsBaseUrl";
 
@@ -93,6 +94,41 @@ export const corporateCardApi = {
  * cash advance approvals list, so a card asked for with an advance is fetched once and shown on that advance's row
  * instead of twice on the page. A failed load is an empty list: the card panel is extra, not the queue itself.
  */
+/**
+ * Card configurations (Masters > Card Configuration): the kinds of corporate card the company holds. Onboarding a card
+ * from one fills its type, network, bank, currency, cost center and default limit.
+ */
+const PROFILES = "/xms/admin/corporate-card-profiles";
+export const cardProfileApi = {
+  list: ({ activeOnly = false } = {}) => api.get(PROFILES, config({ activeOnly })).then(unwrap),
+  create: (payload) => api.post(PROFILES, payload, config()).then(unwrap),
+  update: (profileId, payload) => api.put(`${PROFILES}/${profileId}`, payload, config()).then(unwrap),
+  setActive: (profileId, value) => api.patch(`${PROFILES}/${profileId}/active`, null, config({ value })).then(unwrap),
+  remove: (profileId) => api.delete(`${PROFILES}/${profileId}`, config()),
+};
+
+/** Bank master for corporate cards (Masters > Card Configuration > Banks). Forms pick the issuing bank from it. */
+const BANKS = "/xms/admin/card-banks";
+export const cardBankApi = {
+  list: ({ activeOnly = false } = {}) => api.get(BANKS, config({ activeOnly })).then(unwrap),
+  create: (payload) => api.post(BANKS, payload, config()).then(unwrap),
+  update: (bankId, payload) => api.put(`${BANKS}/${bankId}`, payload, config()).then(unwrap),
+  setActive: (bankId, value) => api.patch(`${BANKS}/${bankId}/active`, null, config({ value })).then(unwrap),
+  remove: (bankId) => api.delete(`${BANKS}/${bankId}`, config()),
+};
+
+/**
+ * Bank dropdown options from the bank master. A saved bank that is no longer active (or predates the master) stays
+ * selectable so editing a record does not force a change.
+ */
+export const bankOptions = (banks = [], saved = "") => {
+  const options = banks.map((b) => ({ value: b.bankName, label: b.bankCode ? `${b.bankName} (${b.bankCode})` : b.bankName }));
+  if (saved && !options.some((o) => o.value.toLowerCase() === String(saved).toLowerCase())) {
+    options.push({ value: saved, label: `${saved} (not in bank master)` });
+  }
+  return options;
+};
+
 export const MANAGER_CARD_REQUESTS_KEY = ["corporateCardManagerRequests"];
 export const managerCardRequestsQuery = {
   queryKey: MANAGER_CARD_REQUESTS_KEY,
@@ -169,14 +205,64 @@ export const parseCardAmount = (value) => {
 export const errorMessage = (err, fallback) =>
   err?.response?.data?.message || err?.response?.data?.detail || fallback;
 
-export const CARD_NETWORKS = [
-  { value: "VISA", label: "Visa" },
-  { value: "MASTERCARD", label: "Mastercard" },
-  { value: "RUPAY", label: "RuPay" },
-  { value: "AMEX", label: "American Express" },
-  { value: "DINERS", label: "Diners Club" },
-  { value: "OTHER", label: "Other" },
-];
+/**
+ * Card networks come from the network master (Masters > Card Configuration > Networks); cards store the network code.
+ * One shared copy is loaded once and shared by every screen; loadCardNetworks(true) refreshes it after a change.
+ */
+const NETWORKS = "/xms/admin/card-networks";
+export const cardNetworkApi = {
+  list: ({ activeOnly = false } = {}) => api.get(NETWORKS, config({ activeOnly })).then(unwrap),
+  create: (payload) => api.post(NETWORKS, payload, config()).then(unwrap),
+  update: (networkId, payload) => api.put(`${NETWORKS}/${networkId}`, payload, config()).then(unwrap),
+  setActive: (networkId, value) => api.patch(`${NETWORKS}/${networkId}/active`, null, config({ value })).then(unwrap),
+  remove: (networkId) => api.delete(`${NETWORKS}/${networkId}`, config()),
+};
+
+let networkCache = null;
+let networkRequest = null;
+const networkListeners = new Set();
+
+export const loadCardNetworks = (force = false) => {
+  if (networkRequest && !force) return networkRequest;
+  networkRequest = cardNetworkApi
+    .list()
+    .then((data) => {
+      networkCache = Array.isArray(data) ? data : [];
+      networkListeners.forEach((listener) => listener(networkCache));
+      return networkCache;
+    })
+    .catch(() => {
+      networkRequest = null; // try again next time
+      return networkCache || [];
+    });
+  return networkRequest;
+};
+
+/** Every network in the master (active and inactive), loaded once; components re-render when it arrives. */
+export function useCardNetworks() {
+  const [networks, setNetworks] = useState(networkCache || []);
+  useEffect(() => {
+    networkListeners.add(setNetworks);
+    loadCardNetworks();
+    return () => {
+      networkListeners.delete(setNetworks);
+    };
+  }, []);
+  return networks;
+}
+
+/** A network code's display name from the master, e.g. VISA -> Visa; the code itself until the master has loaded. */
+export const networkLabel = (code) => (networkCache || []).find((n) => n.networkCode === code)?.networkName || code || "";
+
+/** Dropdown options: the active networks, plus the record's saved network so editing never forces a change. */
+export const networkOptions = (networks = [], saved = "") => {
+  const options = networks.filter((n) => n.active).map((n) => ({ value: n.networkCode, label: n.networkName }));
+  if (saved && !options.some((o) => o.value === saved)) {
+    const known = networks.find((n) => n.networkCode === saved);
+    options.push({ value: saved, label: known ? `${known.networkName} (inactive)` : saved });
+  }
+  return options;
+};
 
 export const CARD_TYPES = [
   { value: "SHARED_POOL", label: "Pooled card", hint: "Kept in Finance custody and issued trip by trip." },
@@ -240,3 +326,12 @@ export const todayIso = () => {
   const pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
+
+/**
+ * An issue booked from a later date (e.g. issued today for a trip starting the 20th): until that day the card is still
+ * with Finance, so it is "Scheduled", not with the cardholder.
+ */
+export const issueStartsLater = (issue) => !!issue?.assignedFrom && String(issue.assignedFrom).slice(0, 10) > todayIso();
+
+/** The card is with an employee today (has a holder whose issue has started). */
+export const isWithCardholder = (card) => !!card?.currentHolder && !issueStartsLater(card.currentHolder);

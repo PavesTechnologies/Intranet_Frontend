@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import {
   ArrowRight,
   CalendarClock,
@@ -21,22 +20,8 @@ const STAGE_META = {
   [PIPELINE_STAGES.INVOICED]: { label: "Invoiced", hint: "Invoice generated", icon: FileText, color: "#3730a3" },
 };
 
-const hasNumber = (v) => v !== null && v !== undefined && !Number.isNaN(Number(v));
-const pct = (n) => `${Math.round(n)}%`;
-
-// Sum a numeric field per currency, largest total first.
-function sumByCurrency(records, field) {
-  const totals = new Map();
-  records.forEach((r) => {
-    if (!hasNumber(r[field])) return;
-    const cur = r.currency || "USD";
-    totals.set(cur, (totals.get(cur) || 0) + Number(r[field]));
-  });
-  return Array.from(totals, ([currency, total]) => ({ currency, total })).sort((a, b) => b.total - a.total);
-}
-
 // Primary currency amount, plus a "+N" hint when records span currencies.
-function MultiCurrency({ totals }) {
+function MultiCurrency({ totals = [] }) {
   if (!totals.length) return <span className="text-slate-300">—</span>;
   const [first, ...rest] = totals;
   return (
@@ -47,61 +32,32 @@ function MultiCurrency({ totals }) {
   );
 }
 
-// The currency most records are billed in; breakdowns sum only that currency.
-function primaryCurrency(records) {
-  const counts = {};
-  records.forEach((r) => {
-    const c = r.currency || "USD";
-    counts[c] = (counts[c] || 0) + 1;
-  });
-  return Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || "USD";
-}
+const pct = (n) => `${Math.round(n)}%`;
 
 /**
  * Tax Calculation overview. Each fact appears once:
  * totals on the left, the four stages (count, value, share) on the right —
  * the stages also filter the table below.
+ *
+ * Every figure comes from the server's pipeline summary. These are aggregates
+ * over the whole pipeline, so working them out here would mean downloading it;
+ * they are computed where the rows already are and sent as numbers.
  */
 export default function PipelineOverview({
-  records = [],
-  counts = {},
+  summary = {},
   loading = false,
   stage = ALL,
   onStageChange,
 }) {
-  const currency = useMemo(() => primaryCurrency(records), [records]);
-
-  const summary = useMemo(() => {
-    const byStage = {};
-    PIPELINE_STAGE_ORDER.forEach((s) => {
-      byStage[s] = sumByCurrency(
-        records.filter((r) => r.stage === s),
-        "amount"
-      );
-    });
-    let base = 0;
-    let tax = 0;
-    records.forEach((r) => {
-      if (!hasNumber(r.taxAmount) || !r.amount || (r.currency || "USD") !== currency) return;
-      base += Number(r.amount);
-      tax += Number(r.taxAmount);
-    });
-    return {
-      byStage,
-      totalValue: sumByCurrency(records, "amount"),
-      totalTax: sumByCurrency(records, "taxAmount"),
-      grandTotal: sumByCurrency(records, "grandTotal"),
-      effectiveRate: base > 0 ? (tax / base) * 100 : null,
-    };
-  }, [records, currency]);
-
-  const breakdown = useMemo(
-    () => ({
-      types: new Set(records.map((r) => r.billingType || "Other")).size,
-      regions: new Set(records.map((r) => r.taxRegion).filter(Boolean)).size,
-    }),
-    [records]
-  );
+  const counts = summary.stageCounts || {};
+  const stageAmounts = summary.stageAmounts || {};
+  const breakdown = {
+    types: summary.billingTypeCount || 0,
+    regions: summary.taxRegionCount || 0,
+  };
+  const effectiveRate = summary.effectiveRate === null || summary.effectiveRate === undefined
+    ? null
+    : Number(summary.effectiveRate);
 
   const total = counts[ALL] || 0;
   const show = (v) => (loading ? "…" : v);
@@ -142,7 +98,7 @@ export default function PipelineOverview({
                 { label: "Tax calculated", value: <MultiCurrency totals={summary.totalTax} /> },
                 {
                   label: "Effective rate",
-                  value: summary.effectiveRate === null ? <span className="text-slate-300">—</span> : `${summary.effectiveRate.toFixed(2)}%`,
+                  value: effectiveRate === null ? <span className="text-slate-300">—</span> : `${effectiveRate.toFixed(2)}%`,
                 },
               ].map((m) => (
                 <div key={m.label} className="min-w-0 px-3">
@@ -209,7 +165,7 @@ export default function PipelineOverview({
 
                     <div className="mt-3 flex items-center justify-between gap-2">
                       <span className="min-w-0 truncate text-sm font-semibold tabular-nums text-slate-700">
-                        {show(<MultiCurrency totals={summary.byStage[s]} />)}
+                        {show(<MultiCurrency totals={stageAmounts[s]} />)}
                       </span>
                       {needsAction ? (
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#0A0082] px-2 py-1 text-[10px] font-semibold text-white">
