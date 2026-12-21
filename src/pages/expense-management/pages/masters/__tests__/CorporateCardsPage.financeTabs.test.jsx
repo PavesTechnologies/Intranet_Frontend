@@ -41,7 +41,7 @@ const request = {
   startDate: "2026-12-19", endDate: "2026-12-20", requestedAt: "2026-12-15T09:00:00",
 };
 
-const renderPage = () => render(<MemoryRouter><CorporateCardsPage /></MemoryRouter>);
+const renderPage = () => render(<MemoryRouter initialEntries={["/expense-management/corporate-cards?view=data"]}><CorporateCardsPage /></MemoryRouter>);
 
 beforeEach(() => {
   corporateCardApi.list.mockResolvedValue([held]);
@@ -65,6 +65,11 @@ beforeEach(() => {
 
 afterEach(() => vi.clearAllMocks());
 
+const openFilters = async (user) => {
+  const b = screen.getByRole("button", { name: /Filters/ });
+  if (b.getAttribute("aria-expanded") !== "true") await user.click(b);
+};
+
 describe("Corporate Cards: Finance card requests tab", () => {
   it("lists pending requests by trip title, cards in use, and returned cards, with a transactions view", async () => {
     const user = userEvent.setup();
@@ -77,6 +82,7 @@ describe("Corporate Cards: Finance card requests tab", () => {
     expect(within(panel).queryByText(/ADV-2026-2027-BC0C533C/)).toBeNull();
     expect(within(panel).getByRole("button", { name: /Issue card/ })).toBeTruthy();
 
+    await openFilters(user);
     await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "active");
     panel = screen.getByRole("region", { name: "Card in use" });
     expect(within(panel).getByText("visit to hyderabad")).toBeTruthy();
@@ -113,6 +119,7 @@ describe("Corporate Cards: Finance card requests tab", () => {
     await user.click(within(dialog).getByRole("button", { name: /Decline request/ }));
     await waitFor(() => expect(corporateCardApi.declineRequest).toHaveBeenCalledWith("r1", "No pooled card free"));
 
+    await openFilters(user);
     await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "manager");
     const managerPanel = screen.getByRole("region", { name: "With manager" });
     expect(within(managerPanel).getByText("Kiran")).toBeTruthy();
@@ -124,6 +131,7 @@ describe("Corporate Cards: Finance card requests tab", () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByRole("region", { name: "Waiting for a card" });
+    await openFilters(user);
     await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "returned");
     const panel = screen.getByRole("region", { name: "Returned" });
     await waitFor(() => expect(within(panel).getAllByRole("row")).toHaveLength(2)); // header + the one returned issue
