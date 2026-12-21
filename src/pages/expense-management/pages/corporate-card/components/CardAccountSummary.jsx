@@ -64,7 +64,7 @@ export default function CardAccountSummary({ details, figures: f }) {
           label="Card return"
           value={f.returned ? formatCardDate(p.returnedOn) : f.assigned && p.expectedReturnDate ? formatCardDate(p.expectedReturnDate) : "—"}
           muted={!f.assigned}
-          note={f.returned ? "Returned" : f.assigned ? "Due back to Finance" : null}
+          note={f.returned ? "Returned" : f.assigned ? "Return to Finance by" : null}
         />
       </div>
 

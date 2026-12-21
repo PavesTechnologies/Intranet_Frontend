@@ -1,6 +1,6 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
@@ -61,6 +61,11 @@ function renderPage(path = "/expense-management/corporate-cards") {
   );
 }
 
+/** The return-by date is never prefilled: Finance chooses it (here, the trip end). */
+function chooseReturnBy(dialog, date = "2026-12-09") {
+  fireEvent.change(dialog.querySelector('input[name="expectedReturnDate"]'), { target: { value: date } });
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-07T12:00:00"));
@@ -88,7 +93,9 @@ describe("Corporate Cards: assigning from a card request", () => {
     expect(within(dialog).getByText("Issue a card to Sindhu Yanala")).toBeInTheDocument();
     expect(within(dialog).getByText(request.title)).toBeInTheDocument();
     expect(within(dialog).getByRole("radio")).toBeChecked();
+    expect(dialog.querySelector('input[name="expectedReturnDate"]')).toHaveValue("");
 
+    chooseReturnBy(dialog);
     await user.click(within(dialog).getByRole("button", { name: "Issue card" }));
 
     await waitFor(() => expect(corporateCardApi.assign).toHaveBeenCalledWith("card-ttk", expect.objectContaining({
@@ -102,7 +109,7 @@ describe("Corporate Cards: assigning from a card request", () => {
   it("takes back a card the requester still holds from an earlier trip, then assigns it", async () => {
     corporateCardApi.list.mockResolvedValue([{
       ...ttk,
-      currentHolder: { employeeId: SINDHU, employeeName: "Sindhu Yanala", assignedFrom: "2026-12-04", expectedReturnDate: "2026-12-04", overdue: true },
+      currentHolder: { employeeId: SINDHU, employeeName: "Sindhu Yanala", assignedFrom: "2026-12-04", expectedReturnDate: "2026-12-04", overdue: true, trip: { type: "CASH_ADVANCE", id: "adv-old" } },
     }]);
     const user = userEvent.setup();
     renderPage();
@@ -116,6 +123,7 @@ describe("Corporate Cards: assigning from a card request", () => {
     await user.click(radio);
     // Their own card: it stays with them, its current holding is closed today and it is issued again for this trip.
     expect(within(dialog).getByText(/stays with/i)).toBeInTheDocument();
+    chooseReturnBy(dialog);
     await user.click(within(dialog).getByRole("button", { name: "Move to this trip" }));
 
     await waitFor(() => expect(corporateCardApi.assign).toHaveBeenCalled());
@@ -126,7 +134,7 @@ describe("Corporate Cards: assigning from a card request", () => {
   it("keeps the dialog open and says the card is with Finance when the assign fails after a take-back", async () => {
     corporateCardApi.list.mockResolvedValue([{
       ...ttk,
-      currentHolder: { employeeId: SINDHU, employeeName: "Sindhu Yanala", assignedFrom: "2026-12-04", expectedReturnDate: "2026-12-04", overdue: true },
+      currentHolder: { employeeId: SINDHU, employeeName: "Sindhu Yanala", assignedFrom: "2026-12-04", expectedReturnDate: "2026-12-04", overdue: true, trip: { type: "CASH_ADVANCE", id: "adv-old" } },
     }]);
     corporateCardApi.assign.mockRejectedValue({ response: { data: { message: "Employee is not active" } } });
     const user = userEvent.setup();
@@ -136,6 +144,7 @@ describe("Corporate Cards: assigning from a card request", () => {
     await user.click(await screen.findByRole("button", { name: /issue a different card/i }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("radio"));
+    chooseReturnBy(dialog);
     await user.click(within(dialog).getByRole("button", { name: "Move to this trip" }));
 
     const alert = await within(dialog).findByRole("alert");

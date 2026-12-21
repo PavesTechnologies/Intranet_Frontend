@@ -6,8 +6,8 @@ import { corporateCardApi, errorMessage, formatCardDate, formatCardMoney, limitS
  * "How did you pay?" for an expense line, with the employee's company cards listed in the same dropdown.
  *
  * The cards are the ones issued to the report owner on the expense date (the server applies the same rule on save):
- *  - exactly one card that day -> on a new line (nothing chosen yet) it is prefilled; the employee can still change it;
- *  - several                   -> each is an option of its own, nothing is prefilled;
+ *  - one or more cards that day -> on a new line (nothing chosen yet) one is prefilled (the named card first); the
+ *                                 employee can still change it; with several, each is an option of its own;
  *  - none                      -> "Company card" stays in the list and, if chosen, explains why it can't be used.
  * A card the line was already saved with stays selectable even if it has since been hotlisted (`keepCardId`).
  *
@@ -19,6 +19,12 @@ import { corporateCardApi, errorMessage, formatCardDate, formatCardMoney, limitS
  * Under a chosen card with a trip spending limit: what is left. `amount` in `amountCurrencyCode` warns when this
  * expense would go over (only when that is the limit's currency; a foreign-currency line is checked on review). Over the limit is never blocked, only flagged for review.
  * `savedAmount` is what this line already counted on the same card (when editing), so it is not counted twice.
+ *
+ * When a company card was usable that day but the employee chose to pay another way, they must say why:
+ * `skipReason` / `onSkipReasonChange` / `skipReasonError` drive that box (shown only when it applies), and
+ * `onNeedsSkipReasonChange(bool)` tells the form whether the reason is required, for its validation.
+ * `onUsableCountChange(n)` tells the form how many cards can be charged on this report that day (null while unknown),
+ * so a save with "Company card" and no usable card can say why instead of asking to pick a card that is not there.
  */
 export default function PaymentMethodField({
   id = "employeePaymentMethod",
@@ -35,6 +41,11 @@ export default function PaymentMethodField({
   amount = null,
   amountCurrencyCode = "",
   savedAmount = 0,
+  skipReason,
+  onSkipReasonChange,
+  skipReasonError,
+  onNeedsSkipReasonChange,
+  onUsableCountChange,
 }) {
   const { cards, usable, loading, loadError } = useUsableCards(reportId, expenseDate, keepCardId);
 
@@ -56,8 +67,8 @@ export default function PaymentMethodField({
     if (loading || !expenseDate) return;
     const valid = usable.some((c) => c.cardId === cardId);
 
-    if (!method && !touched.current && usable.length === 1) {
-      set({ method: "COMPANY_CARD", cardId: usable[0].cardId });
+    if (!method && !touched.current && usable.length > 0) {
+      set({ method: "COMPANY_CARD", cardId: preferredCard(usable).cardId });
       setPrefilled(true);
       return;
     }
@@ -86,6 +97,18 @@ export default function PaymentMethodField({
   // Issued that day but not usable on this report, e.g. given for another trip: the server says why.
   const heldElsewhere = cards.find((c) => !c.selectable && covers(c, expenseDate) && c.unavailableReason);
   const error = methodError || cardError;
+
+  // A card was there to use, but the employee paid another way: they must say why.
+  const needsSkipReason = !loading && !!expenseDate && usable.length > 0 && !!method && method !== "COMPANY_CARD";
+  const usableCount = loading || !expenseDate || loadError ? null : usable.length;
+  useEffect(() => {
+    onUsableCountChange?.(usableCount);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [usableCount]);
+  useEffect(() => {
+    onNeedsSkipReasonChange?.(needsSkipReason);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsSkipReason]);
 
   return (
     <div className="space-y-1" data-field={id}>
@@ -150,6 +173,32 @@ export default function PaymentMethodField({
         />
       )}
       {error && <span className="mt-0.5 block text-[11px] text-red-600">{error}</span>}
+
+      {needsSkipReason && onSkipReasonChange && (
+        <div data-card-skip-reason className="space-y-1 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2">
+          <label htmlFor={`${id}SkipReason`} className="block text-[11px] font-semibold text-amber-900">
+            Why didn't you use your company card? <span className="text-red-500">*</span>
+          </label>
+          <p className="text-[11px] text-amber-800">
+            {usable.length === 1 ? <b>{cardLine(usable[0])}</b> : `${usable.length} company cards`} {usable.length === 1 ? "was" : "were"} issued
+            to you on {formatCardDate(expenseDate)}.
+          </p>
+          <input
+            id={`${id}SkipReason`}
+            name="cardSkipReason"
+            type="text"
+            maxLength={250}
+            value={skipReason || ""}
+            disabled={disabled}
+            onChange={(e) => onSkipReasonChange(e.target.value)}
+            placeholder="e.g. Merchant did not accept cards, card was declined"
+            className={`w-full rounded-md border bg-white px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 ${
+              skipReasonError ? "border-red-300 focus:border-red-500 focus:ring-red-500/20" : "border-amber-300 focus:border-indigo-500 focus:ring-indigo-500/20"
+            }`}
+          />
+          {skipReasonError && <span className="block text-[11px] text-red-600">{skipReasonError}</span>}
+        </div>
+      )}
     </div>
   );
 }
@@ -211,7 +260,9 @@ function Hint({ expenseDate, loading, loadError, method, usable, selected, prefi
         <div className="flex items-start gap-2 rounded-md border border-indigo-200 bg-indigo-50/60 px-2.5 py-2">
           <CreditCard size={16} className="mt-0.5 shrink-0 text-indigo-600" />
           <p className="text-[11px] text-gray-600">
-            {prefilled ? "Prefilled with your company card." : heldText(selected)}
+            {prefilled
+              ? usable.length > 1 ? "Prefilled with your company card. Pick another one above if you used it." : "Prefilled with your company card."
+              : heldText(selected)}
             {costCenterText(selected) && ` ${costCenterText(selected)}`}
           </p>
         </div>
@@ -301,6 +352,29 @@ function useUsableCards(reportId, expenseDate, keepCardId) {
 }
 
 const isNamed = (c) => c?.cardType === "INDIVIDUAL";
+/** The card to prefill: the employee's named card when they hold one, else the first pooled card. */
+const preferredCard = (usable) => usable.find(isNamed) || usable[0];
+
+/**
+ * No DB column holds the reason for not using the company card, so it travels in the line's description:
+ * "Company card not used: <reason>" on its own first line, then whatever the employee wrote.
+ */
+const SKIP_PREFIX = "Company card not used: ";
+export const withCardSkipReason = (description, reason) => {
+  const rest = splitCardSkipReason(description).description.trim();
+  const why = (reason || "").trim();
+  if (!why) return rest;
+  return rest ? `${SKIP_PREFIX}${why}\n${rest}` : `${SKIP_PREFIX}${why}`;
+};
+/** Reads a saved description back into { reason, description } for the edit form. */
+export const splitCardSkipReason = (description) => {
+  const text = description || "";
+  if (!text.startsWith(SKIP_PREFIX)) return { reason: "", description: text };
+  const nl = text.indexOf("\n");
+  return nl === -1
+    ? { reason: text.slice(SKIP_PREFIX.length), description: "" }
+    : { reason: text.slice(SKIP_PREFIX.length, nl), description: text.slice(nl + 1) };
+};
 const cardKind = (c) => (isNamed(c) ? "Named card" : "Pooled card");
 const CARD_GROUPS = [
   { key: "named", label: "Your named card", match: isNamed },
@@ -327,6 +401,12 @@ export const companyCardChip = (lineItem) => {
   const masked = lineItem?.corporateCardLabel?.match(/•{4} \d{4}/)?.[0];
   return masked ? `Company card ${masked}` : "Company card";
 };
+
+/** The save error for "Company card" without a card: which card to pick, or that none can be used on this report. */
+export const companyCardMissingError = (usableCount) =>
+  usableCount === 0
+    ? "No company card can be charged on this report for the expense date (a card given for another trip only works on that trip's report). Choose how you really paid, or add this expense to that trip's report."
+    : "Choose the company card you used. Only cards assigned to you on the expense date can be used.";
 
 export const PAYMENT_METHOD_LABELS = {
   CASH: "Cash",

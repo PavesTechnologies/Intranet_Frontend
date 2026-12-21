@@ -671,7 +671,8 @@ export default function MyAdvancesPage() {
                   const shownAmount = cf && !f.approvedKnown ? cf.total : f.approvedKnown ? f.approved : isDraft ? draftAmount : f.requested;
 
                   const overdue = isOverdue(adv);
-                  const canCancel = isDraft || isSubmitted;
+                  // A corporate card request can be withdrawn while it waits (not once the card is issued).
+                  const canCancel = isDraft || isSubmitted || statusUpper === "CARD_REQUESTED";
                   const canAddExpenses = canSubmitLinkedExpenses(adv);
                   const addReason = canAddExpenses
                     ? activeLinkedReport(adv, f.reports) ? "Add expenses to the linked expense report" : "Add expenses for this advance"
