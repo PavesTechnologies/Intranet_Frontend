@@ -83,6 +83,9 @@ import {
   defaultSpendLimit,
   isNamedCard,
   isRequestersOwnCard,
+  RETURN_WINDOW_DAYS,
+  returnByError,
+  returnByRange,
   TakenBackNotAssignedError,
   validate,
 } from "./cardRequestAssign";
@@ -221,7 +224,7 @@ const HolderTrip = ({ holder }) => {
       )}
       {holder.expectedReturnDate && (
         <p className={holder.overdue ? "font-semibold text-red-600" : "text-gray-500"}>
-          {holder.overdue ? "Overdue: return was due " : "Return due "}
+          {holder.overdue ? "Overdue: card was to be returned by " : "Return card by "}
           {formatCardDate(holder.expectedReturnDate)}
         </p>
       )}
@@ -778,7 +781,7 @@ export default function CorporateCardsPage() {
     const menu = [
       { label: "Full issuance history", icon: History, onClick: () => setHistoryCard(card) },
       canAssign && holder && (awaitingReturn || movableRequest) && { label: "Record return", icon: UserMinus, onClick: () => setUnassignCard(card) },
-      canAssign && holder && !isNamedCard(card) && !movableRequest && { label: holder.trip ? "Change trip" : "Link trip", icon: Link2, onClick: () => setLinkTripCard(card) },
+      canAssign && holder && !isNamedCard(card) && !movableRequest && { label: holder.trip ? "Change trip / return date" : "Link trip / return date", icon: Link2, onClick: () => setLinkTripCard(card) },
       canAssign && holder && { label: holder.spendLimit != null ? "Change spending limit" : "Set spending limit", icon: Gauge, onClick: () => setLimitCard(card) },
       canAssign && card.status !== "CLOSED" && { label: "Edit card", icon: Pencil, onClick: () => setCardModal({ card }) },
       canHotlist && card.status === "ACTIVE" && { label: "Hotlist (lost / stolen)", icon: Ban, tone: "amber", onClick: () => setStatusChange({ card, status: "BLOCKED" }), divider: true },
@@ -1229,7 +1232,7 @@ function CardRequestsPanel({ requests, awaitingManager = [], cards, status, onSt
                             Already holds {c.nickname} <span className="font-mono font-normal text-gray-500">{c.maskedNumber}</span>
                             {c.currentHolder.expectedReturnDate && (
                               <span className={c.currentHolder.overdue ? "font-semibold text-red-600" : "font-normal text-gray-500"}>
-                                {" "}· {c.currentHolder.overdue ? "overdue since " : "due "}{formatCardDate(c.currentHolder.expectedReturnDate)}
+                                {" "}· {c.currentHolder.overdue ? "overdue: return was by " : "return by "}{formatCardDate(c.currentHolder.expectedReturnDate)}
                               </span>
                             )}
                           </span>
@@ -2310,7 +2313,7 @@ function ReportCardRow({ card, rows, figures: f, actions, open, onToggle, onView
                 <p className="truncate text-sm font-semibold text-gray-800">{holder.employeeName || holder.employeeId}</p>
                 <p className={`truncate ${holder.overdue ? "font-semibold text-red-600" : "text-gray-500"}`}>
                   {issueStartsLater(holder) ? "Scheduled from " : "Since "}{formatCardDate(holder.assignedFrom)}
-                  {holder.expectedReturnDate && <> · {holder.overdue ? "overdue since " : "due "}{formatCardDate(holder.expectedReturnDate)}</>}
+                  {holder.expectedReturnDate && <> · {holder.overdue ? "overdue: return was by " : "return by "}{formatCardDate(holder.expectedReturnDate)}</>}
                 </p>
                 {awaitingReturn && <p className="font-medium text-amber-700">Return pending</p>}
               </div>
@@ -3277,8 +3280,8 @@ function AssignModal({ card, cards = [], onClose, onSaved }) {
     if (!t) return;
     // The card is handed over for the trip: start no earlier than today's hand-over unless the trip started already.
     if (t.startDate) setAssignedFrom(t.startDate < todayIso() ? todayIso() : t.startDate);
-    if (t.endDate) setExpectedReturnDate(t.endDate);
   };
+  const assignReturnRange = returnByRange({ issueDate: assignedFrom, tripEnd: trip?.endDate });
 
   const submit = async (ev) => {
     ev.preventDefault();
@@ -3289,9 +3292,10 @@ function AssignModal({ card, cards = [], onClose, onSaved }) {
     }
     if (!assignedFrom) e.assignedFrom = "Choose the issue date.";
     if (!named && !expectedReturnDate) {
-      e.expectedReturnDate = "A pooled card must have a return due date.";
-    } else if (!named && assignedFrom && expectedReturnDate < assignedFrom) {
-      e.expectedReturnDate = "The return due date can't be before the issue date.";
+      e.expectedReturnDate = "A pooled card must have a return-by date.";
+    } else if (!named) {
+      const returnError = returnByError(expectedReturnDate, { issueDate: assignedFrom, tripEnd: trip?.endDate });
+      if (returnError) e.expectedReturnDate = returnError;
     }
     const limit = parseCardAmount(spendLimit);
     if (Number.isNaN(limit)) e.spendLimit = "Enter a valid amount above zero with at most 2 decimals, or leave it empty for no limit.";
@@ -3393,12 +3397,14 @@ function AssignModal({ card, cards = [], onClose, onSaved }) {
         <div className="grid gap-4 sm:grid-cols-2">
           <FormInput label="Issue date" name="assignedFrom" type="date" value={assignedFrom} requiredMark error={errors.assignedFrom}
             onChange={(e) => setAssignedFrom(e.target.value)} disabled={submitting} />
-          <FormInput label="Return due" name="expectedReturnDate" type="date" value={expectedReturnDate} min={assignedFrom || undefined} requiredMark
+          <FormInput label="Return card by" name="expectedReturnDate" type="date" value={expectedReturnDate} requiredMark
+            min={assignReturnRange.min || undefined} max={assignReturnRange.max || undefined}
             error={errors.expectedReturnDate} onChange={(e) => { setExpectedReturnDate(e.target.value); setErrors((p) => ({ ...p, expectedReturnDate: "" })); }}
             disabled={submitting} />
         </div>
         <p className="-mt-2 text-xs text-gray-500">
-          The cardholder can only charge this card on expenses dated on or after the issue date. Past the return due date the card is flagged as overdue.
+          The cardholder can only charge this card on expenses dated on or after the issue date.
+          {trip?.endDate ? ` Return-by date: between the trip end and ${RETURN_WINDOW_DAYS} days after it.` : ""} Past the return-by date the card is flagged as overdue.
         </p>
         </>
         )}
@@ -3461,11 +3467,12 @@ function RequestAssignModal({ request, preferCardId = null, cards, canAddCard, o
   const takingBack = choice?.kind === CHOICE.TAKE_BACK;
   const movingOwn = isRequestersOwnCard(choice, request);
   const kindLabel = REQUEST_KIND_LABELS[request.kind] || request.kind;
+  const requestReturnRange = returnByRange({ issueDate: assignedFrom, tripEnd: request.endDate, settlementDueDate: request.settlementDueDate });
 
   const submit = async (ev) => {
     ev.preventDefault();
     const form = { assignedFrom, expectedReturnDate, notes, spendLimit };
-    const e = validate(choice, form, today, request.settlementDueDate || null);
+    const e = validate(choice, form, today, request.settlementDueDate || null, request.endDate || null);
     setErrors(e);
     setFailure("");
     if (Object.keys(e).length) return;
@@ -3492,7 +3499,7 @@ function RequestAssignModal({ request, preferCardId = null, cards, canAddCard, o
       onClose={onClose}
       title={movingOwn ? `Move ${name}'s card to this trip` : `Issue a card to ${name}`}
       subtitle={`${kindLabel} request`}
-      size="2xl"
+      size="6xl"
       fullScreenMobile
       closeOnBackdrop={false}
       footer={usable.length > 0
@@ -3501,164 +3508,222 @@ function RequestAssignModal({ request, preferCardId = null, cards, canAddCard, o
     >
       <form id="request-assign-form" onSubmit={submit} className="space-y-4 py-2">
         {/* What was asked: read-only, from the request */}
-        <div className="rounded-lg border border-indigo-100 bg-indigo-50/60 px-3 py-2.5 text-sm text-indigo-900">
-          <p className="font-semibold">{request.title || "Upcoming trip"}</p>
-          <p className="text-xs text-indigo-800">
-            {kindLabel} · {formatCardDate(request.startDate)} – {formatCardDate(request.endDate)}
-            {request.requestedAt ? ` · asked ${formatCardDate(request.requestedAt.slice(0, 10))}` : ""}
-          </p>
-          {request.amountNeeded != null && (
-            <p className="mt-1 text-xs font-semibold">Needed on card: {formatCardMoney(request.amountNeeded)}</p>
-          )}
-          {(request.neededByDate || request.settlementDueDate) && (
-            <p className="mt-1 text-xs text-indigo-800">
-              {request.neededByDate && <>Card must reach them by <b>{formatCardDate(request.neededByDate)}</b></>}
-              {request.neededByDate && request.settlementDueDate && " · "}
-              {request.settlementDueDate && <>Expenses due by {formatCardDate(request.settlementDueDate)}</>}
-            </p>
-          )}
-          {request.note && <p className="mt-1 text-xs italic text-indigo-800">“{request.note}”</p>}
-        </div>
+        <section className="rounded-xl border border-indigo-100 bg-gradient-to-br from-indigo-50 to-white px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm font-semibold text-[#0a174e]">{request.title || "Upcoming trip"}</p>
+            <span className={`${pillClass} bg-white text-indigo-700 ring-indigo-200`}>{kindLabel}</span>
+            {request.requestedAt && (
+              <span className="text-[11px] text-gray-500">asked {formatCardDate(request.requestedAt.slice(0, 10))}</span>
+            )}
+          </div>
+          <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[
+              { label: "Trip dates", value: `${formatCardDate(request.startDate)} – ${formatCardDate(request.endDate)}` },
+              request.amountNeeded != null && { label: "Needed on card", value: formatCardMoney(request.amountNeeded), strong: true },
+              request.neededByDate && { label: "Card needed by", value: formatCardDate(request.neededByDate), strong: true },
+              request.settlementDueDate && { label: "Expenses due", value: formatCardDate(request.settlementDueDate) },
+            ].filter(Boolean).map(({ label, value, strong }) => (
+              <div key={label} className="rounded-lg bg-white/80 px-2.5 py-1.5 ring-1 ring-inset ring-indigo-100">
+                <dt className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">{label}</dt>
+                <dd className={`text-xs ${strong ? "font-semibold text-[#0a174e]" : "text-gray-800"}`}>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {request.note && <p className="mt-2 text-xs italic text-indigo-800">“{request.note}”</p>}
+        </section>
 
-        <fieldset className="space-y-1.5">
-          <legend className="mb-1 text-sm font-medium text-gray-700">Choose a card <span className="text-red-500">*</span></legend>
-          {usable.length === 0 && (
-            <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3 py-4 text-center text-xs text-gray-600">
-              <p className="font-semibold text-gray-700">No card is free for this trip</p>
-              <p className="mt-1">
-                {canAddCard
-                  ? "Every active card is with someone who still needs it. Onboard another card, or wait for one to come back."
-                  : "Every active card is with someone who still needs it. Ask Admin or Finance to onboard a card, or wait for one to come back."}
-              </p>
-              {canAddCard && (
-                <Button type="button" variant="primary" size="small" className="mt-3" onClick={onAddCard}>
-                  <Plus size={14} /> Onboard card
-                </Button>
-              )}
-            </div>
-          )}
-          {choices.map(({ card, kind }) => {
-            const holder = card.currentHolder;
-            const busy = kind === CHOICE.BUSY;
-            const selected = cardId === card.cardId;
-            const own = kind === CHOICE.TAKE_BACK && holder?.employeeId === request.employeeId;
-            return (
-              <label
-                key={card.cardId}
-                className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 ${
-                  busy ? "cursor-not-allowed border-gray-100 bg-gray-50 opacity-60"
-                    : selected ? "cursor-pointer border-indigo-400 bg-indigo-50/60 ring-1 ring-indigo-400"
-                      : own ? "cursor-pointer border-indigo-200 bg-indigo-50/30 hover:border-indigo-300"
-                        : "cursor-pointer border-gray-200 hover:border-indigo-200"
-                }`}
-              >
-                <span className="flex min-w-0 items-center gap-3">
-                  <input
-                    type="radio"
-                    name="request-card"
-                    value={card.cardId}
-                    checked={selected}
-                    disabled={busy || submitting}
-                    onChange={() => { setCardId(card.cardId); setErrors((p) => ({ ...p, card: "", assignedFrom: "" })); }}
-                    className="h-4 w-4 shrink-0 accent-[#0a174e]"
-                  />
-                  <CardIdentity card={card} />
-                </span>
-                <span className="shrink-0 text-right text-[11px]">
-                  {kind === CHOICE.AVAILABLE && <span className={`${pillClass} bg-emerald-50 text-emerald-700 ring-emerald-600/20`}>Available</span>}
-                  {own && (
-                    <span className="flex flex-col items-end gap-0.5">
-                      <span className={`${pillClass} bg-indigo-50 text-indigo-700 ring-indigo-600/20`}>Already with {name}</span>
-                      {shownTrip(holder) && <span className="max-w-[160px] truncate text-gray-500" title={tripLabel(shownTrip(holder))}>{tripLabel(shownTrip(holder))}</span>}
+        <div className={`grid gap-5 ${usable.length > 0 ? "lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" : ""}`}>
+          {/* Step 1: the card */}
+          <fieldset className="min-w-0">
+            <legend className="mb-2 flex w-full items-center justify-between text-sm font-semibold text-gray-800">
+              <span className="flex items-center gap-2">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0a174e] text-[11px] text-white">1</span>
+                Choose a card <span className="text-red-500">*</span>
+              </span>
+              <span className="text-xs font-normal text-gray-500">{usable.length} of {choices.length} usable</span>
+            </legend>
+            {usable.length === 0 && (
+              <div className="mb-2 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3 py-4 text-center text-xs text-gray-600">
+                <p className="font-semibold text-gray-700">No card is free for this trip</p>
+                <p className="mt-1">
+                  {canAddCard
+                    ? "Every active card is with someone who still needs it. Onboard another card, or wait for one to come back."
+                    : "Every active card is with someone who still needs it. Ask Admin or Finance to onboard a card, or wait for one to come back."}
+                </p>
+                {canAddCard && (
+                  <Button type="button" variant="primary" size="small" className="mt-3" onClick={onAddCard}>
+                    <Plus size={14} /> Onboard card
+                  </Button>
+                )}
+              </div>
+            )}
+            <div className="max-h-[min(32rem,60vh)] space-y-2.5 overflow-y-auto pr-1">
+              {choices.map(({ card, kind }) => {
+                const holder = card.currentHolder;
+                const busy = kind === CHOICE.BUSY;
+                const selected = cardId === card.cardId;
+                const own = kind === CHOICE.TAKE_BACK && holder?.employeeId === request.employeeId;
+                const trip = own ? shownTrip(holder) : null;
+                const holderName = holder ? holder.employeeName || holder.employeeId : "";
+                let pill = null;
+                let detail = null;
+                if (kind === CHOICE.AVAILABLE) {
+                  pill = <span className={`${pillClass} bg-emerald-50 text-emerald-700 ring-emerald-600/20`}>Available</span>;
+                } else if (own) {
+                  pill = <span className={`${pillClass} bg-indigo-50 text-indigo-700 ring-indigo-600/20`}>Already with {name}</span>;
+                  detail = (
+                    <>
+                      {trip && <span className="truncate" title={tripLabel(trip)}>Now on {tripLabel(trip)}</span>}
                       {card.spend?.holderLineCount > 0 && (
-                        <span className="text-gray-600">Spent {formatAmount(card.spend.holderTotal, card.spend.currencyCode)}</span>
+                        <span className="shrink-0 font-medium text-gray-700">Spent {formatAmount(card.spend.holderTotal, card.spend.currencyCode)}</span>
                       )}
+                    </>
+                  );
+                } else if (kind === CHOICE.TAKE_BACK) {
+                  pill = <span className={`${pillClass} bg-amber-50 text-amber-700 ring-amber-600/20`}>Recall from {holderName}</span>;
+                  detail = holder.expectedReturnDate ? <span>Due back {formatCardDate(holder.expectedReturnDate)}</span> : null;
+                } else if (busy) {
+                  pill = <span className={`${pillClass} bg-gray-100 text-gray-600 ring-gray-300`}>In use</span>;
+                  detail = (
+                    <span>
+                      With {holderName} · {holder.expectedReturnDate ? `return by ${formatCardDate(holder.expectedReturnDate)}` : "no return-by date"}
                     </span>
-                  )}
-                  {kind === CHOICE.TAKE_BACK && !own && (
-                    <span className="text-amber-700">
-                      With {holder.employeeName || holder.employeeId}
-                      {holder.expectedReturnDate ? <><br />return due {formatCardDate(holder.expectedReturnDate)}</> : null}
+                  );
+                }
+                return (
+                  <label
+                    key={card.cardId}
+                    className={`block rounded-xl border px-4 py-3.5 transition ${
+                      busy ? "cursor-not-allowed border-gray-100 bg-gray-50 opacity-60"
+                        : selected ? "cursor-pointer border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/30"
+                          : "cursor-pointer border-gray-200 bg-white hover:border-indigo-300 hover:bg-indigo-50/30"
+                    }`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <input
+                        type="radio"
+                        name="request-card"
+                        value={card.cardId}
+                        checked={selected}
+                        disabled={busy || submitting}
+                        onChange={() => { setCardId(card.cardId); setErrors((p) => ({ ...p, card: "", assignedFrom: "" })); }}
+                        className="h-4 w-4 shrink-0 accent-[#0a174e]"
+                      />
+                      <CardThumb card={card} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[15px] font-semibold text-[#0a174e]" title={card.nickname}>{card.nickname}</span>
+                        <span className="mt-0.5 block truncate text-xs text-gray-500">
+                          {card.issuingBank} · {card.network} · <span className="font-mono">{card.maskedNumber}</span>
+                        </span>
+                        {pill && <span className="mt-1.5 block">{pill}</span>}
+                      </span>
                     </span>
-                  )}
-                  {busy && (
-                    <span className="text-gray-500">
-                      With {holder.employeeName || holder.employeeId}
-                      <br />{holder.expectedReturnDate ? `until ${formatCardDate(holder.expectedReturnDate)}` : "no return date"}
-                    </span>
-                  )}
-                </span>
-              </label>
-            );
-          })}
-          {errors.card && <p className="text-xs text-red-600">{errors.card}</p>}
-        </fieldset>
-
-        {movingOwn && (
-          <div className="flex gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-900">
-            <ArrowLeftRight size={14} className="mt-0.5 shrink-0" />
-            <span>
-              <b>{choice.card.nickname}</b> stays with <b>{name}</b>. Its holding
-              {shownTrip(choice.card.currentHolder) ? <> for <b>{tripLabel(shownTrip(choice.card.currentHolder))}</b></> : null} is closed today
-              {choice.card.spend?.holderLineCount > 0
-                ? <> (spent {formatAmount(choice.card.spend.holderTotal, choice.card.spend.currencyCode)} on {choice.card.spend.holderLineCount} expense{choice.card.spend.holderLineCount === 1 ? "" : "s"}, kept in its history)</>
-                : null}
-              , and it is issued again for this trip with the return due date below.
-            </span>
-          </div>
-        )}
-
-        {takingBack && !movingOwn && (
-          <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            <ArrowLeftRight size={14} className="mt-0.5 shrink-0" />
-            <span>
-              <b>{choice.card.nickname}</b> will be recorded as returned today by{" "}
-              {choice.card.currentHolder.employeeName || choice.card.currentHolder.employeeId}, then issued to <b>{name}</b>.
-              Its earlier history is kept.
-            </span>
-          </div>
-        )}
-
-        {usable.length > 0 && (
-          <>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormInput label="Issue date" name="assignedFrom" type="date" value={assignedFrom} requiredMark error={errors.assignedFrom}
-                min={takingBack ? today : undefined}
-                onChange={(e) => { const v = e.target.value; setDates((d) => ({ ...d, assignedFrom: v })); setErrors((p) => ({ ...p, assignedFrom: "" })); }}
-                disabled={submitting} />
-              <FormInput label="Card due back" name="expectedReturnDate" type="date" value={expectedReturnDate} min={assignedFrom || undefined} requiredMark
-                max={request.settlementDueDate || undefined}
-                error={errors.expectedReturnDate}
-                onChange={(e) => { const v = e.target.value; setDates((d) => ({ ...d, expectedReturnDate: v })); setErrors((p) => ({ ...p, expectedReturnDate: "" })); }}
-                disabled={submitting} />
+                    {detail && (
+                      <span className="ml-7 mt-2 flex min-w-0 items-center justify-between gap-3 border-t border-dashed border-gray-200 pt-1.5 text-[11px] text-gray-500">
+                        {detail}
+                      </span>
+                    )}
+                  </label>
+                );
+              })}
             </div>
-            <p className="-mt-2 text-xs text-gray-500">
-              {request.tripId
-                ? "Filled in from the trip. The card can only be charged on this trip's expense report."
-                : "Filled in from the requested dates. No trip link: the expense report raised after the trip can use the card."}
-            </p>
-            <FormInput
-              label="Spending limit for this trip (INR)"
-              name="spendLimit"
-              type="number"
-              min="0"
-              step="0.01"
-              value={spendLimit}
-              placeholder="Leave empty for no limit"
-              error={errors.spendLimit}
-              onChange={(e) => { setSpendLimit(e.target.value); setErrors((p) => ({ ...p, spendLimit: "" })); }}
-              disabled={submitting}
-            />
-            <p className={`-mt-2 text-xs ${limitChanged ? "font-medium text-amber-700" : "text-gray-500"}`}>
-              {limitChanged
-                ? `Different from the ${formatCardMoney(request.amountNeeded)} ${name} asked for. Say why in the notes; ${name} is told the new limit.`
-                : request.amountNeeded != null
-                  ? "Filled in with the amount asked for and approved by the manager. Change it only if needed, e.g. not enough credit on the card."
-                  : "No amount was given with the request. Spend above the limit is not blocked; it is flagged for the manager and Finance."}
-            </p>
-            <FormTextArea label="Notes (optional)" name="notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} disabled={submitting} />
-          </>
-        )}
+            {errors.card && <p className="mt-1 text-xs text-red-600">{errors.card}</p>}
+          </fieldset>
+
+          {/* Step 2: how it is issued */}
+          {usable.length > 0 && (
+            <section className="min-w-0 space-y-4 rounded-xl border border-gray-200 bg-gray-50/60 p-4">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-800">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0a174e] text-[11px] text-white">2</span>
+                Issue details
+              </h3>
+
+              {choice ? (
+                <div className="flex items-center gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2">
+                  <CardThumb card={choice.card} size="sm" />
+                  <span className="min-w-0 text-xs">
+                    <span className="block truncate font-semibold text-[#0a174e]">{choice.card.nickname}</span>
+                    <span className="block truncate text-gray-500">for {name}</span>
+                  </span>
+                </div>
+              ) : (
+                <p className="rounded-lg border border-dashed border-gray-300 bg-white px-3 py-2 text-xs text-gray-500">Pick a card on the left.</p>
+              )}
+
+              {movingOwn && (
+                <div className="flex gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-900">
+                  <ArrowLeftRight size={14} className="mt-0.5 shrink-0" />
+                  {!choice.card.currentHolder?.trip ? (
+                    <span>
+                      <b>{choice.card.nickname}</b> stays with <b>{name}</b>. Its current issue is linked to this trip, with the
+                      return-by date and spending limit below. No new issue is recorded.
+                    </span>
+                  ) : (
+                    <span>
+                      <b>{choice.card.nickname}</b> stays with <b>{name}</b>. Its holding
+                      {shownTrip(choice.card.currentHolder) ? <> for <b>{tripLabel(shownTrip(choice.card.currentHolder))}</b></> : null} is closed today
+                      {choice.card.spend?.holderLineCount > 0
+                        ? <> (spent {formatAmount(choice.card.spend.holderTotal, choice.card.spend.currencyCode)} on {choice.card.spend.holderLineCount} expense{choice.card.spend.holderLineCount === 1 ? "" : "s"}, kept in its history)</>
+                        : null}
+                      , and it is issued again for this trip with the return-by date below.
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {takingBack && !movingOwn && (
+                <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  <ArrowLeftRight size={14} className="mt-0.5 shrink-0" />
+                  <span>
+                    <b>{choice.card.nickname}</b> will be recorded as returned today by{" "}
+                    {choice.card.currentHolder.employeeName || choice.card.currentHolder.employeeId}, then issued to <b>{name}</b>.
+                    Its earlier history is kept.
+                  </span>
+                </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <FormInput label="Issue date" name="assignedFrom" type="date" value={assignedFrom} requiredMark error={errors.assignedFrom}
+                  min={takingBack ? today : undefined}
+                  onChange={(e) => { const v = e.target.value; setDates((d) => ({ ...d, assignedFrom: v })); setErrors((p) => ({ ...p, assignedFrom: "" })); }}
+                  disabled={submitting} />
+                <FormInput label="Return card by" name="expectedReturnDate" type="date" value={expectedReturnDate} min={requestReturnRange.min || undefined} requiredMark
+                  max={requestReturnRange.max || undefined}
+                  error={errors.expectedReturnDate}
+                  onChange={(e) => { const v = e.target.value; setDates((d) => ({ ...d, expectedReturnDate: v })); setErrors((p) => ({ ...p, expectedReturnDate: "" })); }}
+                  disabled={submitting} />
+              </div>
+              <p className="-mt-2 text-xs text-gray-500">
+                {request.endDate
+                  ? `Choose a return-by date between the trip end (${formatCardDate(request.endDate)}) and ${RETURN_WINDOW_DAYS} days after it. `
+                  : ""}
+                {request.tripId
+                  ? "The card can only be charged on this trip's expense report."
+                  : "No trip link: the expense report raised after the trip can use the card."}
+              </p>
+              <FormInput
+                label="Spending limit for this trip (INR)"
+                name="spendLimit"
+                type="number"
+                min="0"
+                step="0.01"
+                value={spendLimit}
+                placeholder="Leave empty for no limit"
+                error={errors.spendLimit}
+                onChange={(e) => { setSpendLimit(e.target.value); setErrors((p) => ({ ...p, spendLimit: "" })); }}
+                disabled={submitting}
+              />
+              <p className={`-mt-2 text-xs ${limitChanged ? "font-medium text-amber-700" : "text-gray-500"}`}>
+                {limitChanged
+                  ? `Different from the ${formatCardMoney(request.amountNeeded)} ${name} asked for. Say why in the notes; ${name} is told the new limit.`
+                  : request.amountNeeded != null
+                    ? "Filled in with the amount asked for and approved by the manager. Change it only if needed, e.g. not enough credit on the card."
+                    : "No amount was given with the request. Spend above the limit is not blocked; it is flagged for the manager and Finance."}
+              </p>
+              <FormTextArea label="Notes (optional)" name="notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} disabled={submitting} />
+            </section>
+          )}
+        </div>
 
         {failure && (
           <div role="alert" className="flex gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
@@ -3681,6 +3746,8 @@ function LinkTripModal({ card, onClose, onSaved }) {
   const currentKey = holder?.trip && !holder.trip.removed ? `${holder.trip.type}:${holder.trip.id}` : "";
   const [trips, setTrips] = useState(null);
   const [tripKey, setTripKey] = useState(currentKey);
+  const [returnDue, setReturnDue] = useState(holder?.expectedReturnDate || ""); // the current date; a new trip clears it
+  const [returnError, setReturnError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -3698,11 +3765,34 @@ function LinkTripModal({ card, onClose, onSaved }) {
     () => (trips || []).find((t) => `${t.type}:${t.id}` === tripKey) || (tripKey && tripKey === currentKey ? holder.trip : null),
     [trips, tripKey, currentKey, holder.trip]
   );
+  const linkReturnRange = returnByRange({ issueDate: holder.assignedFrom, tripEnd: trip?.endDate });
+
+  // A new trip means a new return date: cleared so Finance chooses it, and the old trip's date is never carried over.
+  const chooseTrip = (key) => {
+    setTripKey(key);
+    setReturnError("");
+    if (key && key !== currentKey) {
+      setReturnDue("");
+    } else if (key === currentKey) {
+      setReturnDue(holder.expectedReturnDate || "");
+    }
+  };
 
   const submit = async (ev) => {
     ev.preventDefault();
-    if (tripKey === currentKey) {
+    const dateChanged = (returnDue || "") !== (holder.expectedReturnDate || "");
+    if (tripKey === currentKey && !dateChanged) {
+      if (!tripKey) {
+        // Nothing chosen and nothing linked: say so instead of closing as if it had saved.
+        showStatusToast("Choose one of their trips to link the card to.", "error");
+        return;
+      }
       onClose(); // nothing changed
+      return;
+    }
+    const error = returnByError(returnDue, { issueDate: holder.assignedFrom, tripEnd: trip?.endDate });
+    if (error) {
+      setReturnError(error);
       return;
     }
     try {
@@ -3710,8 +3800,14 @@ function LinkTripModal({ card, onClose, onSaved }) {
       await corporateCardApi.linkTrip(card.cardId, {
         tripReportId: trip?.type === "EXPENSE_REPORT" ? trip.id : null,
         tripCashAdvanceId: trip?.type === "CASH_ADVANCE" ? trip.id : null,
+        expectedReturnDate: returnDue,
       });
-      showStatusToast(trip ? `${card.nickname} is now linked to ${tripLabel(trip)}.` : `${card.nickname} is no longer linked to a trip.`, "success");
+      showStatusToast(
+        trip
+          ? `${card.nickname} is now linked to ${tripLabel(trip)}, return by ${formatCardDate(returnDue)}.`
+          : `${card.nickname} is no longer linked to a trip. Return by ${formatCardDate(returnDue)}.`,
+        "success"
+      );
       onSaved();
     } catch (err) {
       showStatusToast(errorMessage(err, "Could not change the card's trip."), "error", 8000);
@@ -3724,12 +3820,12 @@ function LinkTripModal({ card, onClose, onSaved }) {
     <Modal
       isOpen
       onClose={onClose}
-      title={holder.trip ? "Change the card's trip" : "Link the card to a trip"}
+      title={holder.trip ? "Change the card's trip or return date" : "Link the card to a trip"}
       subtitle={`${card.nickname} · issued to ${holder.employeeName || holder.employeeId} on ${formatCardDate(holder.assignedFrom)}`}
       size="md"
       fullScreenMobile
       closeOnBackdrop={false}
-      footer={<ModalFooter onCancel={onClose} submitting={submitting} formId="link-trip-form" label={trip ? "Link trip" : "Save without trip"} />}
+      footer={<ModalFooter onCancel={onClose} submitting={submitting} formId="link-trip-form" label={tripKey === currentKey && currentKey ? "Save" : trip || !currentKey ? "Link trip" : "Remove trip"} />}
     >
       <form id="link-trip-form" onSubmit={submit} className="space-y-4 py-2">
         <div className="space-y-1">
@@ -3737,7 +3833,7 @@ function LinkTripModal({ card, onClose, onSaved }) {
           <select
             id="link-trip"
             value={tripKey}
-            onChange={(e) => setTripKey(e.target.value)}
+            onChange={(e) => chooseTrip(e.target.value)}
             disabled={submitting || trips === null}
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-[#0A0082] focus:ring-2 focus:ring-[#0A0082]/20"
           >
@@ -3760,6 +3856,28 @@ function LinkTripModal({ card, onClose, onSaved }) {
           {trips !== null && trips.length === 0 && (
             <p className="text-xs text-gray-500">{holder.employeeName || "This employee"} has no open cash advance or expense report yet.</p>
           )}
+        </div>
+        {!holder.trip && holder.plannedTrip && (
+          <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            Issued for the requested trip <b>{tripTitle(holder.plannedTrip)}</b>
+            {tripDates(holder.plannedTrip) ? ` (${tripDates(holder.plannedTrip)})` : ""}. That request has no cash advance or
+            expense report of its own, so pick the advance or report raised for it to link the card.
+          </p>
+        )}
+        <div className="space-y-1">
+          <FormInput label="Return card by" name="expectedReturnDate" type="date" value={returnDue}
+            min={linkReturnRange.min || undefined} max={linkReturnRange.max || undefined}
+            requiredMark error={returnError} disabled={submitting}
+            onChange={(e) => { setReturnDue(e.target.value); setReturnError(""); }} />
+          <p className="text-xs text-gray-500">
+            {holder.expectedReturnDate
+              ? `Currently return by ${formatCardDate(holder.expectedReturnDate)}. `
+              : ""}
+            {trip?.endDate
+              ? `Choose a date between the trip end (${formatCardDate(trip.endDate)}) and ${RETURN_WINDOW_DAYS} days after it. `
+              : ""}
+            Past this date the card is flagged as overdue.
+          </p>
         </div>
         <p className="rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-900">
           {trip
@@ -4202,6 +4320,9 @@ function AssignmentHistory({ card, version }) {
                         <p className="text-[11px] text-gray-400">
                           {TRIP_TYPE_LABELS[r.trip.type]}{tripDates(r.trip) ? ` · ${tripDates(r.trip)}` : ""}
                         </p>
+                        {r.trip.type === "UPCOMING_TRIP" && (
+                          <p className="text-[11px] text-amber-700">Requested trip · no advance or report linked</p>
+                        )}
                       </>
                     ) : (
                       <span className="text-gray-400">Not linked</span>
@@ -4216,7 +4337,7 @@ function AssignmentHistory({ card, version }) {
                     )}
                     {r.expectedReturnDate && (
                       <p className={`mt-0.5 text-[11px] ${r.overdue ? "font-semibold text-red-600" : "text-gray-400"}`}>
-                        {r.overdue ? "Overdue, return due " : "Return due "}{formatCardDate(r.expectedReturnDate)}
+                        {r.overdue ? "Overdue, return was by " : "Return by "}{formatCardDate(r.expectedReturnDate)}
                       </p>
                     )}
                     {r.spendLimit != null && (() => {
