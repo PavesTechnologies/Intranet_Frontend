@@ -781,7 +781,7 @@ export default function CorporateCardsPage() {
     const menu = [
       { label: "Full issuance history", icon: History, onClick: () => setHistoryCard(card) },
       canAssign && holder && (awaitingReturn || movableRequest) && { label: "Record return", icon: UserMinus, onClick: () => setUnassignCard(card) },
-      canAssign && holder && !isNamedCard(card) && !movableRequest && { label: holder.trip ? "Change trip" : "Link trip", icon: Link2, onClick: () => setLinkTripCard(card) },
+      canAssign && holder && !isNamedCard(card) && !movableRequest && { label: holder.trip ? "Change trip / return date" : "Link trip / return date", icon: Link2, onClick: () => setLinkTripCard(card) },
       canAssign && holder && { label: holder.spendLimit != null ? "Change spending limit" : "Set spending limit", icon: Gauge, onClick: () => setLimitCard(card) },
       canAssign && card.status !== "CLOSED" && { label: "Edit card", icon: Pencil, onClick: () => setCardModal({ card }) },
       canHotlist && card.status === "ACTIVE" && { label: "Hotlist (lost / stolen)", icon: Ban, tone: "amber", onClick: () => setStatusChange({ card, status: "BLOCKED" }), divider: true },
@@ -2313,7 +2313,7 @@ function ReportCardRow({ card, rows, figures: f, actions, open, onToggle, onView
                 <p className="truncate text-sm font-semibold text-gray-800">{holder.employeeName || holder.employeeId}</p>
                 <p className={`truncate ${holder.overdue ? "font-semibold text-red-600" : "text-gray-500"}`}>
                   {issueStartsLater(holder) ? "Scheduled from " : "Since "}{formatCardDate(holder.assignedFrom)}
-                  {holder.expectedReturnDate && <> · {holder.overdue ? "overdue since " : "due "}{formatCardDate(holder.expectedReturnDate)}</>}
+                  {holder.expectedReturnDate && <> · {holder.overdue ? "overdue: return was by " : "return by "}{formatCardDate(holder.expectedReturnDate)}</>}
                 </p>
                 {awaitingReturn && <p className="font-medium text-amber-700">Return pending</p>}
               </div>
