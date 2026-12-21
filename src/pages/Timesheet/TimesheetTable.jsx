@@ -47,7 +47,7 @@ const TimesheetTable = ({
   }, [newRequest]);
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-[0_1px_2px_rgba(10,0,130,0.04),0_10px_30px_-18px_rgba(10,0,130,0.18)]">
+    <section className="rounded-2xl border border-slate-100 bg-white shadow-[0_1px_2px_rgba(10,0,130,0.04),0_10px_30px_-18px_rgba(10,0,130,0.18)]">
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-3">
         {toolbar}
         {newRequest == null && (

@@ -2,6 +2,43 @@ import { Fragment, useRef, useState } from "react";
 import { Listbox, Transition } from "@headlessui/react";
 import { CheckIcon, ChevronUpDownIcon } from "@heroicons/react/20/solid";
 
+// An option row is py-2 (16px) around one line of text, so its height follows the
+// text size. The list's own py-1 adds 8px on top.
+const TEXT_SIZES = {
+  sm: { className: "text-sm", rowHeight: 36 }, // 16px padding + 20px line
+  xs: { className: "text-xs", rowHeight: 32 }, // 16px padding + 16px line
+};
+const LIST_PADDING = 8;
+// The tallest the list ever gets by default: anything longer scrolls inside it
+// rather than stretching down the page. Callers can cap it to fewer rows with
+// visibleOptions. Below MIN_LIST_HEIGHT of room it is worth flipping the list
+// above the button, and VIEWPORT_GAP is the breathing room kept from the edge
+// of the viewport.
+const MAX_LIST_HEIGHT = 240;
+const MIN_LIST_HEIGHT = 120;
+const VIEWPORT_GAP = 8;
+
+// How tall the list must be to show `rows` options, scrolling for the rest.
+const heightForRows = (rows, rowHeight) => rows * rowHeight + LIST_PADDING;
+
+// The list is positioned inside the page, so a scrolling ancestor (the app shell's
+// <main overflow-y-auto>, a modal body, a scrolling panel) clips it, not the window.
+// Measure against the nearest such ancestor, falling back to the viewport.
+const clippingBounds = (el) => {
+  const viewport = { top: 0, bottom: window.innerHeight };
+  for (let node = el?.parentElement; node && node !== document.body; node = node.parentElement) {
+    const { overflowY } = window.getComputedStyle(node);
+    if (overflowY === "auto" || overflowY === "scroll" || overflowY === "hidden") {
+      const rect = node.getBoundingClientRect();
+      return {
+        top: Math.max(viewport.top, rect.top),
+        bottom: Math.min(viewport.bottom, rect.bottom),
+      };
+    }
+  }
+  return viewport;
+};
+
 export default function FilterListbox({
   options,
   value,
@@ -10,22 +47,44 @@ export default function FilterListbox({
   optionsClassName = "w-full",
   buttonClassName,
   placeholder = "Select an option",
+  // Show at most this many options at a time; the rest are reached by scrolling.
+  visibleOptions,
+  // Text size of the options: "sm" (default) or "xs".
+  size = "sm",
 }) {
+  const { className: textClassName, rowHeight } = TEXT_SIZES[size] ?? TEXT_SIZES.sm;
+  const listHeight = visibleOptions
+    ? Math.min(MAX_LIST_HEIGHT, heightForRows(visibleOptions, rowHeight))
+    : MAX_LIST_HEIGHT;
   // Find the selected option, or null if none is selected
   const selected = options.find((o) => o.value === value) || null;
 
   const wrapperRef = useRef(null);
-  const [openUp, setOpenUp] = useState(false);
+  // Placement is measured when the button is clicked/focused, just before the list opens:
+  // which side it drops on, and how tall it may be so it never runs off the viewport.
+  const [placement, setPlacement] = useState({ openUp: false, maxHeight: listHeight });
 
   const calculatePlacement = () => {
     if (!wrapperRef.current) return;
 
     const rect = wrapperRef.current.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const spaceAbove = rect.top;
-    const maxDropdownHeight = 240;
+    const bounds = clippingBounds(wrapperRef.current);
+    const spaceBelow = bounds.bottom - rect.bottom - VIEWPORT_GAP;
+    const spaceAbove = rect.top - bounds.top - VIEWPORT_GAP;
 
-    setOpenUp(spaceBelow < maxDropdownHeight && spaceAbove > spaceBelow);
+    // Drop down by default. The list scrolls, so a short gap below is still usable:
+    // only flip up when there is too little room below to show anything worthwhile
+    // AND the space above is actually bigger.
+    const flipBelow = Math.min(MIN_LIST_HEIGHT, listHeight);
+    const openUp = spaceBelow < flipBelow && spaceAbove > spaceBelow;
+    const available = openUp ? spaceAbove : spaceBelow;
+
+    setPlacement({
+      openUp,
+      // Never taller than the room on that side, so the list always scrolls
+      // inside the viewport instead of spilling past an edge.
+      maxHeight: Math.max(0, Math.min(listHeight, available)),
+    });
   };
 
   return (
@@ -66,11 +125,12 @@ export default function FilterListbox({
           leaveTo="opacity-0"
         >
           <Listbox.Options
+            style={{ maxHeight: placement.maxHeight, scrollbarWidth: "thin" }}
             className={`absolute left-0 z-[9999] ${
-              openUp ? "bottom-full mb-1" : "top-full mt-1"
+              placement.openUp ? "bottom-full mb-1" : "top-full mt-1"
             } w-full ${
               optionsClassName
-            } max-h-60 overflow-auto rounded-md bg-white py-1 shadow-lg ring-1 ring-black/5 border border-gray-100 focus:outline-none text-sm`}
+            } overflow-y-auto overscroll-contain rounded-md bg-white py-1 shadow-lg ring-1 ring-black/5 border border-gray-100 focus:outline-none ${textClassName}`}
           >
             {options.map((option, idx) => (
               <Listbox.Option
