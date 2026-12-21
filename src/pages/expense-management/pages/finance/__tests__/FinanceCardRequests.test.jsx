@@ -22,11 +22,16 @@ vi.mock("@/pages/expense-management/api/corporateCardApi", async (importOriginal
   return {
     ...actual,
     corporateCardApi: {
-      pendingRequests: () => Promise.resolve([
+      financeRequestHistory: () => Promise.resolve([
         {
           kind: "CASH_ADVANCE", requestId: "adv-1", tripId: "adv-1", employeeId: "5100014", employeeName: "Sindhu Yanala",
           title: "ADV-2026-2027-BC0C533C (visit to kk)", startDate: "2026-12-19", endDate: "2026-12-20",
-          requestedAt: "2026-12-15T09:00:00", amountNeeded: 8000,
+          requestedAt: "2026-12-15T09:00:00", amountNeeded: 8000, stage: "PENDING_FINANCE",
+        },
+        {
+          kind: "UPCOMING_TRIP", requestId: "r-2", employeeId: "5100014", employeeName: "Sindhu Yanala",
+          title: "pune visit", startDate: "2026-12-10", endDate: "2026-12-11",
+          requestedAt: "2026-12-05T09:00:00", stage: "CARD_ASSIGNED", assignedCard: "ttk •••• 4321",
         },
       ]),
       declineRequest: vi.fn(),
@@ -56,6 +61,13 @@ describe("Finance page: company card requests", () => {
     const row = (await screen.findByText("visit to kk")).closest("tr");
     expect(within(row).getByText("Card request")).toBeTruthy();
     expect(within(row).getByRole("button", { name: /Assign a card to Sindhu Yanala/ })).toBeTruthy();
+    // A request already given a card stays listed as Card assigned (the card is on its View page) and can no longer
+    // be assigned or declined.
+    const done = screen.getByText("pune visit").closest("tr");
+    expect(within(done).getByText("Card assigned")).toBeTruthy();
+    expect(within(done).queryByText("ttk •••• 4321")).toBeNull();
+    expect(within(done).getByRole("button", { name: /Assign a card to/ }).disabled).toBe(true);
+
     fireEvent.click(within(row).getByRole("button", { name: /Decline card request/ }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
   });

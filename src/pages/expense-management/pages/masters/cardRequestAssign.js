@@ -86,8 +86,12 @@ export function assignPayload(request, { assignedFrom, expectedReturnDate, notes
   };
 }
 
-/** Client checks before anything is sent; empty when the form can be submitted. */
-export function validate(choice, { assignedFrom, expectedReturnDate, spendLimit }, today) {
+/**
+ * Client checks before anything is sent; empty when the form can be submitted.
+ * The card return date and the settlement date track different things (card back to Finance at the trip end, expenses
+ * settled later), but the card must never be due back after the request's settlement date ({@code settlementDueDate}).
+ */
+export function validate(choice, { assignedFrom, expectedReturnDate, spendLimit }, today, settlementDueDate = null) {
   const errors = {};
   if (!choice) errors.card = "Choose a card.";
   else if (choice.kind === CHOICE.BUSY) errors.card = "This card is still issued to someone who needs it. Choose another card.";
@@ -100,6 +104,8 @@ export function validate(choice, { assignedFrom, expectedReturnDate, spendLimit 
     errors.expectedReturnDate = "Choose when the card is due back to Finance.";
   } else if (assignedFrom && expectedReturnDate < assignedFrom) {
     errors.expectedReturnDate = "The return due date can't be before the issue date.";
+  } else if (settlementDueDate && expectedReturnDate > settlementDueDate) {
+    errors.expectedReturnDate = "The card must be back before the expenses are due. Choose a date on or before the settlement date.";
   }
   if (Number.isNaN(parseCardAmount(spendLimit))) {
     errors.spendLimit = "Enter a valid amount above zero with at most 2 decimals, or leave it empty for no limit.";

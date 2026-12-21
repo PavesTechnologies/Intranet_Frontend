@@ -1,7 +1,7 @@
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Gauge } from "lucide-react";
-import { corporateCardApi, formatCardMoney, tripLabel } from "@/pages/expense-management/api/corporateCardApi";
+import { corporateCardApi, formatCardMoney } from "@/pages/expense-management/api/corporateCardApi";
 
 /**
  * Company card spending limits for one expense report: one line per card holding the report charges or was given for.
@@ -34,15 +34,14 @@ export default function CardLimitBanner({ reportId, version = null, enabled = tr
     >
       <p className="flex items-center gap-1.5 font-semibold">
         {anyOver ? <AlertTriangle size={14} aria-hidden /> : <Gauge size={14} aria-hidden />}
-        {anyOver ? "Company card spend is over the trip limit" : "Company card spend is within the trip limit"}
+        {anyOver ? "Company card over its trip limit" : "Company card within its trip limit"}
       </p>
       <ul className="mt-1 space-y-0.5">
         {limited.map((r) => (
           <li key={r.assignmentId} className="flex flex-wrap items-baseline gap-x-1.5">
             <span className="font-medium">{r.cardLabel}</span>
-            {r.trip && <span className="opacity-80">· {tripLabel(r.trip)}</span>}
             <span className="tabular-nums">
-              · {formatCardMoney(r.spent, r.currencyCode)} spent of {formatCardMoney(r.spendLimit, r.currencyCode)}
+              · {formatCardMoney(r.spent, r.currencyCode)} of {formatCardMoney(r.spendLimit, r.currencyCode)} used
             </span>
             {r.overLimit ? (
               <span className="font-semibold">· over by {formatCardMoney(r.overBy, r.currencyCode)}</span>

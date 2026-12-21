@@ -21,6 +21,7 @@ import TableFilterBar, { applyTableFilters, inAmountRange } from "@/pages/expens
 import { inPeriod, tripOverlaps } from "@/pages/expense-management/pages/expenses/MyExpensesPage";
 import CashAdvanceWorkflowStepper from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceWorkflowStepper";
 import CashAdvanceAdjustmentCard from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceAdjustmentCard";
+import { pendingApproverRole } from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceApprovalPanel";
 import RecordDisbursementModal from "@/pages/expense-management/components/disbursement/RecordDisbursementModal";
 import DisbursementConfirmationFields from "@/pages/expense-management/components/disbursement/DisbursementConfirmationFields";
 import {
@@ -727,7 +728,11 @@ export default function SettlementPage() {
                   const hint = pending ? null : advanceMovementHint(f, f.outstanding, overdue);
                   const reports = f.reports || [];
                   const lockKind = settlementLocks[advId]?.kind;
-                  const canDisburse = statusUpper === "APPROVED";
+                  // An approved advance wrongly marked overdue before any payment can still be paid out (the server
+                  // checks it was approved just before); an advance is overdue only after its money goes out.
+                  const canDisburse = statusUpper === "APPROVED" || (statusUpper === "OVERDUE" && notDisbursed && Number(f.approved ?? adv.approvedAmount) > 0);
+                  // Still in the approval chain: an earlier level may have set the amount, but it is not final yet.
+                  const waitingOn = pendingApproverRole(statusUpper);
                   const canSettle = !isSettled && !notDisbursed && !canDisburse && !lockKind;
                   const settleReason = canSettle
                     ? "Settle advance"
@@ -769,7 +774,13 @@ export default function SettlementPage() {
                         ) : !f.paidOut && f.awaitingDisbursement > 0 ? (
                           <>
                             <p className="text-[13px] font-semibold text-gray-900">{formatMoney(f.awaitingDisbursement, cur)}</p>
-                            <p className="mt-0.5 text-[11px] text-amber-700">Approved, to disburse</p>
+                            {waitingOn ? (
+                              <p className="mt-0.5 text-[11px] text-gray-500" title={`Not final yet: waiting for ${waitingOn} approval`}>
+                                Awaiting {waitingOn}
+                              </p>
+                            ) : (
+                              <p className="mt-0.5 text-[11px] text-amber-700">Approved, to disburse</p>
+                            )}
                           </>
                         ) : (
                           <>
@@ -842,7 +853,13 @@ export default function SettlementPage() {
                                 icon={submitting && canDisburse ? Loader2 : Banknote}
                                 tone="approve"
                                 label="Disburse"
-                                title={canDisburse ? "Initiate payment disbursement" : "Only an approved advance can be disbursed"}
+                                title={
+                                  canDisburse
+                                    ? "Initiate payment disbursement"
+                                    : waitingOn
+                                      ? `Waiting for ${waitingOn} approval. Open the advance to see who has approved.`
+                                      : "Only an approved advance can be disbursed"
+                                }
                                 disabled={!canDisburse || submitting}
                                 onClick={() => handleDisburse(adv)}
                               />

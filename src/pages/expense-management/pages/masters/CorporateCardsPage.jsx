@@ -12,6 +12,7 @@ import {
   Clock,
   Eye,
   CreditCard,
+  Filter,
   History,
   Gauge,
   Info,
@@ -27,6 +28,7 @@ import {
   UserCheck,
   UserMinus,
   Users,
+  X,
 } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import Button from "@/components/Button/Button";
@@ -54,6 +56,7 @@ import {
   todayIso,
   TRIP_TYPE_LABELS,
   tripDates,
+  shownTrip,
   tripLabel,
   tripTitle,
   withoutReference,
@@ -194,11 +197,12 @@ const CardIdentity = ({ card }) => (
 /** Under the holder's name: the trip the card was given for, and when it is due back (red once overdue). */
 const HolderTrip = ({ holder }) => {
   if (!holder) return null;
+  const trip = shownTrip(holder);
   return (
     <>
-      {holder.trip && (
-        <p className="max-w-[240px] truncate text-indigo-700" title={`${tripTitle(holder.trip)} ${tripDates(holder.trip)}`}>
-          Trip: {tripTitle(holder.trip)}
+      {trip && (
+        <p className="max-w-[240px] truncate text-indigo-700" title={`${tripTitle(trip)} ${tripDates(trip)}`}>
+          Trip: {tripTitle(trip)}
         </p>
       )}
       {holder.expectedReturnDate && (
@@ -278,17 +282,75 @@ const StatTile = ({ label, value, icon: Icon, tone = "gray", onClick }) => {
   );
 };
 
-const SectionHeader = ({ icon: Icon, title, subtitle, badge }) => (
-  <div className="flex items-start gap-3">
-    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700">
-      <Icon size={17} aria-hidden="true" />
-    </span>
-    <div className="min-w-0">
-      <h2 className="flex flex-wrap items-center gap-2 text-base font-bold text-[#0a174e]">{title}{badge}</h2>
-      {subtitle && <p className="mt-0.5 text-xs text-gray-500">{subtitle}</p>}
+/** Case-insensitive "contains" across a row's searchable values. */
+const matchesSearch = (q, values) =>
+  !q || values.filter((v) => v != null && v !== "").some((v) => String(v).toLowerCase().includes(q));
+
+/** A labelled dropdown filter ("Status: Pending (2)"). Highlighted when it is not on its default value. */
+function FilterSelect({ label, value, onChange, options, defaultValue }) {
+  const active = defaultValue !== undefined && value !== defaultValue;
+  return (
+    <label
+      className={`relative inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border bg-white pl-3 pr-8 text-sm shadow-sm transition focus-within:border-[#0A0082] focus-within:ring-2 focus-within:ring-[#0A0082]/20 ${
+        active ? "border-indigo-300 ring-1 ring-indigo-200" : "border-gray-300 hover:border-gray-400"
+      }`}
+    >
+      <Filter size={13} className={active ? "text-indigo-600" : "text-gray-400"} aria-hidden="true" />
+      <span className="whitespace-nowrap text-gray-500">{label}:</span>
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        // Reset what @tailwindcss/forms puts on every <select> (its own border, padding, chevron and focus box), so
+        // only this compact pill shows: one border, one chevron.
+        className="!m-0 !h-auto !min-h-0 !w-auto cursor-pointer appearance-none !rounded-none !border-0 !bg-transparent !bg-none !p-0 !pr-1 !text-sm !leading-5 font-semibold text-[#0a174e] !shadow-none !outline-none !ring-0 focus:!ring-0"
+      >
+        {options.map((o) => (
+          <option key={o.key} value={o.key}>
+            {o.label}{o.count != null ? ` (${o.count})` : ""}
+          </option>
+        ))}
+      </select>
+      <ChevronDown size={14} className="pointer-events-none absolute right-2.5 text-gray-400" aria-hidden="true" />
+    </label>
+  );
+}
+
+/** Search box + dropdown filters + "Showing x of y" + Clear, in one row above a table. */
+function FilterBar({ search, onSearch, placeholder, children, shown, total, onClear }) {
+  return (
+    <div className="mb-4 flex flex-col gap-2 lg:flex-row lg:items-center">
+      <div className="relative w-full lg:max-w-sm">
+        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => onSearch(e.target.value)}
+          placeholder={placeholder}
+          aria-label={placeholder}
+          className="h-9 w-full rounded-lg border border-gray-300 pl-9 pr-3 text-sm shadow-sm outline-none focus:border-[#0A0082] focus:ring-2 focus:ring-[#0A0082]/20"
+        />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {children}
+        {onClear && (
+          <button
+            type="button"
+            onClick={onClear}
+            className="inline-flex h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+          >
+            <X size={13} aria-hidden="true" /> Clear filters
+          </button>
+        )}
+      </div>
+      {total != null && (
+        <p className="text-xs text-gray-500 lg:ml-auto">
+          Showing <b className="tabular-nums text-gray-700">{shown}</b> of <span className="tabular-nums">{total}</span>
+        </p>
+      )}
     </div>
-  </div>
-);
+  );
+}
 
 const initials = (name) =>
   String(name || "?").trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("") || "?";
@@ -450,10 +512,19 @@ export default function CorporateCardsPage() {
     return FILTERS.some((f) => f.key === fromLink) ? fromLink : "ALL";
   });
   const linkFilter = (searchParams.get("filter") || "").toUpperCase();
+  // Which of the two main tabs is open: "requests" or "cards". null = not chosen yet (picked once requests load).
+  const [view, setView] = useState(() => (FILTERS.some((f) => f.key === linkFilter) ? "cards" : null));
   useEffect(() => {
-    if (FILTERS.some((f) => f.key === linkFilter)) setFilter(linkFilter);
+    if (FILTERS.some((f) => f.key === linkFilter)) {
+      setFilter(linkFilter);
+      setView("cards");
+    }
   }, [linkFilter]);
   const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState("ALL");
+  // Status filter of the "Card requests" tab (pending / manager / active / returned); null = the panel picks.
+  const [requestStatus, setRequestStatus] = useState(null);
+  const showCards = useCallback((key) => { setFilter(key); setView("cards"); }, []);
 
   const [myCards, setMyCards] = useState([]);
   const [teamCards, setTeamCards] = useState([]);
@@ -613,11 +684,9 @@ export default function CorporateCardsPage() {
         if (filter === "CLOSED") return c.status === "CLOSED";
         return true;
       })
+      .filter((c) => typeFilter === "ALL" || c.cardType === typeFilter)
       .filter((c) =>
-        !q ||
-        [c.nickname, c.issuingBank, c.network, c.lastFour, c.currentHolder?.employeeName, c.currentHolder?.employeeId]
-          .filter(Boolean)
-          .some((v) => String(v).toLowerCase().includes(q))
+        matchesSearch(q, [c.nickname, c.issuingBank, c.network, c.lastFour, c.currentHolder?.employeeName, c.currentHolder?.employeeId])
       )
       // Cards the holder says they handed back go first (oldest report first), so Finance confirms them before anything else.
       .map((c, i) => ({ c, i }))
@@ -630,7 +699,16 @@ export default function CorporateCardsPage() {
         return a.i - b.i;
       })
       .map(({ c }) => c);
-  }, [cards, filter, search]);
+  }, [cards, filter, search, typeFilter]);
+
+  // Default tab: the request queue when something is waiting for a card, otherwise the card list.
+  const activeView = !canAssign
+    ? "cards"
+    : view ?? (requestsLoaded && pendingRequests.length > 0 ? "requests" : "cards");
+  const mainTabs = [
+    canAssign && { key: "requests", label: "Card requests", icon: UserCheck, count: pendingRequests.length, alert: pendingRequests.length > 0 },
+    { key: "cards", label: "All cards", icon: CreditCard, count: cards.length },
+  ].filter(Boolean);
 
   const handleDelete = async () => {
     if (!deleteCard) return;
@@ -684,70 +762,99 @@ export default function CorporateCardsPage() {
         </div>
         {canViewAll && !loading && (
           <div className="grid grid-cols-2 divide-x divide-y divide-gray-100 border-t border-gray-100 bg-gray-50/50 sm:grid-cols-3 sm:divide-y-0 lg:grid-cols-5">
-            <StatTile label="Total cards" value={stats.ALL} icon={CreditCard} tone="indigo" onClick={() => setFilter("ALL")} />
-            <StatTile label="Available" value={stats.AVAILABLE} icon={CheckCircle2} tone="emerald" onClick={() => setFilter("AVAILABLE")} />
-            <StatTile label="With cardholders" value={stats.ASSIGNED} icon={UserCheck} tone="sky" onClick={() => setFilter("ASSIGNED")} />
-            <StatTile label="Overdue" value={stats.OVERDUE} icon={Clock} tone={stats.OVERDUE > 0 ? "red" : "gray"} onClick={() => setFilter("OVERDUE")} />
+            <StatTile label="Total cards" value={stats.ALL} icon={CreditCard} tone="indigo" onClick={() => showCards("ALL")} />
+            <StatTile label="Available" value={stats.AVAILABLE} icon={CheckCircle2} tone="emerald" onClick={() => showCards("AVAILABLE")} />
+            <StatTile label="With cardholders" value={stats.ASSIGNED} icon={UserCheck} tone="sky" onClick={() => showCards("ASSIGNED")} />
+            <StatTile label="Overdue" value={stats.OVERDUE} icon={Clock} tone={stats.OVERDUE > 0 ? "red" : "gray"} onClick={() => showCards("OVERDUE")} />
             {canAssign && (
-              <StatTile label="Requests waiting" value={pendingRequests.length} icon={Users} tone={pendingRequests.length > 0 ? "amber" : "gray"} />
+              <StatTile label="Requests waiting" value={pendingRequests.length} icon={Users} tone={pendingRequests.length > 0 ? "amber" : "gray"}
+                onClick={() => { setRequestStatus("pending"); setView("requests"); }} />
             )}
           </div>
         )}
       </div>
 
-      {canAssign && (
-        <CardRequestsPanel
-          requests={pendingRequests}
-          awaitingManager={awaitingManager}
-          cards={cards}
-          onAssign={openRequest}
-          onDecline={setRequestToDecline}
-          onReturn={setUnassignCard}
-          canAssign={canAssign}
-          version={historyVersion}
-        />
-
-      )}
-
       {canViewAll && (
-        <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
-          <SectionHeader icon={CreditCard} title="All cards" subtitle="Every company card, who holds it now, and what you can do with it. Click a row to see its issuance history." />
-          <div className="mb-4 mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-wrap gap-1 rounded-xl bg-gray-100 p-1" role="tablist" aria-label="Filter cards">
-              {FILTERS.map((f) => {
-                const count = stats[f.key];
-                const alert = f.key === "OVERDUE" && count > 0;
+        <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm" data-cards-workspace>
+          <div className="flex flex-col gap-1 border-b border-gray-200 px-4 pt-2 sm:flex-row sm:items-end sm:justify-between sm:px-5">
+            <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label="Corporate cards">
+              {mainTabs.map(({ key, label, icon: Icon, count, alert }) => {
+                const selected = activeView === key;
                 return (
                   <button
-                    key={f.key}
+                    key={key}
                     type="button"
                     role="tab"
-                    aria-selected={filter === f.key}
-                    onClick={() => setFilter(f.key)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                      filter === f.key ? "bg-white text-[#0a174e] shadow-sm" : alert ? "text-red-700 hover:bg-red-50" : "text-gray-600 hover:bg-white/60 hover:text-gray-900"
+                    aria-selected={selected}
+                    onClick={() => setView(key)}
+                    className={`-mb-px inline-flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-sm font-semibold transition ${
+                      selected ? "border-[#0a174e] text-[#0a174e]" : "border-transparent text-gray-500 hover:text-gray-800"
                     }`}
                   >
-                    {f.label}
-                    <span className={`min-w-[1.25rem] rounded-full px-1.5 text-center text-[10px] tabular-nums ${
-                      filter === f.key ? "bg-[#0a174e] text-white" : alert ? "bg-red-100 text-red-700" : "bg-gray-200/80 text-gray-600"
+                    <Icon size={16} aria-hidden="true" />
+                    {label}
+                    <span className={`min-w-[1.4rem] rounded-full px-1.5 text-center text-[11px] tabular-nums ${
+                      alert ? "bg-amber-100 text-amber-800" : selected ? "bg-[#0a174e] text-white" : "bg-gray-100 text-gray-600"
                     }`}>{count}</span>
                   </button>
                 );
               })}
             </div>
-            <div className="relative w-full lg:max-w-sm">
-              <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search card, bank, last 4 digits or cardholder"
-                aria-label="Search cards"
-                className="w-full rounded-lg border border-gray-300 py-2 pl-9 pr-3 text-sm outline-none focus:border-[#0A0082] focus:ring-2 focus:ring-[#0A0082]/20"
-              />
-            </div>
+            <p className="hidden pb-3 text-xs text-gray-500 md:block">
+              {activeView === "requests"
+                ? "Employees asking for a card, cards with cardholders now, and returns."
+                : "Every company card and who holds it. Click a row for its issuance history."}
+            </p>
           </div>
+
+          <div className="p-4 sm:p-5" role="tabpanel" aria-label={activeView === "requests" ? "Card requests" : "All cards"}>
+          {activeView === "requests" ? (
+            <CardRequestsPanel
+              requests={pendingRequests}
+              awaitingManager={awaitingManager}
+              cards={cards}
+              status={requestStatus}
+              onStatusChange={setRequestStatus}
+              onAssign={openRequest}
+              onDecline={setRequestToDecline}
+              onReturn={setUnassignCard}
+              canAssign={canAssign}
+              version={historyVersion}
+            />
+          ) : (
+          <>
+          <FilterBar
+            search={search}
+            onSearch={setSearch}
+            placeholder="Search card, bank, last 4 digits or cardholder"
+            shown={visibleCards.length}
+            total={cards.length}
+            onClear={filter !== "ALL" || typeFilter !== "ALL" || search ? () => { setFilter("ALL"); setTypeFilter("ALL"); setSearch(""); } : null}
+          >
+            <FilterSelect
+              label="Status"
+              value={filter}
+              onChange={setFilter}
+              defaultValue="ALL"
+              options={FILTERS.map((f) => ({ key: f.key, label: f.key === "ALL" ? "All statuses" : f.label, count: stats[f.key] }))}
+            />
+            <FilterSelect
+              label="Type"
+              value={typeFilter}
+              onChange={setTypeFilter}
+              defaultValue="ALL"
+              options={[{ key: "ALL", label: "All types" }, ...CARD_TYPES.map((t) => ({ key: t.value, label: t.label }))]}
+            />
+            {stats.OVERDUE > 0 && filter !== "OVERDUE" && (
+              <button
+                type="button"
+                onClick={() => setFilter("OVERDUE")}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-red-50 px-3 text-xs font-semibold text-red-700 ring-1 ring-inset ring-red-600/20 hover:bg-red-100"
+              >
+                <Clock size={13} aria-hidden="true" /> {stats.OVERDUE} overdue
+              </button>
+            )}
+          </FilterBar>
 
           {loading ? (
             <div className="py-16"><LoadingSpinner text="Loading corporate cards..." /></div>
@@ -756,7 +863,7 @@ export default function CorporateCardsPage() {
               title={cards.length === 0 ? "No corporate cards yet" : "No cards match"}
               text={cards.length === 0
                 ? canAdd ? "Onboard the first company card. You only need its last 4 digits." : "Admin or Finance has not onboarded any cards."
-                : "Try another filter or search."}
+                : "Try another filter or search, or clear the filters."}
             />
           ) : (
             <div className="w-full overflow-x-auto rounded-xl border border-gray-200">
@@ -874,8 +981,8 @@ export default function CorporateCardsPage() {
                           <div className="min-w-0 max-w-[340px] text-xs">
                             <p className="truncate text-sm font-semibold text-gray-800">{holder.employeeName || holder.employeeId}</p>
                             <p className="truncate text-gray-500">
-                              {holder.trip && (
-                                <span className="text-indigo-700" title={`${tripTitle(holder.trip)} ${tripDates(holder.trip)}`}>{tripTitle(holder.trip)} · </span>
+                              {shownTrip(holder) && (
+                                <span className="text-indigo-700" title={`${tripTitle(shownTrip(holder))} ${tripDates(shownTrip(holder))}`}>{tripTitle(shownTrip(holder))} · </span>
                               )}
                               {holder.expectedReturnDate ? (
                                 <span className={holder.overdue ? "font-semibold text-red-600" : ""}>
@@ -930,6 +1037,9 @@ export default function CorporateCardsPage() {
               </table>
             </div>
           )}
+          </>
+          )}
+          </div>
         </section>
       )}
 
@@ -1019,11 +1129,11 @@ export default function CorporateCardsPage() {
 
 const REQUEST_KIND_LABELS = { UPCOMING_TRIP: "Upcoming trip", CASH_ADVANCE: "Cash advance", EXPENSE_REPORT: "Expense report" };
 
-const FINANCE_TABS = [
-  { key: "pending", label: "Pending", icon: Clock },
-  { key: "manager", label: "With manager", icon: Users },
-  { key: "active", label: "Actively used", icon: CreditCard },
-  { key: "returned", label: "Returned", icon: History },
+const REQUEST_STATUSES = [
+  { key: "pending", label: "Waiting for a card" },
+  { key: "manager", label: "With manager" },
+  { key: "active", label: "Card in use" },
+  { key: "returned", label: "Returned" },
 ];
 
 function EmployeeCell({ name, id }) {
@@ -1043,16 +1153,17 @@ function issuedCardStatus(holder) {
 }
 
 /**
- * Finance: card requests in four tabs - Pending (approved by the manager, waiting for a card; "Issue card" or
- * "Decline"), With manager (not yet approved; read only), Actively used (cards with a cardholder now; "Record return")
- * and Returned (past issues across every card, loaded when the tab is opened).
+ * Finance: the "Card requests" tab. One table at a time, picked with the Status filter - Waiting for a card (approved by
+ * the manager; "Issue card" or "Decline"), With manager (not yet approved; read only), Card in use (cards with a
+ * cardholder now; "Record return") and Returned (past issues across every card, loaded when chosen) - plus a search.
  */
-function CardRequestsPanel({ requests, awaitingManager = [], cards, onAssign, onDecline, onReturn, canAssign, version }) {
+function CardRequestsPanel({ requests, awaitingManager = [], cards, status, onStatusChange, onAssign, onDecline, onReturn, canAssign, version }) {
   const issued = cards.filter((c) => c.currentHolder);
-  const [tab, setTab] = useState(null);
-  const activeTab = tab ?? (requests.length > 0 ? "pending" : issued.length > 0 ? "active" : "pending");
+  const activeTab = status ?? (requests.length > 0 ? "pending" : issued.length > 0 ? "active" : "pending");
+  const [search, setSearch] = useState("");
+  const q = search.trim().toLowerCase();
 
-  // Returned: every card's past issues, newest return first. Loaded on first open of the tab and after changes.
+  // Returned: every card's past issues, newest return first. Loaded when first chosen and after changes.
   const [returned, setReturned] = useState(null);
   const cardKey = cards.map((c) => c.cardId).join(",");
   useEffect(() => {
@@ -1077,158 +1188,152 @@ function CardRequestsPanel({ requests, awaitingManager = [], cards, onAssign, on
   const counts = { pending: requests.length, manager: awaitingManager.length, active: issued.length, returned: returned ? returned.length : null };
   const [viewing, setViewing] = useState(null); // { assignmentId, card, employeeName, employeeId }
 
-  return (
-    <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5" data-finance-card-requests>
-      <SectionHeader
-        icon={UserCheck}
-        title="Card requests"
-        badge={requests.length > 0 && (
-          <span className={`${pillClass} gap-1 bg-amber-50 text-amber-700 ring-amber-600/20`}>
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" aria-hidden="true" />
-            {requests.length} waiting
-          </span>
-        )}
-        subtitle="Employees asking for a company card before a trip, the cards with cardholders now, and cards already returned."
-      />
-      <div className="mt-4 flex gap-1 overflow-x-auto border-b border-gray-200" role="tablist" aria-label="Card requests">
-        {FINANCE_TABS.map(({ key, label, icon: Icon }) => {
-          const selected = activeTab === key;
-          return (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              onClick={() => setTab(key)}
-              className={`-mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold transition ${
-                selected ? "border-[#0a174e] text-[#0a174e]" : "border-transparent text-gray-500 hover:text-gray-800"
-              }`}
-            >
-              <Icon size={14} aria-hidden="true" />
-              {label}
-              {counts[key] !== null && (
-                <span className={`rounded-full px-1.5 text-[11px] tabular-nums ${selected ? "bg-[#0a174e] text-white" : "bg-gray-100 text-gray-600"}`}>
-                  {counts[key]}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+  const requestMatches = (r) => matchesSearch(q, [r.employeeName, r.employeeId, withoutReference(r.title), r.note]);
+  const shownPending = requests.filter(requestMatches);
+  const shownManager = awaitingManager.filter(requestMatches);
+  const shownIssued = issued.filter((c) => matchesSearch(q, [
+    c.currentHolder.employeeName, c.currentHolder.employeeId, c.nickname, c.lastFour, shownTrip(c.currentHolder) && tripTitle(shownTrip(c.currentHolder)),
+  ]));
+  const shownReturned = (returned || []).filter((r) => matchesSearch(q, [r.employeeName, r.employeeId, r.card?.nickname, r.card?.lastFour, r.trip && tripTitle(r.trip)]));
+  const shown = { pending: shownPending, manager: shownManager, active: shownIssued, returned: shownReturned }[activeTab];
+  const total = counts[activeTab];
+  const noMatch = "No results match your search.";
 
-      <div className="mt-4" role="tabpanel" aria-label={FINANCE_TABS.find((t) => t.key === activeTab).label}>
+  return (
+    <div data-finance-card-requests>
+      <FilterBar
+        search={search}
+        onSearch={setSearch}
+        placeholder="Search employee, trip or card"
+        shown={shown.length}
+        total={total}
+        onClear={search ? () => setSearch("") : null}
+      >
+        <FilterSelect
+          label="Status"
+          value={activeTab}
+          onChange={onStatusChange}
+          options={REQUEST_STATUSES.map((s) => ({ ...s, count: counts[s.key] }))}
+        />
+        {requests.length > 0 && activeTab !== "pending" && (
+          <button
+            type="button"
+            onClick={() => onStatusChange("pending")}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-amber-50 px-3 text-xs font-semibold text-amber-800 ring-1 ring-inset ring-amber-600/20 hover:bg-amber-100"
+          >
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" aria-hidden="true" />
+            {requests.length} waiting for a card
+          </button>
+        )}
+      </FilterBar>
+
+      <div role="region" aria-label={REQUEST_STATUSES.find((t) => t.key === activeTab).label}>
         {activeTab === "pending" && (
-          requests.length === 0 ? (
-            <MyCardsTableShell empty emptyText="No card requests waiting. A request leaves this list once a card is issued against it, or when its trip ends." />
-          ) : (
-            <ul className="space-y-3">
-              {requests.map((r) => {
+          <MyCardsTableShell
+            empty={shownPending.length === 0}
+            emptyText={requests.length === 0 ? "No card requests waiting. A request leaves this list once a card is issued against it, or when its trip ends." : noMatch}
+          >
+            <thead className={myThead}>
+              <tr>
+                <th className={myTh}>Employee</th>
+                <th className={myTh}>Trip</th>
+                <th className={myTh}>Trip dates</th>
+                <th className={myTh}>Needed on card</th>
+                <th className={myTh}>Requested</th>
+                <th className={myTh}>Note</th>
+                <th className={`${myTh} text-right`}>Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 bg-white">
+              {shownPending.map((r) => {
                 // A pooled card the requester already holds from an earlier trip: highlighted, and it can move to this trip.
                 const held = cardsHeldByRequester(cards, r);
                 const heldCard = held[0] || null;
                 return (
-                  <li
-                    key={`${r.kind}:${r.requestId}`}
-                    className={`overflow-hidden rounded-xl border bg-white transition hover:shadow-md ${heldCard ? "border-indigo-200" : "border-gray-200"}`}
-                  >
-                    <div className="flex flex-col gap-4 p-4 lg:flex-row lg:items-center">
-                      {/* Who */}
-                      <div className="flex min-w-0 items-center gap-3 lg:w-56 lg:shrink-0">
+                  <tr key={`${r.kind}:${r.requestId}`} className={heldCard ? "bg-indigo-50/30 hover:bg-indigo-50/60" : "hover:bg-gray-50/60"}>
+                    <td className={`${myTd} ${heldCard ? "shadow-[inset_3px_0_0_0_#4f46e5]" : ""}`}>
+                      <div className="flex items-center gap-2.5">
                         <Avatar name={r.employeeName || r.employeeId} />
                         <EmployeeCell name={r.employeeName} id={r.employeeId} />
                       </div>
-
-                      {/* What & when */}
-                      <div className="grid min-w-0 flex-1 gap-x-6 gap-y-3 sm:grid-cols-3">
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Trip</p>
-                          <p className="truncate font-semibold text-gray-800" title={withoutReference(r.title)}>{withoutReference(r.title)}</p>
-                          <span className="mt-1 inline-flex rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] font-medium text-gray-600">
-                            {REQUEST_KIND_LABELS[r.kind] || r.kind}
+                    </td>
+                    <td className={myTd}>
+                      <p className="max-w-[260px] truncate font-medium text-gray-800" title={withoutReference(r.title)}>{withoutReference(r.title)}</p>
+                      <span className="mt-0.5 inline-flex rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] font-medium text-gray-600">
+                        {REQUEST_KIND_LABELS[r.kind] || r.kind}
+                      </span>
+                      {held.map((c) => (
+                        <p key={c.cardId} className="mt-1.5 flex max-w-[300px] items-center gap-1.5 text-xs font-medium text-indigo-800"
+                          title={shownTrip(c.currentHolder) ? `For ${tripLabel(shownTrip(c.currentHolder))}` : undefined}>
+                          <CardThumb card={c} size="sm" />
+                          <span className="truncate">
+                            Already holds {c.nickname} <span className="font-mono font-normal text-gray-500">{c.maskedNumber}</span>
+                            {c.currentHolder.expectedReturnDate && (
+                              <span className={c.currentHolder.overdue ? "font-semibold text-red-600" : "font-normal text-gray-500"}>
+                                {" "}· {c.currentHolder.overdue ? "overdue since " : "due "}{formatCardDate(c.currentHolder.expectedReturnDate)}
+                              </span>
+                            )}
                           </span>
-                          {r.amountNeeded != null && (
-                            <p className="mt-1 text-xs font-semibold text-gray-800">Needed on card: {formatCardMoney(r.amountNeeded)}</p>
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Trip dates</p>
-                          <p className="whitespace-nowrap text-sm text-gray-800">{formatCardDate(r.startDate)} – {formatCardDate(r.endDate)}</p>
-                          <p className="mt-1 text-xs text-gray-500">Requested {formatCardDate((r.requestedAt || "").slice(0, 10))}</p>
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Note</p>
-                          {r.note
-                            ? <p className="line-clamp-2 text-sm text-gray-700" title={r.note}>{r.note}</p>
-                            : <p className="text-sm text-gray-400">No note</p>}
-                        </div>
-                      </div>
-
-                      {/* Action */}
-                      <div className="flex shrink-0 flex-col items-stretch gap-1.5 sm:items-end">
+                        </p>
+                      ))}
+                    </td>
+                    <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(r.startDate)} – {formatCardDate(r.endDate)}</td>
+                    <td className={`${myTd} whitespace-nowrap text-gray-700`}>{r.amountNeeded != null ? formatCardMoney(r.amountNeeded) : <span className="text-gray-400">—</span>}</td>
+                    <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate((r.requestedAt || "").slice(0, 10))}</td>
+                    <td className={myTd}>
+                      {r.note
+                        ? <p className="line-clamp-2 max-w-[200px] text-gray-700" title={r.note}>{r.note}</p>
+                        : <span className="text-gray-400">—</span>}
+                    </td>
+                    <td className={`${myTd} text-right`}>
+                      <div className="flex flex-col items-end gap-1">
                         {heldCard ? (
-                          <>
-                            <Button
-                              type="button"
-                              variant="primary"
-                              size="small"
-                              className="h-9 whitespace-nowrap px-3 text-xs"
-                              onClick={() => onAssign(r, heldCard.cardId)}
-                              title={`${heldCard.nickname} stays with ${r.employeeName || r.employeeId}: its current holding is closed today and it is issued again for this trip.`}
-                            >
-                              <ArrowLeftRight size={14} /> Move {heldCard.nickname} to this trip
-                            </Button>
-                            <button type="button" onClick={() => onAssign(r)} className="text-center text-xs font-semibold text-indigo-700 hover:underline sm:text-right">
-                              Issue a different card
-                            </button>
-                          </>
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="small"
+                            className="h-8 whitespace-nowrap px-3 text-xs"
+                            onClick={() => onAssign(r, heldCard.cardId)}
+                            title={`${heldCard.nickname} stays with ${r.employeeName || r.employeeId}: its current holding is closed today and it is issued again for this trip.`}
+                          >
+                            <ArrowLeftRight size={14} /> Move {heldCard.nickname} here
+                          </Button>
                         ) : (
-                          <Button type="button" variant="primary" size="small" className="h-9 whitespace-nowrap px-3 text-xs" onClick={() => onAssign(r)}>
+                          <Button type="button" variant="primary" size="small" className="h-8 whitespace-nowrap px-3 text-xs" onClick={() => onAssign(r)}>
                             <UserCheck size={14} /> Issue card
                           </Button>
                         )}
-                        {onDecline && (
-                          <button
-                            type="button"
-                            onClick={() => onDecline(r)}
-                            className="text-center text-xs font-semibold text-rose-700 hover:underline sm:text-right"
-                            title="Decline with a reason; the employee is told and can ask again"
-                          >
-                            Decline request
-                          </button>
-                        )}
+                        <div className="flex items-center gap-3 whitespace-nowrap">
+                          {heldCard && (
+                            <button type="button" onClick={() => onAssign(r)} className="text-xs font-semibold text-indigo-700 hover:underline">
+                              Issue a different card
+                            </button>
+                          )}
+                          {onDecline && (
+                            <button
+                              type="button"
+                              onClick={() => onDecline(r)}
+                              className="text-xs font-semibold text-rose-700 hover:underline"
+                              title="Decline with a reason; the employee is told and can ask again"
+                            >
+                              Decline request
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-
-                    {/* The card this employee already holds, shown as a strip under the request */}
-                    {held.map((c) => (
-                      <div key={c.cardId} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-indigo-100 bg-indigo-50/60 px-4 py-2.5 text-xs">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-800">
-                          <CardThumb card={c} size="sm" />
-                          Already holds {c.nickname}
-                          <span className="font-mono font-normal text-gray-500">{c.maskedNumber}</span>
-                        </span>
-                        {c.currentHolder.trip && (
-                          <span className="max-w-[320px] truncate text-gray-600" title={tripLabel(c.currentHolder.trip)}>
-                            For {tripLabel(c.currentHolder.trip)}
-                          </span>
-                        )}
-                        {c.currentHolder.expectedReturnDate && (
-                          <span className={c.currentHolder.overdue ? "font-semibold text-red-600" : "text-gray-600"}>
-                            {c.currentHolder.overdue ? "Overdue since " : "Due back "}{formatCardDate(c.currentHolder.expectedReturnDate)}
-                          </span>
-                        )}
-                        <div className="sm:ml-auto"><HolderSpend spend={c.spend} limit={c.currentHolder.spendLimit} /></div>
-                      </div>
-                    ))}
-                  </li>
+                    </td>
+                  </tr>
                 );
               })}
-            </ul>
-          )
+            </tbody>
+          </MyCardsTableShell>
         )}
 
         {activeTab === "manager" && (
-          <MyCardsTableShell empty={awaitingManager.length === 0} emptyText="No card request is waiting for a manager's approval.">
+          <MyCardsTableShell
+            empty={shownManager.length === 0}
+            emptyText={awaitingManager.length === 0 ? "No card request is waiting for a manager's approval." : noMatch}
+          >
             <thead className={myThead}>
               <tr>
                 <th className={myTh}>Employee</th>
@@ -1240,7 +1345,7 @@ function CardRequestsPanel({ requests, awaitingManager = [], cards, onAssign, on
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 bg-white">
-              {awaitingManager.map((r) => (
+              {shownManager.map((r) => (
                 <tr key={`${r.kind}:${r.requestId}`} className="hover:bg-gray-50/60">
                   <td className={myTd}><EmployeeCell name={r.employeeName} id={r.employeeId} /></td>
                   <td className={myTd}>
@@ -1260,7 +1365,7 @@ function CardRequestsPanel({ requests, awaitingManager = [], cards, onAssign, on
         )}
 
         {activeTab === "active" && (
-          <MyCardsTableShell empty={issued.length === 0} emptyText="No card is with a cardholder right now.">
+          <MyCardsTableShell empty={shownIssued.length === 0} emptyText={issued.length === 0 ? "No card is with a cardholder right now." : noMatch}>
             <thead className={myThead}>
               <tr>
                 <th className={myTh}>Cardholder</th>
@@ -1273,19 +1378,19 @@ function CardRequestsPanel({ requests, awaitingManager = [], cards, onAssign, on
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 bg-white">
-              {issued.map((c) => {
+              {shownIssued.map((c) => {
                 const h = c.currentHolder;
-                const status = issuedCardStatus(h);
+                const st = issuedCardStatus(h);
                 return (
                   <tr key={c.cardId} className="hover:bg-gray-50/60">
                     <td className={myTd}><EmployeeCell name={h.employeeName} id={h.employeeId} /></td>
                     <td className={myTd}><CardCell card={c} /></td>
-                    <td className={myTd}><TripCell trip={h.trip} /></td>
+                    <td className={myTd}><TripCell trip={shownTrip(h)} /></td>
                     <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(h.assignedFrom)}</td>
                     <td className={`${myTd} whitespace-nowrap ${h.overdue ? "font-semibold text-red-600" : "text-gray-700"}`}>
                       {h.expectedReturnDate ? formatCardDate(h.expectedReturnDate) : <span className="font-normal text-gray-400">—</span>}
                     </td>
-                    <td className={myTd}><span className={`${pillClass} whitespace-nowrap ${status.tone}`}>{status.label}</span></td>
+                    <td className={myTd}><span className={`${pillClass} whitespace-nowrap ${st.tone}`}>{st.label}</span></td>
                     <td className={`${myTd} text-right`}>
                       <div className="flex items-center justify-end gap-1.5">
                         <IconAction title="View transactions" className="text-indigo-700 hover:bg-indigo-50" onClick={() => setViewing({ assignmentId: h.assignmentId, card: c, employeeName: h.employeeName, employeeId: h.employeeId })}>
@@ -1309,7 +1414,7 @@ function CardRequestsPanel({ requests, awaitingManager = [], cards, onAssign, on
           returned === null ? (
             <div className="flex justify-center py-8"><LoadingSpinner /></div>
           ) : (
-            <MyCardsTableShell empty={returned.length === 0} emptyText="No card has been returned yet.">
+            <MyCardsTableShell empty={shownReturned.length === 0} emptyText={returned.length === 0 ? "No card has been returned yet." : noMatch}>
               <thead className={myThead}>
                 <tr>
                   <th className={myTh}>Cardholder</th>
@@ -1323,7 +1428,7 @@ function CardRequestsPanel({ requests, awaitingManager = [], cards, onAssign, on
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 bg-white">
-                {returned.map((r) => {
+                {shownReturned.map((r) => {
                   const late = r.expectedReturnDate && r.assignedTo > r.expectedReturnDate;
                   return (
                     <tr key={r.assignmentId} className="hover:bg-gray-50/60">
@@ -1352,7 +1457,7 @@ function CardRequestsPanel({ requests, awaitingManager = [], cards, onAssign, on
         )}
       </div>
       {viewing && <CardTransactionsModal issue={viewing} onClose={() => setViewing(null)} />}
-    </section>
+    </div>
   );
 }
 
@@ -1663,7 +1768,7 @@ function HandBackAction({ card, onDone, compact = false }) {
 }
 
 const MY_CARD_TABS = [
-  { key: "pending", label: "Pending", icon: Clock },
+  { key: "pending", label: "Requests", icon: Clock },
   { key: "active", label: "Actively used", icon: CreditCard },
   { key: "returned", label: "Returned", icon: History },
 ];
@@ -1671,8 +1776,9 @@ const MY_CARD_TABS = [
 const myTh = "px-3 py-2.5 whitespace-nowrap";
 const myTd = "px-3 py-2.5 align-top";
 
-/** Where a card request stands: manager first, then Finance. Requests that already got a card are under Actively used / Returned. */
+/** Where a card request stands: manager first, then Finance, then the card Finance gave for it. */
 function requestStage(r) {
+  if (r.assignedCard) return { label: `Card assigned · ${r.assignedCard}`, tone: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" };
   if (r.stage === "MANAGER_REJECTED") return { label: "Rejected by manager", tone: "bg-rose-50 text-rose-700 ring-rose-600/20" };
   if (r.stage === "FINANCE_DECLINED") return { label: "Declined by Finance", tone: "bg-rose-50 text-rose-700 ring-rose-600/20" };
   if (r.stage === "PENDING_FINANCE") return { label: "Approved · waiting for Finance", tone: "bg-sky-50 text-sky-700 ring-sky-600/20" };
@@ -1754,8 +1860,8 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
   }, []);
   useEffect(() => { loadRequests(); }, [loadRequests, liveVersion]);
 
-  // A request that already got a card shows as that card (Actively used / Returned), not as a pending request.
-  const pending = requests.filter((r) => !r.assignedCard);
+  // Every request stays listed: waiting ones first, then those given a card (shown with the card) or turned down.
+  const pending = [...requests.filter((r) => !r.assignedCard), ...requests.filter((r) => r.assignedCard)];
   const today = todayIso();
   const counts = { pending: pending.length, active: current.length, returned: past.length };
   // Opens on the first tab with something in it, active cards first.
@@ -1833,7 +1939,7 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
         {activeTab === "pending" && (
           <MyCardsTableShell
             empty={pending.length === 0}
-            emptyText={<>No pending card requests. Going on a trip? Click <b>Request card for a trip</b>, or use <b>Request company card</b> on the trip's cash advance.</>}
+            emptyText={<>No card requests in the last 60 days. Going on a trip? Click <b>Request card for a trip</b>, or use <b>Request company card</b> on the trip's cash advance.</>}
           >
             <thead className={myThead}>
               <tr>
@@ -2387,7 +2493,7 @@ function RequestAssignModal({ request, preferCardId = null, cards, canAddCard, o
   const submit = async (ev) => {
     ev.preventDefault();
     const form = { assignedFrom, expectedReturnDate, notes, spendLimit };
-    const e = validate(choice, form, today);
+    const e = validate(choice, form, today, request.settlementDueDate || null);
     setErrors(e);
     setFailure("");
     if (Object.keys(e).length) return;
@@ -2436,7 +2542,7 @@ function RequestAssignModal({ request, preferCardId = null, cards, canAddCard, o
             <p className="mt-1 text-xs text-indigo-800">
               {request.neededByDate && <>Card must reach them by <b>{formatCardDate(request.neededByDate)}</b></>}
               {request.neededByDate && request.settlementDueDate && " · "}
-              {request.settlementDueDate && <>Expenses by {formatCardDate(request.settlementDueDate)}</>}
+              {request.settlementDueDate && <>Expenses due by {formatCardDate(request.settlementDueDate)}</>}
             </p>
           )}
           {request.note && <p className="mt-1 text-xs italic text-indigo-800">“{request.note}”</p>}
@@ -2491,7 +2597,7 @@ function RequestAssignModal({ request, preferCardId = null, cards, canAddCard, o
                   {own && (
                     <span className="flex flex-col items-end gap-0.5">
                       <span className={`${pillClass} bg-indigo-50 text-indigo-700 ring-indigo-600/20`}>Already with {name}</span>
-                      {holder.trip && <span className="max-w-[160px] truncate text-gray-500" title={tripLabel(holder.trip)}>{tripLabel(holder.trip)}</span>}
+                      {shownTrip(holder) && <span className="max-w-[160px] truncate text-gray-500" title={tripLabel(shownTrip(holder))}>{tripLabel(shownTrip(holder))}</span>}
                       {card.spend?.holderLineCount > 0 && (
                         <span className="text-gray-600">Spent {formatAmount(card.spend.holderTotal, card.spend.currencyCode)}</span>
                       )}
@@ -2521,7 +2627,7 @@ function RequestAssignModal({ request, preferCardId = null, cards, canAddCard, o
             <ArrowLeftRight size={14} className="mt-0.5 shrink-0" />
             <span>
               <b>{choice.card.nickname}</b> stays with <b>{name}</b>. Its holding
-              {choice.card.currentHolder.trip ? <> for <b>{tripLabel(choice.card.currentHolder.trip)}</b></> : null} is closed today
+              {shownTrip(choice.card.currentHolder) ? <> for <b>{tripLabel(shownTrip(choice.card.currentHolder))}</b></> : null} is closed today
               {choice.card.spend?.holderLineCount > 0
                 ? <> (spent {formatAmount(choice.card.spend.holderTotal, choice.card.spend.currencyCode)} on {choice.card.spend.holderLineCount} expense{choice.card.spend.holderLineCount === 1 ? "" : "s"}, kept in its history)</>
                 : null}
@@ -2548,7 +2654,8 @@ function RequestAssignModal({ request, preferCardId = null, cards, canAddCard, o
                 min={takingBack ? today : undefined}
                 onChange={(e) => { const v = e.target.value; setDates((d) => ({ ...d, assignedFrom: v })); setErrors((p) => ({ ...p, assignedFrom: "" })); }}
                 disabled={submitting} />
-              <FormInput label="Return due" name="expectedReturnDate" type="date" value={expectedReturnDate} min={assignedFrom || undefined} requiredMark
+              <FormInput label="Card due back" name="expectedReturnDate" type="date" value={expectedReturnDate} min={assignedFrom || undefined} requiredMark
+                max={request.settlementDueDate || undefined}
                 error={errors.expectedReturnDate}
                 onChange={(e) => { const v = e.target.value; setDates((d) => ({ ...d, expectedReturnDate: v })); setErrors((p) => ({ ...p, expectedReturnDate: "" })); }}
                 disabled={submitting} />

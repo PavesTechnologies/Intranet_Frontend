@@ -20,7 +20,7 @@ import { useSearchParams } from "react-router-dom";
 import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
 import ApprovalsGuide from "./ApprovalsGuide";
 import { CASH_ADVANCE_APPROVALS_KEY, cashAdvanceApprovalsQuery } from "../components/CashAdvanceApprovalsList";
-import { MANAGER_CARD_REQUESTS_KEY, managerCardRequestsQuery } from "@/pages/expense-management/api/corporateCardApi";
+import { cardRequestOutcome, MANAGER_CARD_HISTORY_KEY, MANAGER_CARD_REQUESTS_KEY, managerCardHistoryQuery, managerCardRequestsQuery } from "@/pages/expense-management/api/corporateCardApi";
 
 // Same page and size the embedded Pending / History lists ask for, so the cards and the lists share one cached
 // request per source instead of fetching each twice.
@@ -75,9 +75,9 @@ export default function ApprovalsPage({ embedded = false }) {
   const queryClient = useQueryClient();
   // "How it works" (the default) or "My approvals" (the data, ?view=data). A notification link that opens the card
   // requests (?cardRequests=1) goes straight to the data; an embedded copy never shows the guide.
-  const [view, setView] = usePageView();
   const [searchParams] = useSearchParams();
-  const showGuide = !embedded && view === PAGE_VIEWS.GUIDE && searchParams.get("cardRequests") !== "1";
+  const [view, setView] = usePageView(searchParams.get("cardRequests") === "1" ? PAGE_VIEWS.DATA : PAGE_VIEWS.GUIDE);
+  const showGuide = !embedded && view === PAGE_VIEWS.GUIDE;
 
   // -----------------------------
   // State
@@ -175,7 +175,7 @@ export default function ApprovalsPage({ embedded = false }) {
   // reach the employee before the trip.
   const outcomes = activeTab === "all" ? ["pending", "approved", "rejected"] : [activeTab];
   const sources = outcomes.flatMap((outcome) => [
-    ...(outcome === "pending" && isManager && showType("CARD") ? [{ kind: "card", outcome, key: "card-pending" }] : []),
+    ...(isManager && showType("CARD") ? [{ kind: "card", outcome, key: `card-${outcome}` }] : []),
     ...(showType("EXPENSE") ? [{ kind: "expense", outcome, key: `expense-${outcome}` }] : []),
     ...(isManager || isFinance
       ? [
@@ -275,13 +275,20 @@ export default function ApprovalsPage({ embedded = false }) {
     ).length;
   }, [isManager, cardRequestsQuery.data, pendingAdvanceIdsQuery.data]);
 
+  // Card requests the manager already decided (approved, given a card, rejected or declined by Finance) stay listed.
+  const cardHistoryQuery = useQuery({ ...managerCardHistoryQuery, enabled: isManager });
+  const cardDecidedCount = (wanted) =>
+    isManager ? (cardHistoryQuery.data || []).filter((r) => cardRequestOutcome(r.stage) === wanted).length : 0;
+
   const pendingCount =
     (queueQuery.data?.totalElements ?? 0) + (cashAdvancePendingQuery.data ?? 0) + financePendingCount + (suppPendingQuery.data ?? 0) +
     cardPendingCount;
   const approvedCount =
-    (approvedQuery.data?.totalElements ?? 0) + (cashAdvanceApprovedQuery.data ?? 0) + (suppApprovedQuery.data ?? 0);
+    (approvedQuery.data?.totalElements ?? 0) + (cashAdvanceApprovedQuery.data ?? 0) + (suppApprovedQuery.data ?? 0) +
+    cardDecidedCount("approved");
   const rejectedCount =
-    (rejectedQuery.data?.totalElements ?? 0) + (cashAdvanceRejectedQuery.data ?? 0) + (suppRejectedQuery.data ?? 0);
+    (rejectedQuery.data?.totalElements ?? 0) + (cashAdvanceRejectedQuery.data ?? 0) + (suppRejectedQuery.data ?? 0) +
+    cardDecidedCount("rejected");
 
   const totalCount =
     pendingCount + approvedCount + rejectedCount;
@@ -294,6 +301,7 @@ export default function ApprovalsPage({ embedded = false }) {
     queryClient.invalidateQueries({ queryKey: CASH_ADVANCE_APPROVALS_KEY });
     queryClient.invalidateQueries({ queryKey: SUPP_APPROVALS_KEY });
     queryClient.invalidateQueries({ queryKey: MANAGER_CARD_REQUESTS_KEY });
+    queryClient.invalidateQueries({ queryKey: MANAGER_CARD_HISTORY_KEY });
 
     queueQuery.refetch();
     approvedQuery.refetch();
@@ -596,6 +604,7 @@ export default function ApprovalsPage({ embedded = false }) {
                 return (
                   <CardRequestApprovals
                     key={src.key}
+                    outcome={src.outcome}
                     reloadKey={reloadKey}
                     advanceOutcomes={showType("CASH") ? outcomes : []}
                     searchTerm={searchTerm}

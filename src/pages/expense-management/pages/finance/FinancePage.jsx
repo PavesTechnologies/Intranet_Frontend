@@ -34,7 +34,7 @@ import TableFilterBar from "@/pages/expense-management/components/common/TableFi
 import { HeroQuickActions } from "@/pages/expense-management/components/dashboard/DashboardHero";
 import RowActionButton, { RowActions } from "../../approval-engine/components/RowActionButton";
 import { payoutOf } from "@/pages/expense-management/pages/cash-advance/components/ManagerDecisionSummary";
-import { APPROVAL_STATUS_OPTIONS, ApprovalStatusBadge, cashStatusKey, expenseStatusKey, suppStatusKey } from "../../approval-engine/components/approvalStatus";
+import { APPROVAL_STATUS_OPTIONS, ApprovalStatusBadge, cardRequestStatus, cashStatusKey, expenseStatusKey, suppStatusKey } from "../../approval-engine/components/approvalStatus";
 import { supplementaryApprovalsQuery } from "../../approval-engine/components/SupplementaryApprovalsList";
 import { WithHint, useReportColumns } from "../../approval-engine/components/ReportMoneyCells";
 import SplitHint from "@/pages/expense-management/components/common/SplitHint";
@@ -275,9 +275,10 @@ export default function FinancePage() {
   const [searchParams] = useSearchParams();
   // "How it works" (the default) or "Review queue" (the data). A link that opens a stage, payment state, type or the
   // tax filter (the Finance dashboard's cards) opens the data straight away.
-  const [view, setView] = usePageView();
   const deepLinked = ["tab", "payment", "type", "tax"].some((key) => searchParams.get(key));
-  const showGuide = view === PAGE_VIEWS.GUIDE && !deepLinked;
+  // A link to a record opens the data, but "How it works" can still be chosen (it is then kept in the URL).
+  const [view, setView] = usePageView(deepLinked ? PAGE_VIEWS.DATA : PAGE_VIEWS.GUIDE);
+  const showGuide = view === PAGE_VIEWS.GUIDE;
   const [activeTab, setActiveTab] = useState(() => {
     const t = String(searchParams.get("tab") || "").toUpperCase();
     return ["ALL", "PENDING", "ADVANCES", "CARDS", "QUERIED", "VERIFIED"].includes(t) ? t : "ALL";
@@ -356,15 +357,18 @@ export default function FinancePage() {
   const suppApproved = suppApprovedQuery.data?.rows || [];
   const suppRejected = suppRejectedQuery.data?.rows || [];
 
-  // Company card requests the manager approved, waiting for Finance to assign a card (or decline). Assigning happens on
-  // Corporate Cards (the row's link opens the request's assign dialog there); declining happens here.
+  // Company card requests the manager approved: those waiting for Finance to assign a card (or decline), and those
+  // already given a card or declined, so they stay listed after assigning. Assigning happens on Corporate Cards (the
+  // row's link opens the request's assign dialog there); declining happens here.
   const cardRequestsQuery = useQuery({
     queryKey: ["financeCardRequests"],
-    queryFn: () => corporateCardApi.pendingRequests().then((d) => (Array.isArray(d) ? d : [])),
+    queryFn: () => corporateCardApi.financeRequestHistory().then((d) => (Array.isArray(d) ? d : [])),
     staleTime: 30_000,
     refetchOnMount: "always",
   });
   const cardRequests = cardRequestsQuery.data || [];
+  const isCardWaiting = (r) => !r.stage || r.stage === "PENDING_FINANCE";
+  const waitingCardRequests = cardRequests.filter(isCardWaiting);
   const [decliningCard, setDecliningCard] = useState(null);
   // A card request opened with View: its details, with Assign and Decline.
 
@@ -495,19 +499,21 @@ export default function FinancePage() {
   // Expense reports and supplementary claims waiting for Finance's check ("To verify").
   const pendingSuppCount = suppPending.length;
   const pendingReportCount = (pendingQuery.data?.totalElements ?? 0) + pendingSuppCount;
-  const pendingCardCount = cardRequests.length;
+  // Waiting for Finance (banner and dots) vs. every card request listed (waiting, assigned, declined).
+  const pendingCardCount = waitingCardRequests.length;
+  const allCardCount = cardRequests.length;
   const waitingCount = pendingReportCount + pendingAdvanceCount + pendingCardCount;
   const countFor = (tab) => {
     switch (tab) {
       case "ALL":
         return sourceQueries.reduce((sum, q) => sum + (q.data?.totalElements ?? 0), 0) + pendingAdvanceCount + doneAdvanceCount + rejectedAdvanceCount
-          + pendingSuppCount + suppApproved.length + suppRejected.length + pendingCardCount;
+          + pendingSuppCount + suppApproved.length + suppRejected.length + allCardCount;
       case "PENDING":
         return pendingReportCount;
       case "ADVANCES":
         return pendingAdvanceCount;
       case "CARDS":
-        return pendingCardCount;
+        return allCardCount;
       case "VERIFIED":
         return (verifiedQuery.data?.totalElements ?? 0) + doneAdvanceCount + suppApproved.length;
       default:
@@ -550,12 +556,12 @@ export default function FinancePage() {
   );
   const openSupp = (c) => navigate(`/expense-management/finance/supplementary-claims/${c.claimId}`);
 
-  // Card requests: on All and Card requests (they are all waiting for Finance).
-  const visibleCards = (isAll || isCardsTab ? cardRequests : []).filter(
+  // Card requests: on All and Card requests - waiting ones first, then those already given a card or declined.
+  const visibleCards = (isAll || isCardsTab ? [...waitingCardRequests, ...cardRequests.filter((r) => !isCardWaiting(r))] : []).filter(
     (r) =>
-      (!query || [r.title, r.employeeId, r.employeeName, r.note].some((v) => String(v || "").toLowerCase().includes(query))) &&
+      (!query || [r.title, r.employeeId, r.employeeName, r.note, r.assignedCard].some((v) => String(v || "").toLowerCase().includes(query))) &&
       matchesColumns({
-        type: "CARD_REQUEST", status: "PENDING_FINANCE", employeeId: r.employeeId,
+        type: "CARD_REQUEST", status: cardRequestStatus(r).key, employeeId: r.employeeId,
         employeeName: r.employeeName || nameOf(r.employeeId), amount: r.amountNeeded, date: r.requestedAt,
       })
   );
@@ -568,9 +574,10 @@ export default function FinancePage() {
     </span>
   );
 
-  const allRows = [
+  const unsortedRows = [
     ...filteredItems.map((item) => ({
       key: `exp-${item.reportId || item.id || item.reportNumber}`,
+      at: item.submittedAt || item.actionedAt,
       waiting: tabOf(item) === "PENDING",
       type: typeCell(reportTypeOf(item), tabOf(item) === "PENDING"),
       employee: <EmployeeCell employeeId={item.employeeId} directory={directory} />,
@@ -611,6 +618,7 @@ export default function FinancePage() {
     })),
     ...visibleAdvances.map((adv) => ({
       key: `adv-${adv.advanceId || adv.id}`,
+      at: adv.submittedAt || adv.createdAt,
       waiting: advanceTabOf(adv) === "PENDING",
       type: typeCell("ADVANCE", advanceTabOf(adv) === "PENDING"),
       employee: <EmployeeCell employeeId={adv.employeeId || adv.employee_id} directory={directory} />,
@@ -663,6 +671,7 @@ export default function FinancePage() {
       const done = pending ? null : "Already decided";
       return {
         key: `supp-${c.claimId}`,
+        at: c.submittedAt || c.createdAt,
         waiting: pending,
         type: typeCell("SUPPLEMENTARY", pending),
         employee: <EmployeeCell employeeId={c.employeeId} directory={directory} />,
@@ -698,10 +707,14 @@ export default function FinancePage() {
     }),
     // Company card requests approved by the manager. Assign opens the request's assign dialog on Corporate Cards (card,
     // trip link, spending limit and return date in one place); Decline asks for a reason here.
-    ...visibleCards.map((r) => ({
+    ...visibleCards.map((r) => {
+      const waiting = isCardWaiting(r);
+      const cardStatus = cardRequestStatus(r);
+      return {
       key: `card-${r.kind}-${r.requestId}`,
-      waiting: true,
-      type: typeCell("CARD_REQUEST", true),
+      at: r.requestedAt,
+      waiting,
+      type: typeCell("CARD_REQUEST", waiting),
       employee: <EmployeeCell employeeId={r.employeeId} directory={directory} />,
       request: (
         <RequestCell
@@ -718,18 +731,30 @@ export default function FinancePage() {
       total: r.amountNeeded != null
         ? <span title="Amount the employee needs on the card; the spending limit is pre-filled with it."><WithHint>{money(r.amountNeeded, "INR")}</WithHint></span>
         : <span className="text-[12px] text-slate-400">No amount given</span>,
-      status: <ApprovalStatusBadge statusKey="PENDING_FINANCE" detail="Manager approved" />,
-      date: <SubmittedCell value={r.requestedAt} waiting />,
+      // Status only: the card given is shown on the request's View page.
+      status: <ApprovalStatusBadge statusKey={cardStatus.key} />,
+      date: <SubmittedCell value={r.requestedAt} waiting={waiting} />,
       action: (
         <RowActions>
           <RowActionButton tone="view" icon={Eye} label={`View card request from ${r.employeeName || r.employeeId}`} title="Open the request" onClick={() => navigate(`/expense-management/approvals/corporate-card/${r.requestId}?from=finance`)} />
-          <RowActionButton tone="approve" icon={UserCheck} label={`Assign a card to ${r.employeeName || r.employeeId}`} title="Assign a card (opens Corporate Cards with this request filled in)" onClick={() => navigate(cardRequestAssignLink(r))} />
+          <RowActionButton tone="approve" icon={UserCheck} label={`Assign a card to ${r.employeeName || r.employeeId}`}
+            title={waiting ? "Assign a card (opens Corporate Cards with this request filled in)" : "Already decided"}
+            disabled={!waiting} onClick={() => navigate(cardRequestAssignLink(r))} />
           <RowActionButton tone="clarify" icon={MessageSquareWarning} label="Send back" title="Card requests are assigned or declined; give the reason when declining" disabled />
-          <RowActionButton tone="reject" icon={XCircle} label={`Decline card request from ${r.employeeName || r.employeeId}`} title="Decline with a reason; the employee is told" onClick={() => setDecliningCard(r)} />
+          <RowActionButton tone="reject" icon={XCircle} label={`Decline card request from ${r.employeeName || r.employeeId}`}
+            title={waiting ? "Decline with a reason; the employee is told" : "Already decided"}
+            disabled={!waiting} onClick={() => setDecliningCard(r)} />
         </RowActions>
       ),
-    })),
+      };
+    }),
   ];
+  // "All" mixes reports, advances, claims and card requests: what waits for Finance first, then newest first, so no
+  // type is pushed onto the last pages. The other tabs keep their own order.
+  const allRows = isAll
+    ? [...unsortedRows].sort((a, b) =>
+        Number(b.waiting) - Number(a.waiting) || String(b.at || "").localeCompare(String(a.at || "")))
+    : unsortedRows;
 
   const pagerTab = activeTab;
   const listPage = pageFor(pagerTab);
@@ -794,7 +819,7 @@ export default function FinancePage() {
           { key: "ALL", label: "All", caption: "Every report, advance and card request", icon: Layers, value: countFor("ALL"), tone: "bg-[#0A0082]/10 text-[#0A0082]", text: "text-[#0a174e]", active: "border-indigo-300 bg-indigo-50/40", isActive: activeTab === "ALL", onClick: () => switchTab("ALL") },
           { key: "PENDING", label: "To verify", caption: "Reports waiting on you", icon: ClipboardCheck, value: pendingReportCount, tone: "bg-amber-50 text-amber-600", text: "text-amber-600", active: "border-amber-300 bg-amber-50/40", isActive: activeTab === "PENDING", onClick: () => switchTab("PENDING"), dot: pendingReportCount > 0 },
           { key: "ADVANCES", label: "Advances", caption: "Cash advances to approve", icon: Wallet, value: pendingAdvanceCount, tone: "bg-[#ff3d72]/10 text-[#e0245e]", text: "text-[#e0245e]", active: "border-[#ff3d72]/40 bg-[#ff3d72]/[0.04]", isActive: isAdvancesTab, onClick: () => switchTab("ADVANCES"), dot: pendingAdvanceCount > 0 },
-          { key: "CARDS", label: "Card requests", caption: "Company cards to assign", icon: CreditCard, value: pendingCardCount, tone: "bg-amber-50 text-amber-700", text: "text-amber-700", active: "border-amber-300 bg-amber-50/40", isActive: isCardsTab, onClick: () => switchTab("CARDS"), dot: pendingCardCount > 0 },
+          { key: "CARDS", label: "Card requests", caption: pendingCardCount > 0 ? `${pendingCardCount} to assign` : "Company cards asked for", icon: CreditCard, value: allCardCount, tone: "bg-amber-50 text-amber-700", text: "text-amber-700", active: "border-amber-300 bg-amber-50/40", isActive: isCardsTab, onClick: () => switchTab("CARDS"), dot: pendingCardCount > 0 },
           { key: "QUERIED", label: "Queried", caption: "Back with the employee", icon: MessageSquareWarning, value: queriedQuery.data?.totalElements ?? 0, tone: "bg-rose-50 text-rose-600", text: "text-rose-600", active: "border-rose-300 bg-rose-50/40", isActive: activeTab === "QUERIED", onClick: () => switchTab("QUERIED") },
           { key: "WITH_AP", label: "With AP", caption: "Verified, not yet paid", icon: Hourglass, value: paymentSummary?.awaitingPaymentCount ?? 0, tone: "bg-indigo-50 text-indigo-600", text: "text-indigo-600", active: "border-indigo-300 bg-indigo-50/40", isActive: activeTab === "VERIFIED" && paymentFilter === "APPROVED_FOR_PAYMENT", onClick: () => switchTab("VERIFIED", "APPROVED_FOR_PAYMENT") },
           { key: "PAID", label: "Paid", caption: "Employee reimbursed", icon: BadgeCheck, value: paymentSummary?.paidCount ?? 0, tone: "bg-emerald-50 text-emerald-600", text: "text-emerald-600", active: "border-emerald-300 bg-emerald-50/40", isActive: activeTab === "VERIFIED" && paymentFilter === "PAYMENT_COMPLETED", onClick: () => switchTab("VERIFIED", "PAYMENT_COMPLETED") },

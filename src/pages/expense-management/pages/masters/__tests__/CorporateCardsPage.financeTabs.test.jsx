@@ -65,18 +65,20 @@ beforeEach(() => {
 
 afterEach(() => vi.clearAllMocks());
 
-describe("Corporate Cards: Finance card requests tabs", () => {
+describe("Corporate Cards: Finance card requests tab", () => {
   it("lists pending requests by trip title, cards in use, and returned cards, with a transactions view", async () => {
     const user = userEvent.setup();
     renderPage();
-    const tablist = await screen.findByRole("tablist", { name: "Card requests" });
-    let panel = await screen.findByRole("tabpanel", { name: "Pending" });
+    const tablist = await screen.findByRole("tablist", { name: "Corporate cards" });
+    expect(within(tablist).getByRole("tab", { name: /Card requests/ })).toBeTruthy();
+    expect(within(tablist).getByRole("tab", { name: /All cards/ })).toBeTruthy();
+    let panel = await screen.findByRole("region", { name: "Waiting for a card" });
     await waitFor(() => expect(within(panel).getByText("visit to kk")).toBeTruthy());
     expect(within(panel).queryByText(/ADV-2026-2027-BC0C533C/)).toBeNull();
     expect(within(panel).getByRole("button", { name: /Issue card/ })).toBeTruthy();
 
-    await user.click(within(tablist).getByRole("tab", { name: /Actively used/ }));
-    panel = screen.getByRole("tabpanel", { name: "Actively used" });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "active");
+    panel = screen.getByRole("region", { name: "Card in use" });
     expect(within(panel).getByText("visit to hyderabad")).toBeTruthy();
     expect(within(panel).getByRole("button", { name: /Record return/ })).toBeTruthy();
 
@@ -100,7 +102,7 @@ describe("Corporate Cards: Finance card requests tabs", () => {
       { ...request, requestId: "r2", employeeName: "Kiran", title: "Client visit Pune", amountNeeded: 5000 },
     ]));
     renderPage();
-    const panel = await screen.findByRole("tabpanel", { name: "Pending" });
+    const panel = await screen.findByRole("region", { name: "Waiting for a card" });
     await user.click(await within(panel).findByRole("button", { name: /Decline request/ }));
 
     const dialog = await screen.findByRole("dialog");
@@ -111,9 +113,8 @@ describe("Corporate Cards: Finance card requests tabs", () => {
     await user.click(within(dialog).getByRole("button", { name: /Decline request/ }));
     await waitFor(() => expect(corporateCardApi.declineRequest).toHaveBeenCalledWith("r1", "No pooled card free"));
 
-    const tablist = screen.getByRole("tablist", { name: "Card requests" });
-    await user.click(within(tablist).getByRole("tab", { name: /With manager/ }));
-    const managerPanel = screen.getByRole("tabpanel", { name: "With manager" });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "manager");
+    const managerPanel = screen.getByRole("region", { name: "With manager" });
     expect(within(managerPanel).getByText("Kiran")).toBeTruthy();
     expect(within(managerPanel).getByText("Waiting for manager")).toBeTruthy();
     expect(within(managerPanel).queryByRole("button")).toBeNull();
@@ -122,9 +123,9 @@ describe("Corporate Cards: Finance card requests tabs", () => {
   it("loads returned cards from each card's history when the tab opens", async () => {
     const user = userEvent.setup();
     renderPage();
-    const tablist = await screen.findByRole("tablist", { name: "Card requests" });
-    await user.click(within(tablist).getByRole("tab", { name: /Returned/ }));
-    const panel = screen.getByRole("tabpanel", { name: "Returned" });
+    await screen.findByRole("region", { name: "Waiting for a card" });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "returned");
+    const panel = screen.getByRole("region", { name: "Returned" });
     await waitFor(() => expect(within(panel).getAllByRole("row")).toHaveLength(2)); // header + the one returned issue
     expect(within(panel).getByRole("button", { name: "View transactions" })).toBeTruthy();
   });
