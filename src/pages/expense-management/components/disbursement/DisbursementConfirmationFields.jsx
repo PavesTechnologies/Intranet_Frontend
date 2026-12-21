@@ -152,7 +152,7 @@ export default function DisbursementConfirmationFields({
               rows={2}
               maxLength={500}
               className={inputClass}
-              placeholder={isCard ? "Card name or last four digits" : "Bank, beneficiary account, UTR"}
+              placeholder={isCard ? "Card nickname or last four digits" : "Bank, beneficiary account, UTR"}
               value={values.transferDetails}
               onChange={set("transferDetails")}
             />

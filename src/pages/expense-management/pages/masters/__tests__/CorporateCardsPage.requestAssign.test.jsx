@@ -83,6 +83,7 @@ describe("Corporate Cards: assigning from a card request", () => {
     const user = userEvent.setup();
     renderPage();
 
+    await user.click(await screen.findByRole("button", { name: /Card requests/ }));
     await user.click(await screen.findByRole("button", { name: /issue card/i }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Issue a card to Sindhu Yanala")).toBeInTheDocument();
@@ -108,6 +109,7 @@ describe("Corporate Cards: assigning from a card request", () => {
     renderPage();
 
     // The requester already holds this pooled card: the row offers "Move" or "Issue a different card".
+    await user.click(await screen.findByRole("button", { name: /Card requests/ }));
     await user.click(await screen.findByRole("button", { name: /issue a different card/i }));
     const dialog = await screen.findByRole("dialog");
     const radio = within(dialog).getByRole("radio");
@@ -133,6 +135,7 @@ describe("Corporate Cards: assigning from a card request", () => {
     renderPage();
 
     // The requester already holds this pooled card: the row offers "Move" or "Issue a different card".
+    await user.click(await screen.findByRole("button", { name: /Card requests/ }));
     await user.click(await screen.findByRole("button", { name: /issue a different card/i }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("radio"));
@@ -152,6 +155,7 @@ describe("Corporate Cards: assigning from a card request", () => {
     const user = userEvent.setup();
     renderPage();
 
+    await user.click(await screen.findByRole("button", { name: /Card requests/ }));
     await user.click(await screen.findByRole("button", { name: /issue card/i }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("No card is free for this trip")).toBeInTheDocument();
@@ -171,11 +175,12 @@ describe("Corporate Cards: assigning from a card request", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("shows card counts in the All cards status filter, and no request banner", async () => {
+  it("lists the free card under Active cards, and no request banner", async () => {
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole("tab", { name: /All cards/ }));
-    expect(await screen.findByRole("option", { name: "Available (1)" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("tab", { name: /Active cards/ }));
+    const report = await screen.findByRole("table", { name: "Cards report" });
+    expect(within(report).getByText("ttk")).toBeInTheDocument();
     expect(screen.queryByText(/Available to assign/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/requested a company card/i)).not.toBeInTheDocument();
   });

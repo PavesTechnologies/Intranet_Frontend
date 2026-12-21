@@ -321,6 +321,7 @@ export const XMS_SUBMENU = [
       { label: "Cost Center & Budget Management", to: "/expense-management/masters/cost-center-management" },
       { label: "Currency Management", to: "/expense-management/masters/currency-management" },
       { label: "Tax Configuration",   to: "/expense-management/masters/tax-configuration" },
+      { label: "Card Configuration",  to: "/expense-management/masters/card-configuration" },
     ],
   },
   {
