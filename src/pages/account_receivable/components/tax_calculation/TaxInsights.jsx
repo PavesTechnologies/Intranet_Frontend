@@ -16,20 +16,15 @@ const STAGE_COLORS = {
   [PIPELINE_STAGES.INVOICED]: "#3730a3",
 };
 
-// Waiting buckets, low -> high risk (same ramp idea as AR Aging).
+// Waiting buckets, low -> high risk (same ramp idea as AR Aging). The server
+// sorts rows into these; the keys and the order must match its own.
 const WAIT_BUCKETS = [
-  { key: "w7", label: "Up to 7 days", max: 7, color: "#a5b4fc" },
-  { key: "w30", label: "8–30 days", max: 30, color: "#6366f1" },
-  { key: "w60", label: "31–60 days", max: 60, color: "#f59e0b" },
-  { key: "w60p", label: "Over 60 days", max: Infinity, color: "#e11d48" },
+  { key: "w7", label: "Up to 7 days", color: "#a5b4fc" },
+  { key: "w30", label: "8–30 days", color: "#6366f1" },
+  { key: "w60", label: "31–60 days", color: "#f59e0b" },
+  { key: "w60p", label: "Over 60 days", color: "#e11d48" },
 ];
-const WAITING_STAGES = [PIPELINE_STAGES.TAXABLE, PIPELINE_STAGES.TAX_CALCULATED];
-const DAY_MS = 24 * 60 * 60 * 1000;
 
-const keyToDate = (key) => {
-  const [y, m, d] = key.split("-").map(Number);
-  return new Date(y, m - 1, d);
-};
 const monthKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -39,15 +34,6 @@ function compactMoney(amount, currency) {
   } catch {
     return formatCurrency(amount, currency);
   }
-}
-
-function primaryCurrency(records) {
-  const counts = {};
-  records.forEach((r) => {
-    const c = r.currency || "USD";
-    counts[c] = (counts[c] || 0) + 1;
-  });
-  return Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || "USD";
 }
 
 function Stat({ label, value, hint }) {
@@ -101,77 +87,68 @@ function WaitTooltip({ active, payload }) {
  * Insights tab of the Tax Calculation console: the billing schedule (value
  * per billing month by stage) and how long records have waited on finance.
  * Built with the AR dashboard's chart pieces so the two read as one system.
+ *
+ * Both charts describe the whole pipeline, so their figures come from the
+ * server's summary rather than from a page of rows. The six-month window is
+ * still chosen here, against the reader's own clock.
  */
-export default function TaxInsights({ records = [], loading = false }) {
+export default function TaxInsights({ summary = {}, loading = false }) {
   const reducedMotion = usePrefersReducedMotion();
-  const currency = useMemo(() => primaryCurrency(records), [records]);
+  const currency = summary.primaryCurrency || "USD";
 
-  // Two months back to three months ahead.
+  // Two months back to three months ahead, filled from the server's per-month
+  // totals; months it has no rows for stay at zero.
   const schedule = useMemo(() => {
+    const byMonth = new Map((summary.months || []).map((m) => [m.month, m]));
     const now = new Date();
     const months = Array.from({ length: 6 }, (_, i) => {
       const d = new Date(now.getFullYear(), now.getMonth() - 2 + i, 1);
+      const key = monthKey(d);
+      const found = byMonth.get(key);
+      const byStage = found?.byStage || {};
       return {
-        key: monthKey(d),
+        key,
         month: d.toLocaleString("en-US", { month: "short" }),
         fullMonth: d.toLocaleString("en-US", { month: "long", year: "numeric" }),
         isCurrent: i === 2,
-        total: 0,
-        count: 0,
-        ...Object.fromEntries(PIPELINE_STAGE_ORDER.map((s) => [s, 0])),
+        total: Number(found?.total) || 0,
+        count: Number(found?.count) || 0,
+        ...Object.fromEntries(PIPELINE_STAGE_ORDER.map((s) => [s, Number(byStage[s]) || 0])),
       };
     });
-    const index = Object.fromEntries(months.map((m, i) => [m.key, i]));
-    let outside = 0;
-    records.forEach((r) => {
-      if (!r.billingDateKey) return;
-      const i = index[r.billingDateKey.slice(0, 7)];
-      if (i === undefined) {
-        outside += 1;
-        return;
-      }
-      const m = months[i];
-      m.count += 1;
-      if ((r.currency || "USD") !== currency) return;
-      const amt = Number(r.amount) || 0;
-      m.total += amt;
-      m[r.stage] += amt;
-    });
+    const shown = new Set(months.map((m) => m.key));
+    const outside = (summary.months || [])
+      .filter((m) => !shown.has(m.month))
+      .reduce((n, m) => n + (Number(m.count) || 0), 0);
     return {
       months,
       outside,
       windowTotal: months.reduce((n, m) => n + m.total, 0),
       windowCount: months.reduce((n, m) => n + m.count, 0),
     };
-  }, [records, currency]);
+  }, [summary.months]);
 
   const waiting = useMemo(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const buckets = WAIT_BUCKETS.map((b) => ({ ...b, count: 0, amount: 0, taxable: 0, calculated: 0 }));
-    let oldest = null;
-    let totalDays = 0;
-    let n = 0;
-    records.forEach((r) => {
-      if (!WAITING_STAGES.includes(r.stage) || !r.billingDateKey) return;
-      const days = Math.max(0, Math.round((today - keyToDate(r.billingDateKey)) / DAY_MS));
-      const b = buckets.find((x) => days <= x.max);
-      b.count += 1;
-      if (r.stage === PIPELINE_STAGES.TAXABLE) b.taxable += 1;
-      else b.calculated += 1;
-      if ((r.currency || "USD") === currency) b.amount += Number(r.amount) || 0;
-      totalDays += days;
-      n += 1;
-      if (!oldest || days > oldest.days) oldest = { days, record: r };
+    const source = summary.waiting;
+    const byKey = new Map((source?.buckets || []).map((b) => [b.key, b]));
+    const buckets = WAIT_BUCKETS.map((b) => {
+      const found = byKey.get(b.key);
+      return {
+        ...b,
+        count: Number(found?.count) || 0,
+        amount: Number(found?.amount) || 0,
+        taxable: Number(found?.taxable) || 0,
+        calculated: Number(found?.calculated) || 0,
+      };
     });
     return {
       buckets,
-      count: n,
-      avgDays: n ? Math.round(totalDays / n) : 0,
-      oldest,
-      stale: buckets[2].count + buckets[3].count,
+      count: Number(source?.count) || 0,
+      avgDays: Number(source?.avgDays) || 0,
+      oldest: source?.oldest || null,
+      stale: Number(source?.stale) || 0,
     };
-  }, [records, currency]);
+  }, [summary.waiting]);
 
   const thisMonth = schedule.months[2];
   const nextMonth = schedule.months[3];
@@ -335,9 +312,10 @@ export default function TaxInsights({ records = [], loading = false }) {
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
                 <span>
                   <span className="font-semibold">
-                    Oldest: {waiting.oldest.days} days — {waiting.oldest.record.client}
+                    Oldest: {waiting.oldest.days} days — {waiting.oldest.client || "—"}
                   </span>{" "}
-                  ({waiting.oldest.record.project}, {PIPELINE_STAGE_LABELS[waiting.oldest.record.stage].toLowerCase()}).
+                  ({waiting.oldest.project || "—"},{" "}
+                  {(PIPELINE_STAGE_LABELS[waiting.oldest.stage] || "").toLowerCase()}).
                   {waiting.stale > 1 ? ` ${waiting.stale} records have waited over 30 days.` : ""}
                 </span>
               </p>

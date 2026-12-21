@@ -11,6 +11,8 @@ import {
   summarise,
   toCsv,
   weekdaysBetween,
+  normaliseWeeks,
+  weekKey,
 } from "../historyStats";
 
 const d = (s) => {
@@ -119,5 +121,42 @@ describe("approval and day helpers", () => {
     expect(b.hours).toEqual({ approved: 9, waiting: 9, draft: 9, rejected: 0 });
     expect([...offDaySet(weeks, { "2026-11-06": {} })].sort()).toEqual(["2026-11-05", "2026-11-06"]);
     expect(fmtDayList(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"])).toBe("Mon 7, Tue 8, Wed 9 +1");
+  });
+});
+
+describe("normaliseWeeks", () => {
+  const week = (id, startDate, days = 1) => ({
+    weekId: id,
+    startDate,
+    endDate: startDate,
+    timesheets: Array.from({ length: days }, (_, i) => ({ workDate: startDate, entries: [{ hoursWorked: i }] })),
+  });
+
+  it("renders a week once when the payload repeats it", () => {
+    const out = normaliseWeeks([week(1, "2026-12-14"), week(2, "2026-12-07"), week(1, "2026-12-14"), week(2, "2026-12-07")]);
+    expect(out.map((w) => w.weekId)).toEqual([1, 2]);
+  });
+
+  it("keeps the most complete copy of a repeated week", () => {
+    const out = normaliseWeeks([week(1, "2026-12-14", 1), week(1, "2026-12-14", 5)]);
+    expect(out).toHaveLength(1);
+    expect(out[0].timesheets).toHaveLength(5);
+  });
+
+  it("orders weeks newest first whatever order they arrive in", () => {
+    const out = normaliseWeeks([week(3, "2026-11-30"), week(1, "2026-12-14"), week(2, "2026-12-07")]);
+    expect(out.map((w) => w.startDate)).toEqual(["2026-12-14", "2026-12-07", "2026-11-30"]);
+  });
+
+  it("falls back to the date range for weeks with no id", () => {
+    const a = { startDate: "2026-12-14", endDate: "2026-12-20", timesheets: [] };
+    expect(normaliseWeeks([a, { ...a }])).toHaveLength(1);
+    expect(weekKey(a)).not.toBe(weekKey({ ...a, startDate: "2026-12-07" }));
+  });
+
+  it("survives a payload that is not an array", () => {
+    expect(normaliseWeeks(undefined)).toEqual([]);
+    expect(normaliseWeeks(null)).toEqual([]);
+    expect(normaliseWeeks([null])).toEqual([]);
   });
 });

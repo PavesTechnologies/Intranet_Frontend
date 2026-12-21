@@ -43,6 +43,7 @@ import {
   toISO,
   weeksToCsvRows,
   withNames,
+  weekKey,
   DEFAULT_DAY_GOAL,
   fetchDayGoalHours,
   fmtDayList,
@@ -91,7 +92,7 @@ const weekStats = (week) => {
   return { hours, billable, days: days.size, approvers: [...approvers.values()] };
 };
 
-const RowMenu = ({ week, open, onToggle, onView, onDownload, expanded }) => {
+const RowMenu = ({ week, menuKey, open, onToggle, onView, onDownload, expanded }) => {
   const ref = useRef(null);
   useEffect(() => {
     if (!open) return undefined;
@@ -114,7 +115,7 @@ const RowMenu = ({ week, open, onToggle, onView, onDownload, expanded }) => {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Actions for week ${fmtWeekRange(week.startDate, week.endDate)}`}
-        onClick={() => onToggle(open ? null : week.weekId)}
+        onClick={() => onToggle(open ? null : menuKey)}
         className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-[#0a174e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/30"
       >
         <MoreVertical size={16} aria-hidden="true" />
@@ -190,7 +191,8 @@ const TimesheetHistory = () => {
     Promise.all([fetchHistoryRange(start, end), fetchHistoryRange(before.start, before.end).catch(() => [])])
       .then(([data, prevData]) => {
         if (cancelled) return;
-        setWeeks([...data].sort((a, b) => String(b.startDate).localeCompare(String(a.startDate))));
+        // fetchHistoryRange already collapses repeated weeks and orders them newest first.
+        setWeeks(data);
         setPrevWeeks(prevData);
         setExpanded({});
         setPage(1);
@@ -463,14 +465,17 @@ const TimesheetHistory = () => {
                 pageWeeks.map((w) => {
                   const st = weekStats(w);
                   const pct = st.hours ? Math.round((st.billable / st.hours) * 100) : 0;
-                  const open = !!expanded[w.weekId];
+                  // Key on the week's identity, not its id alone: a row without a
+                  // weekId would otherwise collide with every other such row.
+                  const key = weekKey(w);
+                  const open = !!expanded[key];
                   return (
-                    <React.Fragment key={w.weekId}>
+                    <React.Fragment key={key}>
                       <tr className={`border-b border-gray-100 transition ${open ? "bg-indigo-50/40" : "hover:bg-gray-50/80"}`}>
                         <td className="px-2 py-2.5">
                           <button
                             type="button"
-                            onClick={() => toggle(w.weekId)}
+                            onClick={() => toggle(key)}
                             aria-expanded={open}
                             aria-label={`${open ? "Hide" : "Show"} days for ${fmtWeekRange(w.startDate, w.endDate)}`}
                             className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
@@ -479,7 +484,7 @@ const TimesheetHistory = () => {
                           </button>
                         </td>
                         <td className="px-3 py-2.5">
-                          <button type="button" onClick={() => toggle(w.weekId)} className="text-left text-[13px] font-semibold text-[#0a174e] hover:text-blue-700">
+                          <button type="button" onClick={() => toggle(key)} className="text-left text-[13px] font-semibold text-[#0a174e] hover:text-blue-700">
                             {fmtWeekRange(w.startDate, w.endDate)}
                           </button>
                         </td>
@@ -522,11 +527,12 @@ const TimesheetHistory = () => {
                         <td className="px-2 py-2.5">
                           <RowMenu
                             week={w}
-                            open={menuFor === w.weekId}
+                            menuKey={key}
+                            open={menuFor === key}
                             onToggle={setMenuFor}
                             expanded={open}
                             onView={() => {
-                              toggle(w.weekId);
+                              toggle(key);
                               setMenuFor(null);
                             }}
                             onDownload={() => {

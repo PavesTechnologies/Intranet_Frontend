@@ -224,6 +224,89 @@ export function toOccurrencePipelineRecord(occurrence) {
   };
 }
 
+/**
+ * Server pipeline row (GET /api/v1/tax-calculations/pipeline) -> the display
+ * record every row of the Billing Tax Pipeline renders.
+ *
+ * The stage and the billing type arrive already worked out: the server has to
+ * know both to answer a stage tab or a billing-type filter without sending the
+ * whole pipeline, so deciding them twice would only let the two drift apart.
+ * Everything else here is formatting, which stays in the browser.
+ */
+export function toPipelineRecord(row) {
+  if (!row) return null;
+  const isSnapshot = row.source === "SNAPSHOT";
+  const stage = row.stage || PIPELINE_STAGES.UPCOMING;
+  const reference = isSnapshot
+    ? row.snapshotNumber || row.projectCode || ""
+    : row.periodNumber
+      ? `Period ${row.periodNumber}`
+      : "";
+  // A snapshot the backend is still taxing shows as in progress, never as done.
+  const isInTax =
+    stage === PIPELINE_STAGES.TAX_CALCULATED &&
+    String(row.snapshotStatus || "").toUpperCase() === "IN_TAX";
+
+  return {
+    key: row.key,
+    source: row.source,
+    client: row.clientName || "—",
+    project: row.projectName || "—",
+    reference,
+    billingType: row.billingType || "Billing Occurrence",
+    billingPeriod: formatPeriodRange(row.periodStartDate, row.periodEndDate),
+    billingDate: row.billingDate || null,
+    billingDateKey: toDateKey(row.billingDate),
+    amount: toNumberOrNull(row.amount),
+    taxAmount: toNumberOrNull(row.totalTaxAmount),
+    grandTotal: toNumberOrNull(row.grandTotal),
+    currency: row.currencyCode || "USD",
+    taxRegion: row.taxRegionName || "",
+    stage,
+    statusLabel: isInTax ? "Tax in Progress" : PIPELINE_STAGE_LABELS[stage],
+    rawStatus:
+      stage === PIPELINE_STAGES.INVOICED
+        ? "INVOICED"
+        : row.periodStatus || row.taxStatus || row.snapshotStatus || stage,
+    original: isSnapshot ? toSnapshotNavigationPayload(row) : row,
+  };
+}
+
+/**
+ * What opening a Time & Material row hands the detail page for its first paint.
+ * The detail page re-reads the snapshot itself, so this only has to be enough
+ * to draw the header without a flash of empty fields.
+ */
+function toSnapshotNavigationPayload(row) {
+  const billingPeriod =
+    row.periodStartDate && row.periodEndDate ? `${row.periodStartDate} to ${row.periodEndDate}` : "";
+  return {
+    snapshotId: row.snapshotId,
+    snapshotNumber: row.snapshotNumber || null,
+    config: {
+      snapshotId: row.snapshotId,
+      snapshotNumber: row.snapshotNumber || null,
+      billingConfigurationId: row.billingConfigurationId || null,
+      projectId: row.projectId ?? null,
+      projectName: row.projectName || "",
+      projectCode: row.projectCode || "",
+      clientId: row.clientId || null,
+      client: row.clientName || "",
+      clientName: row.clientName || "",
+      currency: row.currencyCode || "USD",
+      taxRegion: row.taxRegionName || "",
+      taxRegionName: row.taxRegionName || "",
+      totalAmount: toNumberOrNull(row.amount),
+      billingPeriod,
+      billingPeriodStart: row.periodStartDate || null,
+      billingPeriodEnd: row.periodEndDate || null,
+      snapshotPeriodStart: row.periodStartDate || null,
+      snapshotPeriodEnd: row.periodEndDate || null,
+      billingStatus: row.snapshotStatus || null,
+    },
+  };
+}
+
 // { ALL, UPCOMING, TAXABLE, TAX_CALCULATED, INVOICED } counts from the
 // records' normalized stage — shared by the summary cards and stage tabs.
 export function countPipelineStages(records = []) {
