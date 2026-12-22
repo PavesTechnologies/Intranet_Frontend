@@ -86,6 +86,7 @@ import SummaryPanel from "@/pages/expense-management/components/expense-reports/
 import AdvanceLateNote from "@/pages/expense-management/components/expense-reports/AdvanceLateNote";
 import LateSubmissionReasonModal from "@/pages/expense-management/components/expense-reports/LateSubmissionReasonModal";
 import OverLimitReasonModal, { overLimitRowsNeedingReason } from "@/pages/expense-management/components/expense-reports/OverLimitReasonModal";
+import CardOverBudgetReasonModal, { cardOverBudgetMessage } from "@/pages/expense-management/components/expense-reports/CardOverBudgetReasonModal";
 import ReportHeroCard from "@/pages/expense-management/components/expense-reports/ReportHeroCard";
 import {
   LineItemAllocationDetails,
@@ -743,8 +744,10 @@ export default function ExpenseReportDetailPage() {
   // Company card spend over the trip's limit: the employee says why (asked once per report; the backend requires it).
   const [overLimitPrompt, setOverLimitPrompt] = useState(null); // { rows, lateSubmissionReason }
   const [checkingOverLimit, setCheckingOverLimit] = useState(false);
+  // Company card spend over a cost center's budget: allowed with a reason (asked when the backend says so).
+  const [overBudgetPrompt, setOverBudgetPrompt] = useState(null); // { message, args }
 
-  const submitNow = async ({ lateSubmissionReason, overLimitReason } = {}) => {
+  const submitNow = async ({ lateSubmissionReason, overLimitReason, overBudgetReason } = {}) => {
     if (deadlineInfo?.isOverdue && !lateSubmissionReason) {
       setLateReasonOpen(true);
       return;
@@ -759,15 +762,25 @@ export default function ExpenseReportDetailPage() {
         return;
       }
     }
-    submitReport.mutate({ reportId, lateSubmissionReason, overLimitReason }, {
+    submitReport.mutate({ reportId, lateSubmissionReason, overLimitReason, overBudgetReason }, {
       onSuccess: () => {
         setLateReasonOpen(false);
         setOverLimitPrompt(null);
+        setOverBudgetPrompt(null);
         showStatusToast(["AWAITING_CORRECTION", "QUERY_RAISED"].includes(report.reportStatus) ? "Report resubmitted" : "Report submitted for approval", "success");
         fetchReport();
         fetchLineItems();
       },
-      onError: (err) => showStatusToast(err.response?.data?.message || "Failed to submit report", "error"),
+      onError: (err) => {
+        const overBudget = cardOverBudgetMessage(err);
+        if (overBudget && !overBudgetReason) {
+          setLateReasonOpen(false);
+          setOverLimitPrompt(null);
+          setOverBudgetPrompt({ message: overBudget, args: { lateSubmissionReason, overLimitReason } });
+          return;
+        }
+        showStatusToast(err.response?.data?.message || "Failed to submit report", "error");
+      },
     });
   };
 
@@ -1434,6 +1447,14 @@ export default function ExpenseReportDetailPage() {
         submitting={submitReport.isPending}
         onCancel={() => setOverLimitPrompt(null)}
         onSubmit={(reason) => submitNow({ lateSubmissionReason: overLimitPrompt?.lateSubmissionReason, overLimitReason: reason })}
+      />
+
+      <CardOverBudgetReasonModal
+        isOpen={!!overBudgetPrompt}
+        message={overBudgetPrompt?.message}
+        submitting={submitReport.isPending}
+        onCancel={() => setOverBudgetPrompt(null)}
+        onSubmit={(reason) => submitNow({ ...overBudgetPrompt?.args, overBudgetReason: reason })}
       />
 
       <ConfirmationModal

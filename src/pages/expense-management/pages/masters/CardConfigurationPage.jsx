@@ -14,6 +14,7 @@ import FormSelect from "@/components/forms/FormSelect";
 import { useAuth } from "@/contexts/AuthContext";
 import { showStatusToast } from "@/components/toastfy/toast";
 import { lookupService } from "@/pages/expense-management/api/expenseReportsApi";
+import { costCenterLabel, useCostCenterDepartments } from "@/pages/expense-management/api/costCenterDepartments";
 import {
   cardNetworkApi,
   loadCardNetworks,
@@ -39,6 +40,25 @@ import { CardFormModal } from "@/pages/expense-management/pages/masters/Corporat
  *    the Currency master, cost center from the Cost Center master, default limit). Onboarding a card starts from one.
  *  - Corporate Cards: every onboarded card with the configuration it came from (read here; managed on Corporate Cards).
  */
+
+// Short card-type hints for the configuration form (full wording stays in the tooltip).
+const TYPE_SHORT_HINT = {
+  SHARED_POOL: "Held by Finance and issued trip by trip.",
+  INDIVIDUAL: "Assigned to one employee, who keeps it until they leave or change role.",
+};
+/**
+ * Suggested configuration name: Bank + Network + Card type (+ cost center code),
+ * e.g. "HDFC Visa – Pooled – Eng". Empty until a bank and network are chosen.
+ */
+export function suggestConfigurationName({ form, banks = [], networks = [], costCenters = [] }) {
+  if (!form.issuingBank || !form.network) return "";
+  const bank = banks.find((b) => b.bankName?.toLowerCase() === form.issuingBank.toLowerCase());
+  const bankShort = bank?.bankCode || form.issuingBank.replace(/\s+bank$/i, "").trim();
+  const network = networks.find((n) => n.networkCode === form.network)?.networkName || form.network;
+  const type = form.cardType === "INDIVIDUAL" ? "Named" : "Pooled";
+  const cc = costCenters.find((c) => c.costCenterId === form.costCenterId)?.costCenterCode;
+  return [`${bankShort} ${network}`, type, cc].filter(Boolean).join(" – ").slice(0, 100);
+}
 
 const TYPE_LABEL = Object.fromEntries(CARD_TYPES.map((t) => [t.value, t.label]));
 
@@ -119,6 +139,7 @@ export default function CardConfigurationPage() {
   const [bankForm, setBankForm] = useState(null); // null = closed, {} = new bank, bank = edit
   const [networkForm, setNetworkForm] = useState(null); // null = closed, {} = new network, network = edit
   const networks = useCardNetworks();
+  const ccDepartments = useCostCenterDepartments();
   const networkFilters = useMemo(
     () => [{ value: "", label: "All Networks" }, ...networks.map((n) => ({ value: n.networkCode, label: n.networkName }))],
     [networks]
@@ -166,8 +187,8 @@ export default function CardConfigurationPage() {
     return profiles.filter((p) =>
       (!typeFilter || p.cardType === typeFilter)
       && (!statusFilter || (statusFilter === "active") === !!p.active)
-      && matches(q, [p.name, p.issuingBank, networkLabel(p.network), p.currencyCode, p.costCenterCode, p.costCenterName]));
-  }, [profiles, search, typeFilter, statusFilter]);
+      && matches(q, [p.name, p.issuingBank, networkLabel(p.network), p.currencyCode, p.costCenterCode, p.costCenterName, ccDepartments[p.costCenterId]]));
+  }, [profiles, search, typeFilter, statusFilter, ccDepartments]);
 
   const shownCards = useMemo(() => {
     const q = cardSearch.trim().toLowerCase();
@@ -254,13 +275,25 @@ export default function CardConfigurationPage() {
     bank: p.issuingBank || "—",
     network: networkLabel(p.network) || "—",
     currency: p.currencyCode || "—",
+    // Only a real cost center from the master is shown as a value. When none is
+    // fixed on the configuration, show a muted "Not fixed" (with the reason in the
+    // tooltip) so it can't be mistaken for another cost center.
     costCenter:
-      p.cardType === "INDIVIDUAL" ? (
-        <span className="text-xs text-gray-500" title="A named card bills the cardholder's home cost center">Cardholder's home</span>
-      ) : p.costCenterCode ? (
-        <span title={p.costCenterName}>{p.costCenterCode}{p.costCenterName ? ` · ${p.costCenterName}` : ""}</span>
+      p.costCenterCode ? (
+        <span title={ccDepartments[p.costCenterId] ? `Department: ${ccDepartments[p.costCenterId]}` : p.costCenterName}>
+          {p.costCenterCode}{p.costCenterName ? ` · ${p.costCenterName}` : ""}
+        </span>
       ) : (
-        <span className="text-xs text-gray-500">Trip's cost center</span>
+        <span
+          className="text-xs italic text-gray-400"
+          title={
+            p.cardType === "INDIVIDUAL"
+              ? "Not fixed – a named card is charged to the cardholder's own department"
+              : "Not fixed – spend is charged to the cost center of the trip it is used for"
+          }
+        >
+          Not fixed
+        </span>
       ),
     limit: p.defaultCreditLimit != null ? formatCardMoney(p.defaultCreditLimit, p.currencyCode || "INR") : "—",
     cards: p.cardCount ?? 0,
@@ -994,6 +1027,7 @@ function ProfileFormModal({ profile, onClose, onSaved }) {
   const [costCenters, setCostCenters] = useState([]);
   const [banks, setBanks] = useState([]);
   const networks = useCardNetworks();
+  const ccDepartments = useCostCenterDepartments();
 
   useEffect(() => {
     cardBankApi.list({ activeOnly: true }).then((d) => setBanks(Array.isArray(d) ? d : [])).catch(() => setBanks([]));
@@ -1013,19 +1047,43 @@ function ProfileFormModal({ profile, onClose, onSaved }) {
   const costCenterOptions = useMemo(() => {
     const options = costCenters.map((c) => ({
       value: c.costCenterId,
-      label: [c.costCenterCode, c.costCenterName].filter(Boolean).join(" · "),
+      label: costCenterLabel(c, ccDepartments[c.costCenterId]),
     }));
     if (profile?.costCenterId && !options.some((o) => o.value === profile.costCenterId)) {
       options.push({ value: profile.costCenterId, label: `${[profile.costCenterCode, profile.costCenterName].filter(Boolean).join(" · ")} (inactive)` });
     }
-    return [{ value: "", label: "The trip's cost center" }, ...options];
-  }, [costCenters, profile]);
+    const notFixed = form.cardType === "INDIVIDUAL" ? "Not fixed (cardholder's department)" : "Not fixed (trip's cost center)";
+    return [{ value: "", label: notFixed }, ...options];
+  }, [costCenters, profile, ccDepartments, form.cardType]);
 
   const set = (name, value) => {
     setForm((prev) => ({ ...prev, [name]: value }));
     if (errors[name]) setErrors((prev) => ({ ...prev, [name]: "" }));
   };
   const onInput = (e) => set(e.target.name, e.target.value);
+
+  // Suggested name: Bank + Network + Card type (+ cost center), e.g. "HDFC Visa – Pooled – Eng".
+  // A new configuration follows the suggestion until the name is typed by hand; after that (and
+  // for an existing configuration) it is only offered as a "Suggested" link.
+  const suggestedName = useMemo(
+    () => suggestConfigurationName({ form, banks, networks, costCenters }),
+    [form, banks, networks, costCenters]
+  );
+  const [nameEdited, setNameEdited] = useState(editing);
+  useEffect(() => {
+    if (!nameEdited && suggestedName && form.name !== suggestedName) {
+      setForm((prev) => ({ ...prev, name: suggestedName }));
+      setErrors((prev) => (prev.name ? { ...prev, name: "" } : prev));
+    }
+  }, [nameEdited, suggestedName, form.name]);
+  const onNameInput = (e) => {
+    setNameEdited(true);
+    onInput(e);
+  };
+  const useSuggestedName = () => {
+    setNameEdited(false);
+    set("name", suggestedName);
+  };
 
   const validate = () => {
     const e = {};
@@ -1047,7 +1105,7 @@ function ProfileFormModal({ profile, onClose, onSaved }) {
       issuingBank: form.issuingBank.trim(),
       currencyId: form.currencyId || null,
       // A named card bills the cardholder's home cost center, so it never carries one.
-      costCenterId: form.cardType === "SHARED_POOL" ? form.costCenterId || null : null,
+      costCenterId: form.costCenterId || null,
       defaultCreditLimit: form.defaultCreditLimit ? Number(form.defaultCreditLimit) : null,
       notes: form.notes.trim() || null,
     };
@@ -1070,7 +1128,7 @@ function ProfileFormModal({ profile, onClose, onSaved }) {
       onClose={onClose}
       title={editing ? "Edit card configuration" : "Add card configuration"}
       subtitle={editing ? `${profile.name}${profile.cardCount ? ` · used by ${profile.cardCount} card(s); changes apply to cards onboarded or edited from now on` : ""}` : "A kind of corporate card the company holds."}
-      size="lg"
+      size="3xl"
       fullScreenMobile
       closeOnBackdrop={false}
       footer={
@@ -1082,55 +1140,89 @@ function ProfileFormModal({ profile, onClose, onSaved }) {
         </div>
       }
     >
-      <form id="card-profile-form" onSubmit={submit} className="space-y-4 py-2">
-        <FormInput label="Configuration name" name="name" value={form.name} onChange={onInput} requiredMark error={errors.name}
-          placeholder="e.g. HDFC Corporate Visa – Pooled" maxLength={100} disabled={submitting} />
-
-        <fieldset>
-          <legend className="mb-1.5 text-sm font-medium text-gray-700">Card type <span className="text-red-500">*</span></legend>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {CARD_TYPES.map((t) => (
-              <label key={t.value} className={`flex cursor-pointer gap-2 rounded-lg border p-3 transition ${form.cardType === t.value ? "border-[#0A0082] bg-indigo-50/50" : "border-gray-200 hover:border-gray-300"}`}>
-                <input type="radio" name="cardType" value={t.value} checked={form.cardType === t.value} onChange={onInput} className="mt-0.5" disabled={submitting} />
-                <span>
-                  <span className="block text-sm font-semibold text-gray-800">{t.label}</span>
-                  <span className="block text-xs text-gray-500">{t.hint}</span>
-                </span>
-              </label>
-            ))}
+      <form id="card-profile-form" onSubmit={submit} className="space-y-6 py-2">
+        {/* Card details */}
+        <section className="space-y-4">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">Card details</h3>
+          <div>
+            <FormInput label="Configuration name" name="name" labelClassName="block text-sm font-medium text-gray-700" value={form.name} onChange={onNameInput} requiredMark error={errors.name}
+              placeholder="e.g. HDFC Visa – Pooled" maxLength={100} disabled={submitting} />
+            {suggestedName && form.name !== suggestedName ? (
+              <p className="mt-1 text-xs text-gray-500">
+                Suggested:{" "}
+                <button type="button" onClick={useSuggestedName} disabled={submitting}
+                  className="font-medium text-[#0A0082] underline-offset-2 hover:underline">
+                  {suggestedName}
+                </button>
+              </p>
+            ) : !nameEdited && suggestedName ? (
+              <p className="mt-1 text-xs text-gray-500">Filled from the bank, network, card type and cost center — you can edit it.</p>
+            ) : (
+              <p className="mt-1 text-xs text-gray-500">Pick the bank and network below to get a suggested name.</p>
+            )}
           </div>
-        </fieldset>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <FormSelect label="Issuing bank (Bank master)" name="issuingBank" value={form.issuingBank} onChange={onInput} required anchorOptions
-            error={errors.issuingBank} placeholder="Select bank" maxVisibleOptions={8}
-            options={bankOptions(banks, profile?.issuingBank)} disabled={submitting} />
-          <FormSelect label="Network (Network master)" name="network" value={form.network} onChange={onInput} required anchorOptions
-            error={errors.network} placeholder="Select network" options={networkOptions(networks, profile?.network)} disabled={submitting} />
-        </div>
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-medium text-gray-700">Card type <span className="text-red-500">*</span></legend>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {CARD_TYPES.map((t) => {
+                const selected = form.cardType === t.value;
+                return (
+                  <label
+                    key={t.value}
+                    title={t.hint}
+                    className={`flex h-full cursor-pointer items-start gap-3 rounded-lg border px-3.5 py-3 transition ${
+                      selected ? "border-[#0A0082] bg-indigo-50/60 ring-1 ring-[#0A0082]" : "border-gray-200 hover:border-gray-300 hover:bg-gray-50"
+                    }`}
+                  >
+                    <input type="radio" name="cardType" value={t.value} checked={selected} onChange={onInput}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[#0A0082]" disabled={submitting} />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-gray-800">{t.label}</span>
+                      <span className="mt-0.5 block text-xs leading-snug text-gray-500">{TYPE_SHORT_HINT[t.value] || t.hint}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <FormSelect label="Currency (Currency master)" name="currencyId" value={form.currencyId} onChange={onInput} anchorOptions
-            placeholder="Select currency" options={currencyOptions} disabled={submitting} />
-          {form.cardType === "SHARED_POOL" ? (
-            <FormSelect label="Cost center (Cost Center master)" name="costCenterId" value={form.costCenterId} onChange={onInput} anchorOptions
-              placeholder="Select cost center" options={costCenterOptions} disabled={submitting} />
-          ) : (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormSelect label="Issuing bank" name="issuingBank" value={form.issuingBank} onChange={onInput} required anchorOptions
+              error={errors.issuingBank} placeholder="Select bank" maxVisibleOptions={8}
+              options={bankOptions(banks, profile?.issuingBank)} disabled={submitting} />
+            <FormSelect label="Network" name="network" value={form.network} onChange={onInput} required anchorOptions
+              error={errors.network} placeholder="Select network" options={networkOptions(networks, profile?.network)} disabled={submitting} />
+          </div>
+        </section>
+
+        {/* Billing defaults */}
+        <section className="space-y-4 border-t border-gray-100 pt-5">
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">Billing defaults</h3>
+            <p className="mt-0.5 text-xs text-gray-500">Pre-filled when a card is onboarded from this configuration; can be changed per card.</p>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <FormSelect label="Currency" name="currencyId" value={form.currencyId} onChange={onInput} anchorOptions
+              placeholder="Select currency" options={currencyOptions} disabled={submitting} />
+            <FormInput label="Default credit limit" name="defaultCreditLimit" labelClassName="block text-sm font-medium text-gray-700" type="number" min="0" step="0.01"
+              value={form.defaultCreditLimit} onChange={onInput} error={errors.defaultCreditLimit} placeholder="e.g. 200000"
+              disabled={submitting} onWheel={(e) => e.currentTarget.blur()} />
             <div>
-              <p className="mb-1.5 text-sm font-medium text-gray-700">Cost center</p>
-              <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600">
-                A named card bills the cardholder's home cost center automatically.
+              <FormSelect label="Cost center" name="costCenterId" value={form.costCenterId} onChange={onInput} anchorOptions
+                placeholder="Select cost center" options={costCenterOptions} disabled={submitting} />
+              <p className="mt-1 text-xs text-gray-500">
+                {form.cardType === "INDIVIDUAL"
+                  ? "Department the card belongs to; “Not fixed” uses the cardholder's own."
+                  : "“Not fixed” charges each trip's cost center."}
               </p>
             </div>
-          )}
-        </div>
+          </div>
 
-        <FormInput label="Default credit limit (optional)" name="defaultCreditLimit" type="number" min="0" step="0.01"
-          value={form.defaultCreditLimit} onChange={onInput} error={errors.defaultCreditLimit} placeholder="e.g. 200000"
-          disabled={submitting} onWheel={(e) => e.currentTarget.blur()} />
-
-        <FormTextArea label="Notes (optional)" name="notes" value={form.notes} onChange={onInput} maxLength={500} disabled={submitting}
-          placeholder="e.g. Issued under the HDFC corporate agreement" />
+          <FormTextArea label="Notes" name="notes" value={form.notes} onChange={onInput} maxLength={500} rows={2} disabled={submitting}
+            placeholder="Optional, e.g. Issued under the HDFC corporate agreement" />
+        </section>
       </form>
     </Modal>
   );

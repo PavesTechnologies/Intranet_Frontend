@@ -24,8 +24,12 @@ vi.mock("@/components/forms/FormSelect", () => ({
 vi.mock("@/pages/expense-management/api/expenseReportsApi", () => ({
   lookupService: {
     getActiveCurrencies: vi.fn(() => Promise.resolve([{ currencyId: "cur-inr", currencyCode: "INR", currencyName: "Indian Rupee" }])),
-    getActiveCostCenters: vi.fn(() => Promise.resolve([{ costCenterId: "cc-mkt", costCenterCode: "MKT", costCenterName: "Marketing" }])),
+    getActiveCostCenters: vi.fn(() => Promise.resolve([{ costCenterId: "cc-mkt", costCenterCode: "MKT", costCenterName: "Marketing", departmentUuid: "d-mkt" }])),
   },
+}));
+// Departments master (Employee Onboarding) for the cost center's department name.
+vi.mock("@/api/axiosInstance", () => ({
+  default: { get: vi.fn(() => Promise.resolve({ data: [{ department_uuid: "d-mkt", department_name: "Marketing Dept" }] })) },
 }));
 vi.mock("@/pages/expense-management/api/corporateCardApi", async (importOriginal) => {
   const actual = await importOriginal();
@@ -93,7 +97,9 @@ describe("Card Configuration master", () => {
     renderPage();
     expect(await screen.findByText("HDFC Corporate Visa – Pooled")).toBeInTheDocument();
     expect(screen.getByText("MKT · Marketing")).toBeInTheDocument();
-    expect(screen.getByText("Cardholder's home")).toBeInTheDocument();
+    expect(await screen.findByTitle("Department: Marketing Dept")).toBeInTheDocument();
+    expect(screen.queryByText(/Dept:/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("Not fixed").length).toBeGreaterThan(0);
     expect(screen.getByText("American Express")).toBeInTheDocument();
     // In use: delete is disabled (deactivate instead); unused: delete allowed.
     expect(screen.getByRole("button", { name: "Delete HDFC Corporate Visa – Pooled" })).toBeDisabled();
@@ -121,6 +127,27 @@ describe("Card Configuration master", () => {
     await waitFor(() => expect(cardProfileApi.create).toHaveBeenCalledWith(expect.objectContaining({
       name: "Axis Visa – Pooled", issuingBank: "Axis Bank", cardType: "SHARED_POOL", network: "VISA", defaultCreditLimit: 50000,
     })));
+  });
+
+  it("suggests the configuration name from bank, network, type and cost center until it is typed by hand", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("HDFC Corporate Visa – Pooled");
+    await user.click(screen.getByRole("button", { name: /Add Card Configuration/ }));
+    const dialog = await screen.findByRole("dialog");
+    const name = within(dialog).getByLabelText(/Configuration name/);
+    await user.selectOptions(within(dialog).getByLabelText(/Issuing bank/), "HDFC Bank");
+    await user.selectOptions(within(dialog).getByLabelText(/^Network/), "VISA");
+    await waitFor(() => expect(name).toHaveValue("HDFC Visa – Pooled"));
+    await user.selectOptions(within(dialog).getByLabelText(/^Cost center/), "cc-mkt");
+    await waitFor(() => expect(name).toHaveValue("HDFC Visa – Pooled – MKT"));
+    // Typed by hand: the suggestion stops overwriting and is offered instead.
+    await user.clear(name);
+    await user.type(name, "Marketing events card");
+    await user.click(within(dialog).getByLabelText(/Named card/));
+    expect(name).toHaveValue("Marketing events card");
+    await user.click(within(dialog).getByRole("button", { name: "HDFC Visa – Named – MKT" }));
+    expect(name).toHaveValue("HDFC Visa – Named – MKT");
   });
 
   it("lists every corporate card with its configuration on the second tab", async () => {
