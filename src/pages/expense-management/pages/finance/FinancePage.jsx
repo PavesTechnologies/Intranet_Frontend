@@ -1,3 +1,4 @@
+import { isCardDisbursed } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 import React, { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -275,7 +276,7 @@ export default function FinancePage() {
   const [searchParams] = useSearchParams();
   // "How it works" (the default) or "Review queue" (the data). A link that opens a stage, payment state, type or the
   // tax filter (the Finance dashboard's cards) opens the data straight away.
-  const deepLinked = ["tab", "payment", "type", "tax"].some((key) => searchParams.get(key));
+  const deepLinked = ["tab", "payment", "type", "tax", "q"].some((key) => searchParams.get(key));
   // A link to a record opens the data, but "How it works" can still be chosen (it is then kept in the URL).
   const [view, setView] = usePageView(deepLinked ? PAGE_VIEWS.DATA : PAGE_VIEWS.GUIDE);
   const showGuide = view === PAGE_VIEWS.GUIDE;
@@ -286,7 +287,8 @@ export default function FinancePage() {
   const [pageByTab, setPageByTab] = useState({});
   const pageSize = DEFAULT_PAGE_SIZE;
   const [reviewingReport, setReviewingReport] = useState(null);
-  const [searchTerm, setSearchTerm] = useState("");
+  // ?q= pre-fills the search (the corporate cards report links a trip's expense report here).
+  const [searchTerm, setSearchTerm] = useState(() => searchParams.get("q") || "");
   // ?payment=APPROVED_FOR_PAYMENT / PAYMENT_COMPLETED opens Verified on that payment stage (the dashboard links here).
   const [paymentFilter, setPaymentFilter] = useState(() => {
     const p = String(searchParams.get("payment") || "").toUpperCase();
@@ -638,14 +640,19 @@ export default function FinancePage() {
       total: (() => {
         const p = payoutOf(adv, null);
         const paidOut = adv.disbursedAmount != null ? Number(adv.disbursedAmount) : null;
-        const parts = [
+        // A company card given for the trip is the disbursement: no cash is left to pay.
+        const onCard = isCardDisbursed(adv);
+        const parts = onCard ? [
+          p.carriedIn > 0 && { key: "carried", label: "Set off from earlier advance", amount: p.carriedIn, dot: "advance" },
+          p.cash > 0 && { key: "paid", label: "Given on company card", amount: p.cash, dot: "paid" },
+        ].filter(Boolean) : [
           p.carriedIn > 0 && { key: "carried", label: "Set off from earlier advance", amount: p.carriedIn, dot: "advance" },
           paidOut != null && paidOut > 0 && { key: "paid", label: "Paid out", amount: paidOut, dot: "paid" },
           (paidOut == null ? p.cash : Math.max(p.cash - paidOut, 0)) > 0 && {
             key: "due", label: "Cash to pay", amount: paidOut == null ? p.cash : Math.max(p.cash - paidOut, 0), dot: "due",
           },
         ].filter(Boolean);
-        const hint = p.carriedIn > 0 || paidOut != null ? <SplitHint parts={parts} label="Where the money goes" total={p.approved} /> : null;
+        const hint = p.carriedIn > 0 || paidOut != null || onCard ? <SplitHint parts={parts} label="Where the money goes" total={p.approved} /> : null;
         return <WithHint hint={hint}>{money(p.approved, adv.currencyCode)}</WithHint>;
       })(),
       // The cash this advance pays: the amount less the manager's set-off (or a balance already carried in).

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
+import { isPaidOut, isIssuedCardAdvance } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 
@@ -503,6 +503,12 @@ export default function CreateExpensePage() {
           }
 
 
+          // A company card request takes its trip's report once the card is issued (no cash, nothing outstanding).
+          if (isIssuedCardAdvance(a)) {
+            return true;
+          }
+
+
           const statusUpper = String(
             a.status || ""
           )
@@ -776,7 +782,8 @@ export default function CreateExpensePage() {
   const cashAdvanceOptions = useMemo(() => {
     return cashAdvances
       .filter((a) => {
-        // Only show DISBURSED or IN_PROGRESS advances
+        // Only show DISBURSED or IN_PROGRESS advances, and company card requests whose card is issued
+        if (isIssuedCardAdvance(a)) return true;
         const status = String(a.status || "").toUpperCase();
         return ["DISBURSED", "IN_PROGRESS", "IN PROGRESS"].includes(status) &&
                Number(a.outstandingBalance ?? a.remainingBalance ?? a.balance ?? 0) > 0;
@@ -828,10 +835,11 @@ export default function CreateExpensePage() {
         return {
           value: rawId,
 
-          label:
-            `${formattedId} (${title}) - ` +
-            `Amount: ${amount} ${currency} ` +
-            `(Outstanding: ${outstanding} ${currency})`,
+          label: isIssuedCardAdvance(a)
+            ? `${formattedId} (${title}) - Company card request`
+            : `${formattedId} (${title}) - ` +
+              `Amount: ${amount} ${currency} ` +
+              `(Outstanding: ${outstanding} ${currency})`,
 
           advance: a,
         };

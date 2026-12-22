@@ -35,7 +35,7 @@ import { expenseDateError, expenseDateHint, useExpenseDateRange } from "@/pages/
 import { toIsoDate } from "@/pages/expense-management/pages/reports/reportUtils";
 import CurrencyConversionCard from "@/pages/expense-management/components/expense-reports/CurrencyConversionCard";
 import LivePolicyWarnings, { usePolicyPreview } from "@/pages/expense-management/components/expense-reports/LivePolicyWarnings";
-import PaymentMethodField, { companyCardMissingError, withCardSkipReason } from "@/pages/expense-management/components/expense-reports/CorporateCardField";
+import PaymentMethodField, { CardCostCenterNote, companyCardMissingError, withCardSkipReason } from "@/pages/expense-management/components/expense-reports/CorporateCardField";
 import { RECEIPT_ACCEPT, RECEIPT_EXTENSIONS, RECEIPT_TYPES_LABEL } from "@/pages/expense-management/components/common/receiptFileTypes";
 
 const MAX_RECEIPTS = 10;
@@ -271,6 +271,16 @@ export default function LineItemEntryFlow({
   const ocrClients = useActiveClients();
   const ocrSplit = useSplitAllocation(Number(ocrReviewData.amount) || 0, formatAmount);
   const [ocrHomeDepartmentUuid, setOcrHomeDepartmentUuid] = useState(null);
+  // Paid by company card: the line is billed to the card's cost center, shown read-only and never split.
+  const [ocrCardCostCenter, setOcrCardCostCenter] = useState(null);
+  const ocrCardCostCenterId = ocrCardCostCenter?.costCenterId || null;
+  useEffect(() => {
+    if (!ocrCardCostCenterId) return;
+    setOcrReviewData((prev) => (prev.costCenterId === ocrCardCostCenterId ? prev : { ...prev, costCenterId: ocrCardCostCenterId }));
+    setOcrReviewErrors((prev) => (prev.costCenterId ? { ...prev, costCenterId: "" } : prev));
+    if (ocrSplit.enabled) ocrSplit.toggle(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ocrCardCostCenterId, ocrReviewData.costCenterId, ocrSplit.enabled]);
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
 
@@ -1210,9 +1220,10 @@ export default function LineItemEntryFlow({
                       skipReasonError={ocrReviewErrors.cardSkipReason}
                       onNeedsSkipReasonChange={setOcrNeedsCardSkipReason}
                       onUsableCountChange={setOcrUsableCardCount}
+                      onCardCostCenterChange={setOcrCardCostCenter}
                       disabled={ocrSubmitting}
                       onChange={({ method, cardId, card }) => {
-                        // A newly chosen card brings its cost center (named: home; pooled: its own, else the trip's). Editable.
+                        // A newly chosen card brings its cost center (named: home; pooled: its own, else the trip's), locked.
                         const cardCostCenterId = card?.defaultCostCenter?.costCenterId;
                         if (cardCostCenterId && cardId !== ocrReviewData.corporateCardId) {
                           handleOcrSelectChange("costCenterId", cardCostCenterId);
@@ -1234,23 +1245,26 @@ export default function LineItemEntryFlow({
                         placeholder="Select cost center..."
                         isSearchable
                         styles={compactSelectStyles}
-                        isDisabled={ocrSubmitting}
+                        isDisabled={ocrSubmitting || !!ocrCardCostCenterId}
                       />
+                      {ocrCardCostCenterId && <CardCostCenterNote />}
                       {ocrReviewErrors.costCenterId && (
                         <span className="text-[11px] text-red-600 block mt-0.5">{ocrReviewErrors.costCenterId}</span>
                       )}
                     </div>
 
-                    <div className="col-span-2">
-                      <SplitAllocationSection
-                        split={ocrSplit}
-                        costCenterOptions={costCenterOptions}
-                        selectStyles={compactSelectStyles}
-                        disabled={ocrSubmitting}
-                        formatAmount={formatAmount}
-                        currencyLabel={currencyOptions.find((o) => o.value === ocrReviewData.currencyId)?.code || ""}
-                      />
-                    </div>
+                    {!ocrCardCostCenterId && (
+                      <div className="col-span-2">
+                        <SplitAllocationSection
+                          split={ocrSplit}
+                          costCenterOptions={costCenterOptions}
+                          selectStyles={compactSelectStyles}
+                          disabled={ocrSubmitting}
+                          formatAmount={formatAmount}
+                          currencyLabel={currencyOptions.find((o) => o.value === ocrReviewData.currencyId)?.code || ""}
+                        />
+                      </div>
+                    )}
 
                     {ocrCrossDepartmentCostCenters.length > 0 && (
                       <div className="col-span-2 space-y-0.5 rounded-lg border border-amber-200 bg-amber-50/60 p-3">

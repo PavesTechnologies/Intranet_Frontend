@@ -20,6 +20,10 @@ export default function AdvanceMoneyOverview({ totals, loading = false, scopeLab
   // Cut at approval: from the per-advance figures when present, else asked minus approved overall.
   const reduced = totals.cut ?? Math.max(0, totals.requested - totals.approved);
   const awaiting = totals.awaitingDisbursement || 0;
+  const onCard = totals.onCard || 0;
+  const cardNote = onCard > 0
+    ? `+ ${money(onCard)} on company card${totals.onCardCount === 1 ? "" : "s"}`
+    : null;
 
   const pipeline = [
     { label: "Requested", value: totals.requested, note: "Asked for by employees" },
@@ -37,7 +41,9 @@ export default function AdvanceMoneyOverview({ totals, loading = false, scopeLab
     {
       label: "Disbursed",
       value: totals.disbursed,
-      note: awaiting > 0 ? `${money(awaiting)} approved, pending disbursement` : "Amount disbursed",
+      note: [cardNote, awaiting > 0 ? `${money(awaiting)} approved, pending disbursement` : cardNote ? null : "Amount disbursed"]
+        .filter(Boolean)
+        .join(" · "),
       tone: awaiting > 0 ? "text-amber-700" : null,
     },
     { label: "Outstanding", value: owed, note: totals.carriedIn > 0 ? `incl. ${money(totals.carriedIn)} brought forward` : "Disbursed + brought forward", strong: true },
@@ -155,7 +161,9 @@ export default function AdvanceMoneyOverview({ totals, loading = false, scopeLab
             </>
           ) : (
             <p className="mt-3 rounded-lg border border-dashed border-gray-200 px-3 py-4 text-center text-xs text-gray-400">
-              Nothing disbursed yet. Utilisation appears once the amount is disbursed.
+              {onCard > 0
+                ? `Disbursed on company card${totals.onCardCount === 1 ? "" : "s"} (${money(onCard)}). Card spend is settled on the card, so nothing is owed back in cash.`
+                : "Nothing disbursed yet. Utilisation appears once the amount is disbursed."}
             </p>
           )}
         </div>

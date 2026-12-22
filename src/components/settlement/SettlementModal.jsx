@@ -3,6 +3,7 @@ import Modal from "@/components/Modal/modal";
 import Button from "@/components/Button/Button";
 import SalaryDeductionPanel from "@/pages/expense-management/pages/cash-advance/components/SalaryDeductionPanel";
 import CarryForwardPanel from "@/pages/expense-management/pages/cash-advance/components/CarryForwardPanel";
+import CardDeductionBypassPanel from "@/pages/expense-management/pages/cash-advance/components/CardDeductionBypassPanel";
 import { SETTLEMENT_LOCK, useSettlementLock } from "@/pages/expense-management/pages/cash-advance/components/settlementLock";
 
 /**
@@ -18,11 +19,19 @@ import { SETTLEMENT_LOCK, useSettlementLock } from "@/pages/expense-management/p
 export const SETTLEMENT_CHOICE = {
   SALARY: "SALARY",
   CARRY_FORWARD: "CARRY_FORWARD",
+  // Company card requests only: Finance does not deduct the spend above the limit, and records why.
+  BYPASS: "BYPASS",
 };
 
 const CHOICES = [
   { value: SETTLEMENT_CHOICE.SALARY, label: "Salary deduction", hint: "Recovered from salary in a payroll month Finance chooses" },
   { value: SETTLEMENT_CHOICE.CARRY_FORWARD, label: "Carry forward to next expense", hint: "The balance is set against the next expense report" },
+];
+
+// A company card request: the spend above the card limit is recovered from salary, or Finance bypasses it with a reason.
+const CARD_CHOICES = [
+  { value: SETTLEMENT_CHOICE.SALARY, label: "Salary deduction", hint: "Recover the spend above the card limit from salary" },
+  { value: SETTLEMENT_CHOICE.BYPASS, label: "Bypass deduction", hint: "Do not charge the employee; Finance records the reason" },
 ];
 
 const formatMoney = (amount, currency) =>
@@ -61,6 +70,8 @@ export const toSettlementAdvance = (adv, figures = null) => {
       carriedForward: Number(figures.carriedForward) || 0,
       owedToEmployee: Number(figures.owedToEmployee) || 0,
       balance: Number(figures.outstanding) || 0,
+      // Company card request: limit, spend, excess and how it was cleared (see cardSettlementOf).
+      card: figures.cardSettlement || null,
     };
   }
   const amount = Number(adv.amount) || 0;
@@ -98,6 +109,7 @@ export default function SettlementModal({ isOpen, advance, loading = false, onCl
   const lock = useSettlementLock(advance?.advanceId, Boolean(isOpen && advance));
 
   if (!advance) return null;
+  const card = advance.card || null;
 
   const handleChanged = () => {
     lock.reload();
@@ -117,6 +129,9 @@ export default function SettlementModal({ isOpen, advance, loading = false, onCl
       ? advance.verifiedExpense - advance.approvedExpense
       : 0;
   const settledOtherwise = advance.recovered > 0 || advance.carriedForward > 0;
+  const choices = card ? CARD_CHOICES : CHOICES;
+  // A card still with the employee can take more spend: the server settles only after it is returned.
+  const cardOut = Boolean(card && card.cardGiven && !card.cardReturned);
 
   const close = () => {
     setChoice(SETTLEMENT_CHOICE.SALARY);
@@ -132,12 +147,49 @@ export default function SettlementModal({ isOpen, advance, loading = false, onCl
     .join(" • ");
 
   return (
-    <Modal isOpen={isOpen} onClose={close} title="Cash Advance Settlement" subtitle={subtitle} size="3xl" bodyClassName="px-6 py-5">
+    <Modal isOpen={isOpen} onClose={close} title={card ? "Company Card Settlement" : "Cash Advance Settlement"} subtitle={subtitle} size="3xl" bodyClassName="px-6 py-5">
       <div className="space-y-5 text-sm">
         {advance.title && <p className="-mt-1 font-medium text-gray-800">{advance.title}</p>}
 
         {loading ? (
           <div className="h-28 animate-pulse rounded-lg bg-gray-100" aria-label="Loading settlement figures" />
+        ) : card ? (
+          <div className="rounded-xl border border-gray-200 bg-gray-50 p-3" data-card-settlement>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Figure label="Card limit" value={formatMoney(card.accepted, cur)} hint="Accepted amount for this trip" />
+              <Figure
+                label="Spent on card"
+                tone={card.excess > 0 ? "text-rose-700" : "text-sky-700"}
+                value={formatMoney(card.spent, cur)}
+                hint={card.excess > 0 ? `Over the limit by ${formatMoney(card.excess, cur)}` : "Within the limit: nothing owed"}
+              />
+              <Figure
+                label="Outstanding"
+                value={formatMoney(advance.balance, cur)}
+                tone={balanceIsDue ? "text-amber-800" : "text-emerald-700"}
+                box={balanceIsDue ? "border-amber-300 bg-amber-50" : "border-emerald-300 bg-emerald-50"}
+                hintTone={balanceIsDue ? "text-amber-700" : "text-emerald-700"}
+                hint={balanceIsDue ? "To recover from the employee" : "Nothing outstanding"}
+              />
+            </div>
+            <div className="mt-3 px-1 text-xs text-gray-600 tabular-nums">
+              {formatMoney(card.spent, cur)} spent − {formatMoney(card.accepted, cur)} limit = {formatMoney(card.excess, cur)} over the limit
+              {card.recovered > 0 && <> − {formatMoney(card.recovered, cur)} recovered</>}
+              {card.bypassed > 0 && <> − {formatMoney(card.bypassed, cur)} bypassed</>}
+              {" "}= <span className="font-semibold text-gray-900">{formatMoney(advance.balance, cur)} outstanding</span>
+            </div>
+            {card.bypasses.length > 0 && (
+              <ul className="mt-3 space-y-1 border-t border-gray-200 px-1 pt-2 text-xs text-gray-600">
+                {card.bypasses.map((b) => (
+                  <li key={b.repaymentId}>
+                    <span className="font-semibold text-violet-700">Bypassed {formatMoney(b.amount, cur)}</span>
+                    {b.bypassedAt ? ` on ${new Date(b.bypassedAt).toLocaleDateString("en-IN")}` : ""}
+                    {b.bypassedBy ? ` by ${b.bypassedBy}` : ""}: {b.reason}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         ) : (
           <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -197,11 +249,17 @@ export default function SettlementModal({ isOpen, advance, loading = false, onCl
           </div>
         )}
 
+        {!loading && cardOut && balanceIsDue && (
+          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            The company card is still with the employee. Record it as returned on Corporate Cards before settling.
+          </p>
+        )}
+
         {!lock.kind && !loading && balanceIsDue && (
         <fieldset>
           <legend className="mb-2 font-semibold text-gray-900">Settlement action</legend>
           <div className="grid grid-cols-1 gap-2 md:grid-cols-2" role="radiogroup" aria-label="Settlement action">
-            {CHOICES.map((opt) => {
+            {choices.map((opt) => {
               const selected = choice === opt.value;
               return (
                 <label
@@ -239,10 +297,21 @@ export default function SettlementModal({ isOpen, advance, loading = false, onCl
         )}
 
         {!loading && !balanceIsDue && !lock.kind && (
-          <p className="rounded-md bg-gray-50 px-3 py-2 text-xs text-gray-600">This advance has no balance to recover.</p>
+          <p className="rounded-md bg-gray-50 px-3 py-2 text-xs text-gray-600">
+            {card ? "This card request has nothing to recover: the spend is within the card limit, or already cleared." : "This advance has no balance to recover."}
+          </p>
         )}
 
-        {!loading && activeChoice === SETTLEMENT_CHOICE.CARRY_FORWARD && balanceIsDue && (
+        {!loading && card && activeChoice === SETTLEMENT_CHOICE.BYPASS && balanceIsDue && !lock.kind && (
+          <CardDeductionBypassPanel
+            advanceId={advance.advanceId}
+            outstanding={advance.balance}
+            currencyCode={advance.currencyCode}
+            onChanged={handleChanged}
+          />
+        )}
+
+        {!loading && !card && activeChoice === SETTLEMENT_CHOICE.CARRY_FORWARD && balanceIsDue && (
           <CarryForwardPanel
             advanceId={advance.advanceId}
             currencyCode={advance.currencyCode}

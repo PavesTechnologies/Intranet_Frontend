@@ -134,7 +134,7 @@ import { useClientPagination } from "@/pages/expense-management/components/commo
 import Pagination from "@/components/Pagination/pagination";
 import { XMS_BASE_URL } from "@/pages/expense-management/api/xmsBaseUrl";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
-import PaymentMethodField, { companyCardChip, companyCardLabel, paymentMethodText, splitCardSkipReason, withCardSkipReason, companyCardMissingError } from "@/pages/expense-management/components/expense-reports/CorporateCardField";
+import PaymentMethodField, { CardCostCenterNote, companyCardChip, companyCardLabel, paymentMethodText, splitCardSkipReason, withCardSkipReason, companyCardMissingError } from "@/pages/expense-management/components/expense-reports/CorporateCardField";
 import CardLimitBanner from "@/pages/expense-management/components/expense-reports/CardLimitBanner";
 import { RECEIPT_ACCEPT, RECEIPT_EXTENSIONS, RECEIPT_TYPES_LABEL } from "@/pages/expense-management/components/common/receiptFileTypes";
 
@@ -1274,7 +1274,11 @@ export default function ExpenseReportDetailPage() {
           </ReportHeroCard>
 
           {/* Company card spend against the trip limit (nothing when no card on this report has a limit) */}
-          <CardLimitBanner reportId={reportId} version={`${report.totalAmount ?? ""}:${lineItems.length}`} />
+          <CardLimitBanner
+            reportId={reportId}
+            version={`${report.totalAmount ?? ""}:${lineItems.length}`}
+            canEditReason={["DRAFT", "PENDING_APPROVAL", "AWAITING_CORRECTION", "QUERY_RAISED", "POLICY_REJECTED"].includes(report.reportStatus)}
+          />
 
           {/* Line Items */}
           <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_1px_2px_rgba(10,0,130,0.04),0_10px_30px_-18px_rgba(10,0,130,0.18)] sm:p-5" data-line-items>
@@ -1959,6 +1963,16 @@ export function LineItemDrawer({
   // True while a company card was usable on the expense date but another payment method is chosen.
   const [needsCardSkipReason, setNeedsCardSkipReason] = useState(false);
   const [usableCardCount, setUsableCardCount] = useState(null);
+  // Paid by company card: the line is billed to the card's cost center, shown read-only and never split.
+  const [cardCostCenter, setCardCostCenter] = useState(null);
+  const cardCostCenterId = cardCostCenter?.costCenterId || null;
+  useEffect(() => {
+    if (!cardCostCenterId) return;
+    setFormData((prev) => (prev.costCenterId === cardCostCenterId ? prev : { ...prev, costCenterId: cardCostCenterId }));
+    setFormErrors((prev) => (prev.costCenterId ? { ...prev, costCenterId: "" } : prev));
+    if (split.enabled) split.toggle(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cardCostCenterId, formData.costCenterId, split.enabled]);
   useEffect(() => {
     if (isOpen) setDescriptionTouched(!!lineItem?.lineItemId);
   }, [isOpen, lineItem?.lineItemId]);
@@ -2578,20 +2592,23 @@ export function LineItemDrawer({
               placeholder="Select cost center..."
               isSearchable
               styles={compactSelectStyles}
-              isDisabled={submitting}
+              isDisabled={submitting || !!cardCostCenterId}
             />
+            {cardCostCenterId && <CardCostCenterNote />}
             {formErrors.costCenterId && <span className="text-[11px] text-red-600 block mt-0.5">{formErrors.costCenterId}</span>}
           </div>
         </div>
 
-        <SplitAllocationSection
-          split={split}
-          costCenterOptions={costCenterOptions}
-          selectStyles={compactSelectStyles}
-          disabled={submitting}
-          formatAmount={formatAmount}
-          currencyLabel={splitTotalCurrencyLabel}
-        />
+        {!cardCostCenterId && (
+          <SplitAllocationSection
+            split={split}
+            costCenterOptions={costCenterOptions}
+            selectStyles={compactSelectStyles}
+            disabled={submitting}
+            formatAmount={formatAmount}
+            currencyLabel={splitTotalCurrencyLabel}
+          />
+        )}
 
         {crossDepartmentCostCenters.length > 0 && (
           <div className="space-y-0.5 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
@@ -2641,10 +2658,11 @@ export function LineItemDrawer({
           skipReasonError={formErrors.cardSkipReason}
           onNeedsSkipReasonChange={setNeedsCardSkipReason}
           onUsableCountChange={setUsableCardCount}
+          onCardCostCenterChange={setCardCostCenter}
           disabled={submitting}
           selectClassName="sm:text-sm sm:py-2"
           onChange={({ method, cardId, card }) => {
-            // A newly chosen card brings its cost center (named: home; pooled: its own, else the trip's). Editable.
+            // A newly chosen card brings its cost center (named: home; pooled: its own, else the trip's), locked.
             const cardCostCenterId = card?.defaultCostCenter?.costCenterId;
             setFormData((prev) => ({
               ...prev,
