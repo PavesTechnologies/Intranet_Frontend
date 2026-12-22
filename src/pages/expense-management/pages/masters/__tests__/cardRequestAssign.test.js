@@ -2,8 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import {
   assignForRequest,
   assignPayload,
+  bestMatchId,
   cardChoices,
+  cardFit,
   CHOICE,
+  FIT,
+  shortlistSummary,
   defaultCardId,
   defaultDates,
   defaultSpendLimit,
@@ -232,5 +236,60 @@ describe("moving a card the requester already holds", () => {
     await assignForRequest({ choice, request, form: { assignedFrom: TODAY, expectedReturnDate: "2026-12-09" }, today: TODAY, api });
     expect(api.unassign.mock.calls[0][1].reason).toMatch(/^Moved to ADV-2026-2027-6E3D3F46/);
     expect(api.assign).toHaveBeenCalledWith("own", expect.objectContaining({ employeeId: "5100014", tripCashAdvanceId: "adv-1" }));
+  });
+});
+
+describe("available cards shortlist", () => {
+  const ENG = { costCenterId: "cc-eng", costCenterCode: "ENG", source: "CARD" };
+  const HR = { costCenterId: "cc-hr", costCenterCode: "HR", source: "CARD" };
+  const ask = { ...request, amountNeeded: 25000, costCenterId: "cc-eng", costCenterCode: "ENG" };
+
+  it("rates a card by its limit and its cost center", () => {
+    expect(cardFit(card("a", { creditLimit: 40000, costCenter: ENG }), ask)).toMatchObject({ fit: FIT.MATCH, sameCostCenter: true });
+    expect(cardFit(card("b", { creditLimit: 40000, costCenter: HR }), ask).fit).toBe(FIT.OTHER_COST_CENTER);
+    expect(cardFit(card("c", { creditLimit: 20000, costCenter: ENG }), ask).fit).toBe(FIT.LOW_LIMIT);
+    expect(cardFit(card("d", { creditLimit: 40000 }), ask).fit).toBe(FIT.MATCH); // no cost center: anyone may use it
+  });
+
+  it("ignores a pooled card's trip cost center, which says nothing about the next trip", () => {
+    const tripCc = { costCenterId: "cc-hr", costCenterCode: "HR", source: "TRIP" };
+    expect(cardFit(card("a", { creditLimit: 40000, costCenter: tripCc }), ask).fit).toBe(FIT.MATCH);
+  });
+
+  it("treats a request without amount or cost center as fitting any card", () => {
+    expect(cardFit(card("a", { creditLimit: 1000, costCenter: HR }), request).fit).toBe(FIT.MATCH);
+  });
+
+  it("puts the requester's cost center first, then the smallest limit that covers, then other cost centers and low limits", () => {
+    const cards = [
+      card("low", { creditLimit: 15000, costCenter: ENG }),
+      card("hr", { creditLimit: 25000, costCenter: HR }),
+      card("eng-big", { creditLimit: 50000, costCenter: ENG }),
+      card("any", { creditLimit: 30000 }),
+      card("eng-small", { creditLimit: 30000, costCenter: ENG }),
+    ];
+    const order = cardChoices(cards, ask, TODAY).map((c) => c.card.cardId);
+    expect(order).toEqual(["eng-small", "eng-big", "any", "hr", "low"]);
+    expect(bestMatchId(cardChoices(cards, ask, TODAY))).toBe("eng-small");
+  });
+
+  it("keeps availability first: a fitting busy card never ranks above an available one", () => {
+    const cards = [
+      card("busy-fit", { creditLimit: 30000, costCenter: ENG, currentHolder: holder("E9", { expectedReturnDate: "2026-12-30" }) }),
+      card("free-low", { creditLimit: 10000, costCenter: ENG }),
+    ];
+    expect(cardChoices(cards, ask, TODAY).map((c) => c.card.cardId)).toEqual(["free-low", "busy-fit"]);
+  });
+
+  it("has no best match when no available card fits, and preselects the first available one", () => {
+    const choices = cardChoices([card("free-low", { creditLimit: 10000, costCenter: ENG })], ask, TODAY);
+    expect(bestMatchId(choices)).toBeNull();
+    expect(defaultCardId(choices)).toBe("free-low");
+    expect(shortlistSummary(choices)).toEqual({ fitting: 0, available: 1 });
+  });
+
+  it("preselects the best match rather than the first card in the list", () => {
+    const choices = cardChoices([card("hr", { creditLimit: 40000, costCenter: HR }), card("eng", { creditLimit: 40000, costCenter: ENG })], ask, TODAY);
+    expect(defaultCardId(choices)).toBe("eng");
   });
 });

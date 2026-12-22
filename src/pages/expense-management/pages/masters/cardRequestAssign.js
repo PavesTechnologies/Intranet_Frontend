@@ -18,19 +18,77 @@ export const CHOICE = { AVAILABLE: "AVAILABLE", TAKE_BACK: "TAKE_BACK", BUSY: "B
 export const isNamedCard = (card) => card?.cardType === "INDIVIDUAL";
 const ORDER = { AVAILABLE: 0, TAKE_BACK: 1, BUSY: 2 };
 
-/** @returns {{ card: object, kind: string }[]} available first, then take-back, then busy */
+/**
+ * How well a card fits the request (the "Available cards" shortlist):
+ *  - MATCH              its credit limit covers the amount asked for, and it belongs to the requester's cost center
+ *                       (or one of the two cost centers is not known, so nothing speaks against it).
+ *  - OTHER_COST_CENTER  the limit covers the amount, but the card belongs to another cost center's cards budget.
+ *  - LOW_LIMIT          its credit limit is below the amount asked for.
+ * Only the card's own cost center counts (source CARD): a pooled card's trip cost center says nothing about the next trip.
+ */
+export const FIT = { MATCH: "MATCH", OTHER_COST_CENTER: "OTHER_COST_CENTER", LOW_LIMIT: "LOW_LIMIT" };
+const FIT_ORDER = { MATCH: 0, OTHER_COST_CENTER: 1, LOW_LIMIT: 2 };
+
+const amountOrNull = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+
+/** The card's own cost center, or null when it has none (any cost center may use it). */
+export const cardCostCenter = (card) => {
+  const cc = card?.costCenter;
+  return cc?.costCenterId && (!cc.source || cc.source === "CARD") ? cc : null;
+};
+
+/** @returns {{ fit: string, sameCostCenter: boolean, creditLimit: number|null, amountNeeded: number|null }} */
+export function cardFit(card, request) {
+  const creditLimit = amountOrNull(card?.creditLimit);
+  const amountNeeded = amountOrNull(request?.amountNeeded);
+  const own = cardCostCenter(card);
+  const wanted = request?.costCenterId || null;
+  const sameCostCenter = !!own && !!wanted && own.costCenterId === wanted;
+  let fit = FIT.MATCH;
+  if (creditLimit !== null && amountNeeded !== null && creditLimit < amountNeeded) fit = FIT.LOW_LIMIT;
+  else if (own && wanted && !sameCostCenter) fit = FIT.OTHER_COST_CENTER;
+  return { fit, sameCostCenter, creditLimit, amountNeeded };
+}
+
+/**
+ * Within one kind: matches first, then other cost centers, then too-low limits. Among matches, the requester's own cost
+ * center first, then the smallest limit that still covers the amount, so bigger cards stay free for bigger trips.
+ */
+const byFit = (a, b) => {
+  const f = FIT_ORDER[a.fit.fit] - FIT_ORDER[b.fit.fit];
+  if (f) return f;
+  if (a.fit.sameCostCenter !== b.fit.sameCostCenter) return a.fit.sameCostCenter ? -1 : 1;
+  if (a.fit.amountNeeded !== null && a.fit.creditLimit !== null && b.fit.creditLimit !== null) {
+    return a.fit.fit === FIT.LOW_LIMIT ? b.fit.creditLimit - a.fit.creditLimit : a.fit.creditLimit - b.fit.creditLimit;
+  }
+  return 0;
+};
+
+/** @returns {{ card: object, kind: string, fit: object }[]} available first, then take-back, then busy; best fit first within each */
 export function cardChoices(cards, request, today) {
   return (cards || [])
     .filter((card) => card.status === "ACTIVE" && !isNamedCard(card))
     .map((card) => {
+      const fit = cardFit(card, request);
       const holder = card.currentHolder;
-      if (!holder) return { card, kind: CHOICE.AVAILABLE };
+      if (!holder) return { card, kind: CHOICE.AVAILABLE, fit };
       const sameEmployee = holder.employeeId === request.employeeId;
       const due = holder.expectedReturnDate;
       const doneWithIt = holder.overdue || (!!due && due <= today);
-      return { card, kind: sameEmployee || doneWithIt ? CHOICE.TAKE_BACK : CHOICE.BUSY };
+      return { card, kind: sameEmployee || doneWithIt ? CHOICE.TAKE_BACK : CHOICE.BUSY, fit };
     })
-    .sort((a, b) => ORDER[a.kind] - ORDER[b.kind]);
+    .sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || byFit(a, b));
+}
+
+/** The shortlist's "Best match": the first available card that fits; null when none fits (Finance then decides). */
+export function bestMatchId(choices) {
+  return choices.find((c) => c.kind === CHOICE.AVAILABLE && c.fit?.fit === FIT.MATCH)?.card.cardId || null;
+}
+
+/** Counts for the shortlist summary: available cards that fit, and all available ones. */
+export function shortlistSummary(choices) {
+  const available = choices.filter((c) => c.kind === CHOICE.AVAILABLE);
+  return { fitting: available.filter((c) => c.fit?.fit === FIT.MATCH).length, available: available.length };
 }
 
 /**
@@ -48,11 +106,11 @@ export const isRequestersOwnCard = (choice, request) =>
 
 /**
  * The card picked when the dialog opens: the one asked for ({@code preferCardId}, e.g. "Move card to this trip"),
- * else the first available one, else none (recalling a card from someone else is never automatic).
+ * else the best match, else the first available one, else none (recalling a card from someone else is never automatic).
  */
 export function defaultCardId(choices, preferCardId = null) {
   if (preferCardId && choices.some((c) => c.card.cardId === preferCardId && c.kind !== CHOICE.BUSY)) return preferCardId;
-  return choices.find((c) => c.kind === CHOICE.AVAILABLE)?.card.cardId || null;
+  return bestMatchId(choices) || choices.find((c) => c.kind === CHOICE.AVAILABLE)?.card.cardId || null;
 }
 
 /**
