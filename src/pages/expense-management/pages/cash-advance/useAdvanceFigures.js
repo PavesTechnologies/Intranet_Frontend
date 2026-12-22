@@ -7,6 +7,8 @@ import { settlementFiguresFor } from "@/pages/expense-management/pages/cash-adva
 const NOT_PAID_OUT = [
   "DRAFT", "SUBMITTED", "PENDING", "PENDING_APPROVAL", "PENDING_MANAGER_APPROVAL", "PENDING_COST_CENTER_APPROVAL",
   "PENDING_COST_CENTER", "PENDING_FINANCE_APPROVAL", "PENDING_FINANCE", "APPROVED", "REJECTED", "DEFERRED", "CANCELLED",
+  // Corporate card requests: a card is issued instead of cash, so no cash is ever paid out on them.
+  "CARD_REQUESTED", "CARD_ISSUED",
 ];
 
 const NOT_LIVE = ["DRAFT", "REJECTED", "CANCELLED"];

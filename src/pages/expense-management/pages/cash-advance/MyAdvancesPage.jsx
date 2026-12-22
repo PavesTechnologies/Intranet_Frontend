@@ -117,6 +117,8 @@ const getSettlementDueDate = (adv) =>
 const isOverdue = (adv) => {
   const status = String(adv?.status || "").toUpperCase();
   if (["SETTLED", "CLOSED", "CANCELLED", "REJECTED"].includes(status)) return false;
+  // Only money actually paid out can be overdue: an approved advance waiting for disbursement owes nothing back yet.
+  if (!isPaidOut(adv)) return false;
   const balance = Number(adv?.outstandingBalance ?? adv?.outstanding_balance ?? 0) || 0;
   const dueValue = getSettlementDueDate(adv);
   if (balance <= 0 || !dueValue) return false;
@@ -204,7 +206,12 @@ const OWED_STATUSES = ["DISBURSED", "IN_PROGRESS", "EXPENSE_SUBMITTED", "EXPENSE
 const PENDING_STATUSES = ["SUBMITTED", "PENDING", "PENDING_APPROVAL", "PENDING_MANAGER_APPROVAL", "PENDING_COST_CENTER_APPROVAL", "PENDING_FINANCE_APPROVAL"];
 const CLOSED_STATUSES = ["CLOSED", "CANCELLED"];
 const OPEN_ONLY = "__OPEN__";
-const statusOf = (adv) => (isOverdue(adv) ? "OVERDUE" : String(adv.status || "").toUpperCase());
+const statusOf = (adv) => {
+  if (isOverdue(adv)) return "OVERDUE";
+  const status = String(adv.status || "").toUpperCase();
+  // Marked overdue before any payment (an old sweep did this): it is still an approved advance waiting to be paid.
+  return status === "OVERDUE" && !isPaidOut(adv) ? "APPROVED" : status;
+};
 const prettyStatus = (s) => s.replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
 
 const ADVANCE_MONEY_STATES = [
@@ -303,6 +310,7 @@ export default function MyAdvancesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const focusAdvanceId = searchParams.get("advance");
   // "How it works" (the default) or "My advances" (the data). A link that opens one advance shows the data.
+<<<<<<< HEAD
   const [view, setView] = usePageView();
   const showGuide = view === PAGE_VIEWS.GUIDE && !focusAdvanceId;
   // Choosing "How it works" while the page is focused on one advance (?advance=<id>) must drop that focus, otherwise
@@ -320,6 +328,10 @@ export default function MyAdvancesPage() {
     }
     setView(next);
   };
+=======
+  const [view, setView] = usePageView(focusAdvanceId ? PAGE_VIEWS.DATA : PAGE_VIEWS.GUIDE);
+  const showGuide = view === PAGE_VIEWS.GUIDE;
+>>>>>>> e6145213246b7eed10279e3763d104300909d501
   const [filterValues, setFilterValues] = useState(() =>
     focusAdvanceId
       // Opened for one advance (from My Expenses): show just that one, whatever its status.
@@ -686,7 +698,8 @@ export default function MyAdvancesPage() {
                   const shownAmount = cf && !f.approvedKnown ? cf.total : f.approvedKnown ? f.approved : isDraft ? draftAmount : f.requested;
 
                   const overdue = isOverdue(adv);
-                  const canCancel = isDraft || isSubmitted;
+                  // A corporate card request can be withdrawn while it waits (not once the card is issued).
+                  const canCancel = isDraft || isSubmitted || statusUpper === "CARD_REQUESTED";
                   const canAddExpenses = canSubmitLinkedExpenses(adv);
                   const addReason = canAddExpenses
                     ? activeLinkedReport(adv, f.reports) ? "Add expenses to the linked expense report" : "Add expenses for this advance"

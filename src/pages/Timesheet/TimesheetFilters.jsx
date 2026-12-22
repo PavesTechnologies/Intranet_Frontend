@@ -81,6 +81,13 @@ const TimesheetFilters = ({
           className={`${PILL} w-52 pl-9 pr-8`}
           wrapperClassName="date-range-wrapper"
           calendarClassName="timesheet-range-datepicker"
+          // The page content scrolls inside <main overflow-y-auto>, which clips the
+          // calendar whenever it flips above the input. Rendering the popper in a
+          // portal on <body> takes it out of that container; the popper class then
+          // lifts it over the sticky app header.
+          portalId="timesheet-datepicker-portal"
+          popperPlacement="bottom-start"
+          popperClassName="timesheet-range-popper"
         />
         <span id="timesheet-date-filter" className="sr-only">
           Filter by dates
@@ -99,6 +106,8 @@ const TimesheetFilters = ({
           ]}
           value={filterStatus}
           onChange={setFilterStatus}
+          visibleOptions={4}
+          size="xs"
           buttonClassName={`${PILL} relative w-full cursor-pointer pl-4 pr-8 text-left font-semibold ${filterStatus !== "All Status" ? "border-[#0A0082]/40 bg-[#0A0082]/5 text-[#0A0082]" : ""}`}
         />
       </div>

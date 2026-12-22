@@ -272,6 +272,8 @@ const XmsGlAccountsPage = lazy(() => import("./pages/expense-management/pages/ma
 const XmsCostCenterManagementPage = lazy(() => import("./pages/expense-management/pages/masters/CostCenterManagementPage.jsx"));
 const XmsCurrencyManagementPage = lazy(() => import("./pages/expense-management/pages/masters/CurrencyManagementPage.jsx"));
 const XmsTaxConfigurationPage = lazy(() => import("./pages/expense-management/pages/masters/TaxConfigurationPage.jsx"));
+const XmsCardConfigurationPage = lazy(() => import("./pages/expense-management/pages/masters/CardConfigurationPage.jsx"));
+const XmsBudgetAllocationPage = lazy(() => import("./pages/expense-management/pages/masters/BudgetAllocationPage.jsx"));
 const XmsCorporateCardsPage = lazy(() => import("./pages/expense-management/pages/masters/CorporateCardsPage.jsx"));
 const XmsPolicyDashboardPage = lazy(() => import("./pages/expense-management/pages/PolicyDashboard.jsx"));
 const XmsPolicyBundlesPage = lazy(() => import("./pages/expense-management/pages/PolicyBundles.jsx"));
@@ -2214,6 +2216,9 @@ const AppRoutes = () => {
           <Route path="/expense-management/masters/cost-center-management" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin"]}><XmsCostCenterManagementPage /></ProtectedRoute>} />
           <Route path="/expense-management/masters/currency-management" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin"]}><XmsCurrencyManagementPage /></ProtectedRoute>} />
           <Route path="/expense-management/masters/tax-configuration" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin"]}><XmsTaxConfigurationPage /></ProtectedRoute>} />
+          <Route path="/expense-management/masters/card-configuration" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin"]}><XmsCardConfigurationPage /></ProtectedRoute>} />
+          {/* Budget split into company cards / liquid cash / reserve; Finance reaches it from the dashboard card. */}
+          <Route path="/expense-management/masters/budget-allocation" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin", "Finance", "Finance_Executive"]}><XmsBudgetAllocationPage /></ProtectedRoute>} />
           {/* Corporate cards: the page adapts to the role (manage / view / team / my cards); the backend enforces each action. */}
           <Route path="/expense-management/corporate-cards" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin", "Finance", "Finance_Executive", "Manager", "General"]}><XmsCorporateCardsPage /></ProtectedRoute>} />
 

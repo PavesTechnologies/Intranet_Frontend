@@ -297,17 +297,32 @@ const OCCURRENCE_QUERY_KEYS = [
  * GET /api/billing-occurrences
  * Accepts any subset of the backend's supported query parameters — pass
  * only what's needed for a given section (e.g. { taxStatus: "TAX_PENDING" }).
+ *
+ * `periodStatus` may be an array: the backend repeats the parameter
+ * (?periodStatus=SCHEDULED&periodStatus=TAX_PENDING) and answers all of them
+ * from one query, so a caller wanting several statuses makes one request
+ * instead of one per status.
  */
 export const getBillingOccurrences = async (params = {}) => {
   const query = {};
   OCCURRENCE_QUERY_KEYS.forEach((key) => {
     const value = params[key];
+    if (Array.isArray(value)) {
+      const values = value.filter((v) => v !== undefined && v !== null && v !== "");
+      if (values.length) query[key] = values;
+      return;
+    }
     if (value !== undefined && value !== null && value !== "") {
       query[key] = value;
     }
   });
 
-  const response = await api.get(OCCURRENCES_URL, { params: query });
+  const response = await api.get(OCCURRENCES_URL, {
+    params: query,
+    // Repeated keys without the "[]" suffix axios adds by default — Spring binds
+    // ?periodStatus=A&periodStatus=B to a List, but not ?periodStatus[]=A.
+    paramsSerializer: { indexes: null },
+  });
   const data = unwrapData(response);
   // Accept either a bare array or a Spring-style paginated page object
   // ({ content: [...] }) -- guards against a bucket silently rendering

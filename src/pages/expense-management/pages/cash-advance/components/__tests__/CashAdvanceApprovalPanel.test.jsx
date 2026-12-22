@@ -44,7 +44,7 @@ describe("CashAdvanceApprovalPanel", () => {
 
     expect(await screen.findByText("emp:FIN1")).toBeInTheDocument();
     expect(screen.getByText("emp:MGR1")).toBeInTheDocument();
-    expect(screen.getByText("Not needed for this request")).toBeInTheDocument();
+    expect(screen.getByText(/^Skipped: no owner is set/)).toBeInTheDocument();
     expect(screen.getAllByText(/^Approved ·/)).toHaveLength(2);
   });
 

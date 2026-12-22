@@ -9,7 +9,7 @@ vi.mock("@/pages/expense-management/api/corporateCardApi", async (importOriginal
   return { ...actual, corporateCardApi: { myCards: (...args) => myCards(...args) } };
 });
 
-import PaymentMethodField, { companyCardChip, paymentMethodText } from "../CorporateCardField";
+import PaymentMethodField, { companyCardChip, paymentMethodText, splitCardSkipReason, withCardSkipReason } from "../CorporateCardField";
 
 const card = (overrides = {}) => ({
   cardId: "c1",
@@ -27,8 +27,9 @@ const card = (overrides = {}) => ({
 });
 
 /** The field with its value kept in state, like the expense forms do. `spy` sees every change. */
-function Harness({ expenseDate, initial = { method: "", cardId: "" }, spy = () => {}, keepCardId }) {
+function Harness({ expenseDate, initial = { method: "", cardId: "" }, spy = () => {}, keepCardId, onNeeds }) {
   const [value, setValue] = useState(initial);
+  const [reason, setReason] = useState("");
   return (
     <PaymentMethodField
       reportId="r1"
@@ -37,6 +38,9 @@ function Harness({ expenseDate, initial = { method: "", cardId: "" }, spy = () =
       cardId={value.cardId}
       keepCardId={keepCardId}
       onChange={(v) => { spy(v); setValue(v); }}
+      skipReason={reason}
+      onSkipReasonChange={setReason}
+      onNeedsSkipReasonChange={onNeeds}
     />
   );
 }
@@ -72,16 +76,55 @@ describe("PaymentMethodField", () => {
     expect(select().value).toBe("CASH");
   });
 
-  it("lists each card as its own option when several were issued, without prefilling", async () => {
-    myCards.mockResolvedValue([card(), card({ cardId: "c2", assignmentId: "a2", nickname: "My card", maskedNumber: "•••• 1111" })]);
+  it("lists each card as its own option when several were issued, prefilling the named card", async () => {
+    myCards.mockResolvedValue([
+      card(),
+      card({ cardId: "c2", assignmentId: "a2", nickname: "My card", maskedNumber: "•••• 1111", cardType: "INDIVIDUAL" }),
+    ]);
     const spy = vi.fn();
     render(<Harness expenseDate="2026-12-05" spy={spy} />);
     await waitFor(() => expect(screen.getAllByRole("option", { name: /^Company card ·/ })).toHaveLength(2));
-    expect(spy).not.toHaveBeenCalled();
-    expect(screen.getByText(/2 company cards were issued to you/)).toBeTruthy();
+    await waitFor(() => expect(select().value).toBe("CARD:c2"));
+    expect(screen.getByText(/Pick another one above if you used it/)).toBeTruthy();
+
+    await userEvent.selectOptions(select(), "CARD:c1");
+    expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ method: "COMPANY_CARD", cardId: "c1" }));
 
     await userEvent.selectOptions(select(), "CARD:c2");
     expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ method: "COMPANY_CARD", cardId: "c2" }));
+  });
+
+  it("asks why the card was not used when the employee pays another way", async () => {
+    myCards.mockResolvedValue([card()]);
+    const onNeeds = vi.fn();
+    render(<Harness expenseDate="2026-12-05" onNeeds={onNeeds} />);
+    await waitFor(() => expect(select().value).toBe("CARD:c1"));
+    expect(screen.queryByLabelText(/Why didn't you use your company card/)).toBeNull();
+
+    await userEvent.selectOptions(select(), "CASH");
+    const box = await screen.findByLabelText(/Why didn't you use your company card/);
+    expect(onNeeds).toHaveBeenLastCalledWith(true);
+    await userEvent.type(box, "Card declined");
+    expect(box.value).toBe("Card declined");
+
+    await userEvent.selectOptions(select(), "CARD:c1");
+    expect(screen.queryByLabelText(/Why didn't you use your company card/)).toBeNull();
+    expect(onNeeds).toHaveBeenLastCalledWith(false);
+  });
+
+  it("does not ask for a reason when no card was usable that day", async () => {
+    myCards.mockResolvedValue([]);
+    render(<Harness expenseDate="2026-12-05" initial={{ method: "CASH", cardId: "" }} />);
+    await waitFor(() => expect(myCards).toHaveBeenCalled());
+    expect(screen.queryByLabelText(/Why didn't you use your company card/)).toBeNull();
+  });
+
+  it("keeps the reason on the first line of the description and reads it back", () => {
+    expect(withCardSkipReason("Team lunch", "Card declined")).toBe("Company card not used: Card declined\nTeam lunch");
+    expect(withCardSkipReason("", "Card declined")).toBe("Company card not used: Card declined");
+    expect(withCardSkipReason("Company card not used: old\nTeam lunch", "")).toBe("Team lunch");
+    expect(splitCardSkipReason("Company card not used: Card declined\nTeam lunch")).toEqual({ reason: "Card declined", description: "Team lunch" });
+    expect(splitCardSkipReason("Team lunch")).toEqual({ reason: "", description: "Team lunch" });
   });
 
   it("lets the employee switch away from the prefilled card", async () => {

@@ -207,6 +207,28 @@
   background-color: transparent !important;
 }
 
+/* react-datepicker ships the popper at z-index 1, which puts the calendar under
+   the sticky app header (z-50) and hides its month caption and arrows. */
+.timesheet-range-popper {
+  z-index: 60 !important;
+}
+
+/* Match the compact filter pills: smaller type and tighter day cells. */
+.timesheet-range-datepicker {
+  font-size: 0.75rem;
+}
+
+.timesheet-range-datepicker .react-datepicker__current-month {
+  font-size: 0.8125rem;
+}
+
+.timesheet-range-datepicker .react-datepicker__day-name,
+.timesheet-range-datepicker .react-datepicker__day {
+  width: 1.75rem;
+  line-height: 1.75rem;
+  margin: 0.1rem;
+}
+
 
 @keyframes fadeIn {
   from {

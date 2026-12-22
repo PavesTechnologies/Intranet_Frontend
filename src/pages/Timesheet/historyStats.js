@@ -27,12 +27,42 @@ const startOfWeek = (date) => {
   return addDays(d, -((d.getDay() + 6) % 7)); // Monday
 };
 
+/**
+ * Identity of a week in the history response. weekId is the backend's own id;
+ * the date range is the fallback for rows that arrive without one.
+ */
+export const weekKey = (week) =>
+  week?.weekId != null ? `id:${week.weekId}` : `range:${week?.startDate}|${week?.endDate}`;
+
+const countDays = (week) => (week?.timesheets || []).length;
+
+/**
+ * One row per week, newest first.
+ *
+ * The endpoint has been observed returning the same week more than once in a
+ * single payload, which rendered the week two or three times over and gave the
+ * expand toggle duplicate ids. Collapse repeats to the most complete copy (the
+ * one carrying the most days) rather than trusting the order they arrive in.
+ */
+export const normaliseWeeks = (weeks) => {
+  const byKey = new Map();
+  (Array.isArray(weeks) ? weeks : []).forEach((week) => {
+    if (!week) return;
+    const key = weekKey(week);
+    const seen = byKey.get(key);
+    if (!seen || countDays(week) > countDays(seen)) byKey.set(key, week);
+  });
+  return [...byKey.values()].sort((a, b) =>
+    String(b.startDate ?? "").localeCompare(String(a.startDate ?? "")),
+  );
+};
+
 export const fetchHistoryRange = async (start, end) => {
   const base = window.__APP_CONFIG__.TIMESHEET_API_ENDPOINT;
   const res = await api.get(
     `${base}/api/timesheet/historyRange?startDate=${toISO(start)}&endDate=${toISO(end)}`,
   );
-  return res.data?.weeklySummary || [];
+  return normaliseWeeks(res.data?.weeklySummary);
 };
 
 /** Fallback daily minimum, used only when the hour settings can't be read. */

@@ -211,9 +211,10 @@ export default function ApPaymentQueuePage() {
   // ?tab=, ?type= and ?pay=<paymentId> come from notifications and the old supplementary-payments address.
   const [searchParams] = useSearchParams();
   // "How it works" (the default) or "Payments" (the data). A link that opens a tab, a type or a claim to pay opens the data.
-  const [view, setView] = usePageView();
   const deepLinked = ["tab", "type", "pay"].some((key) => searchParams.get(key));
-  const showGuide = view === PAGE_VIEWS.GUIDE && !deepLinked;
+  // A link to a record opens the data, but "How it works" can still be chosen (it is then kept in the URL).
+  const [view, setView] = usePageView(deepLinked ? PAGE_VIEWS.DATA : PAGE_VIEWS.GUIDE);
+  const showGuide = view === PAGE_VIEWS.GUIDE;
   const [activeTab, setActiveTab] = useState(() => (["ALL", "TO_PAY", "PAID", "FAILED"].includes(searchParams.get("tab")) ? searchParams.get("tab") : "ALL"));
   const [page, setPage] = useState(0);
   const [reviewingReport, setReviewingReport] = useState(null);

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Circle, Clock, Landmark, MinusCircle, XCircle } from "lucide-react";
+import { AlertTriangle, Banknote, CheckCircle2, Circle, Clock, Landmark, MinusCircle, XCircle } from "lucide-react";
+import { isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 import Button from "@/components/Button/Button";
 import { showStatusToast } from "@/components/toastfy/toast";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
@@ -20,6 +21,11 @@ const stageIndexOf = (status) => {
   if (FINANCE_STAGE.includes(upper)) return 3;
   return 4;
 };
+
+const STAGE_ROLE = { 1: "Reporting Manager", 2: "Cost Center Owner", 3: "Finance Executive" };
+
+/** Who the advance is waiting on while it is still in the approval chain ("Finance Executive"), else null. */
+export const pendingApproverRole = (status) => STAGE_ROLE[stageIndexOf(status)] || null;
 
 // Same node styling as the expense report's approval progress (ApprovalProgressLevels).
 const NODE_META = {
@@ -79,7 +85,9 @@ function LevelNode({ level, state, isLast, approverId, decision }) {
   } else if (state === "current") {
     note = "Awaiting decision";
   } else if (state === "skipped") {
-    note = "Not needed for this request";
+    note = level.levelOrder === 2
+      ? "Skipped: no owner is set, or the owner is the employee, their manager or the approver"
+      : "Not needed for this request";
   } else {
     note = "Not reached yet";
   }
@@ -104,6 +112,8 @@ function LevelNode({ level, state, isLast, approverId, decision }) {
             {DECISION_VERB[decision.action]} by:{" "}
             <span className="font-medium text-gray-800"><EmployeeLabel employeeId={decision.performedBy} /></span>
           </p>
+        ) : decision ? (
+          <p className="mt-0.5 break-words text-xs text-gray-500">{DECISION_VERB[decision.action]} by: <i>not recorded</i></p>
         ) : (
           approverId && state !== "skipped" && (
             <p className="mt-0.5 break-words text-xs text-gray-600">
@@ -115,6 +125,44 @@ function LevelNode({ level, state, isLast, approverId, decision }) {
           <p className="mt-0.5 break-words text-xs text-gray-500">Reason: {decision.reason}</p>
         )}
         <p className={`mt-0.5 text-xs ${meta.note}`}>{note}</p>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * After Finance's approval: whether the cash went out. An approved advance whose status moved on (e.g. marked overdue)
+ * without any payment cannot be disbursed from Settlement, so that is said here instead of leaving the button unexplained.
+ */
+function DisbursementNode({ advance, status }) {
+  const paid = isPaidOut(advance);
+  // Marked overdue before any payment: still waiting for disbursement, and Finance can disburse it as usual.
+  const markedEarly = !paid && status === "OVERDUE";
+  const stuck = !paid && status !== "APPROVED" && !markedEarly;
+  const state = paid ? "done" : stuck ? "attention" : "current";
+  const meta = NODE_META[state];
+  const Icon = paid ? CheckCircle2 : stuck ? AlertTriangle : Banknote;
+  return (
+    <li className="flex gap-3" data-disbursement-step>
+      <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${meta.dot}`}>
+        <Icon className="h-4 w-4" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className={`text-sm font-semibold ${meta.title}`}>Disbursement</p>
+        {paid ? (
+          <p className={`mt-0.5 text-xs ${meta.note}`}>
+            Paid out{advance.disbursedAt ? ` · ${formatDateTime(advance.disbursedAt)}` : ""}
+          </p>
+        ) : stuck ? (
+          <p className={`mt-0.5 text-xs ${meta.note}`}>
+            Approved but not paid out, while its status says {status.replace(/_/g, " ").toLowerCase()}.
+          </p>
+        ) : (
+          <p className={`mt-0.5 text-xs ${meta.note}`}>
+            Approved · waiting for Finance to disburse
+            {markedEarly && " (it was marked overdue before it was paid out; that is corrected and does not block disbursement)"}
+          </p>
+        )}
       </div>
     </li>
   );
@@ -226,7 +274,8 @@ export default function CashAdvanceApprovalPanel({ advance, canAct, onChanged })
               isLast={!finalNode && idx === levels.length - 1}
             />
           ))}
-          {finalNode && (
+          {approved && <DisbursementNode advance={advance} status={status} />}
+          {finalNode && !approved && (
             <li className="flex gap-3">
               <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${approved ? NODE_META.done.dot : NODE_META.rejected.dot}`}>
                 {approved ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
