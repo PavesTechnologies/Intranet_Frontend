@@ -14,7 +14,11 @@ export const getStageIndex = (statusStr) => {
     case "PENDING_COST_CENTER":
     case "PENDING_FINANCE_APPROVAL":
     case "PENDING_FINANCE":
+    case "CARD_REQUESTED":
       return 1;
+    // Corporate card request: the card was issued (stands in for the payout).
+    case "CARD_ISSUED":
+      return 3;
     case "APPROVED_REQUEST":
       return 2;
     // APPROVED means Finance approved it but has not yet disbursed it, so stage 3 is the current stage

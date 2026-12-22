@@ -51,6 +51,9 @@ export function expenseStatusKey(report) {
 export function cashStatusKey(status) {
   const s = up(status);
   if (s === "DRAFT") return "DRAFT";
+  // Corporate card request (card-type advance): waiting, then the card was issued instead of cash.
+  if (s === "CARD_REQUESTED") return "PENDING_MANAGER";
+  if (s === "CARD_ISSUED") return "CARD_ASSIGNED";
   if (["SUBMITTED", "PENDING", "PENDING_APPROVAL", "PENDING_MANAGER_APPROVAL"].includes(s)) return "PENDING_MANAGER";
   if (s.startsWith("PENDING_COST_CENTER")) return "PENDING_COST_CENTER";
   if (s.startsWith("PENDING_FINANCE")) return "PENDING_FINANCE";
