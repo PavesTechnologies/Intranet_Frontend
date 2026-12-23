@@ -84,8 +84,22 @@ const INELIGIBLE = {
   MAX_REMINDERS_REACHED: "The maximum number of reminders for this invoice has been reached.",
   TOO_SOON: "The minimum interval since the last reminder has not passed.",
   NO_RECIPIENT: "The customer has no valid registered email address.",
+  TDS_CLAIM_UNDER_REVIEW: "Held for Finance review: everything still owed is a customer TDS claim (with evidence) awaiting Finance acceptance.",
 };
 export const ineligibleLabel = (reason) => (reason ? INELIGIBLE[reason] || String(reason).replace(/_/g, " ") : null);
+
+/** Short reminder-status text for tables (the full sentence is ineligibleLabel). */
+const INELIGIBLE_SHORT = {
+  INVOICE_NOT_SENT: "Invoice not sent",
+  NO_DUE_DATE: "No due date",
+  FULLY_PAID: "Fully paid",
+  COMMITMENT_ACTIVE: "Commitment active",
+  MAX_REMINDERS_REACHED: "Maximum reached",
+  TOO_SOON: "Too soon",
+  NO_RECIPIENT: "No recipient",
+  TDS_CLAIM_UNDER_REVIEW: "Held for Finance Review",
+};
+export const ineligibleShortLabel = (reason) => (reason ? INELIGIBLE_SHORT[reason] || String(reason).replace(/_/g, " ") : null);
 
 const EVENTS = {
   POLICY_UPDATED: "Policy updated",
@@ -214,7 +228,11 @@ export const normalizeEligibleInvoice = (i = {}) => ({
   recipient: i.recipient || null,
   currency: i.currency || null,
   invoiceAmount: money(i.invoiceAmount),
+  // outstandingAmount stays the accounting outstanding; tdsClaimUnderReview (evidenced TDS claims awaiting Finance
+  // acceptance) is excluded from what a reminder asks for: remindableAmount. Both null when the backend predates them.
   outstandingAmount: money(i.outstandingAmount),
+  tdsClaimUnderReview: money(i.tdsClaimUnderReview),
+  remindableAmount: money(i.remindableAmount),
   paymentStatus: i.paymentStatus || null,
   invoiceDate: i.invoiceDate || null,
   dueDate: i.dueDate || null,

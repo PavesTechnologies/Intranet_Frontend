@@ -132,6 +132,7 @@ const INITIAL_WIZARD_DATA = {
     paymentTerms: "",
     paymentTermId: "",
     taxRegionId: "",
+    sacCode: "",
     invoiceGenerationType: "MANUAL",
     autoInvoiceGeneration: null,
     invoiceGenerationDay: "",
@@ -1230,6 +1231,8 @@ export default function NewConfigurationWizard() {
         <BillingControlsStep
           value={wizardData.controls}
           onChange={handleControlsChange}
+          clientId={wizardData.projectInfo?.clientId || ""}
+          currencyCode={wizardData.projectInfo?.projectBudgetCurrency || wizardData.projectInfo?.currency || ""}
         />
       )}
 

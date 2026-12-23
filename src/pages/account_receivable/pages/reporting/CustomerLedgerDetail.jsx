@@ -192,6 +192,15 @@ export default function CustomerLedgerDetail() {
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
                   <SummaryLine label="Total invoiced" value={<Money amount={c.totalInvoiced} currency={c.currency} />} />
                   <SummaryLine label="Allocated payments (posted)" value={<Money amount={c.totalPostedAllocated} currency={c.currency} />} />
+                  <SummaryLine label="Accepted TDS" hint="Settles invoices; evidence reconciled separately" value={<Money amount={c.totalTdsSettled} currency={c.currency} />} />
+                  {c.totalTdsPendingVerification != null && (
+                    <SummaryLine label="TDS awaiting confirmation" hint="Accepted; certificate / tax credit not yet matched" value={<Money amount={c.totalTdsPendingVerification} currency={c.currency} />} />
+                  )}
+                  {c.totalTdsReconciled != null && <SummaryLine label="TDS reconciled" value={<Money amount={c.totalTdsReconciled} currency={c.currency} />} />}
+                  {c.totalTdsPendingAcceptance != null && (
+                    <SummaryLine label="TDS pending acceptance" hint="Customer claims not yet accepted — still in total outstanding" value={<Money amount={c.totalTdsPendingAcceptance} currency={c.currency} />} />
+                  )}
+                  <SummaryLine label="Approved adjustments" hint="Credit notes and write-offs less debit notes" value={<Money amount={c.totalAdjustments} currency={c.currency} />} />
                   <SummaryLine label="Total outstanding" value={<Money amount={c.totalOutstanding} currency={c.currency} className="font-bold" />} />
                   <SummaryLine label="Unapplied cash" hint="Not allocated to any invoice" value={<Money amount={c.totalUnappliedCash} currency={c.currency} />} />
                   <SummaryLine label="Open invoices" value={c.openInvoices ?? "—"} />
@@ -240,7 +249,7 @@ export default function CustomerLedgerDetail() {
               loading={agingQuery.loading}
               asOfDate={reportedDate}
               onOpen={setSelected}
-              columns={["invoice", "invoiceDate", "dueDate", "invoiceAmount", "allocated", "outstanding", "lastPayment", "daysOverdue", "bucket", "paymentStatus", "currency"]}
+              columns={["invoice", "invoiceDate", "dueDate", "invoiceAmount", "allocated", "tds", "adjustments", "outstanding", "lastPayment", "daysOverdue", "bucket", "paymentStatus", "currency"]}
               emptyMessage="This customer has no outstanding invoices on the selected reporting date."
             />
             <ServerPagination

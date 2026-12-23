@@ -1093,6 +1093,7 @@ const normalizeWizardDetail = (config = {}, normalized = normalizeBillingConfigu
         firstPresent(rawControls.taxRegionId, config.taxRegionId, normalizedTaxRegion.taxRegionId) || "",
       taxRegionName:
         firstPresent(rawControls.taxRegionName, config.taxRegionName, normalizedTaxRegion.taxRegionName) || "",
+      sacCode: firstPresent(rawControls.sacCode, config.sacCode) || "",
       invoiceGenerationType,
       autoInvoiceGeneration,
       invoiceGenerationDay:
@@ -2588,6 +2589,8 @@ export const buildBillingConfigurationRequestPayload = (wizardPayload = {}) => {
     currencyId,
     currencyCode: currency,
     taxRegionId: controls.taxRegionId || wizardPayload.taxRegionId || "",
+    // Optional project-level SAC (approved SAC master code); null lets the backend fall back to the customer / company default.
+    sacCode: String(controls.sacCode || wizardPayload.sacCode || "").trim() || null,
     invoiceGenerationType:
       controls.invoiceGenerationType ||
       wizardPayload.invoiceGenerationType ||

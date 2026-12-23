@@ -39,7 +39,21 @@ const NAME_MAX_LENGTH = 100;
 const DESCRIPTION_MAX_LENGTH = 500;
 const PAGE_SIZE = 8;
 
-const EMPTY_FORM = { billingFrequencyName: "", description: "" };
+const DURATION_UNITS = [
+  { value: "DAYS", singular: "Day", plural: "Days" },
+  { value: "MONTHS", singular: "Month", plural: "Months" },
+  { value: "YEARS", singular: "Year", plural: "Years" },
+];
+
+const EMPTY_FORM = { billingFrequencyName: "", description: "", durationValue: "", durationUnit: "" };
+
+// "7 Days", "1 Month"; "—" when the record has no duration.
+const formatDuration = (value, unit) => {
+  const n = Number(value);
+  const u = DURATION_UNITS.find((d) => d.value === unit);
+  if (!Number.isFinite(n) || n <= 0 || !u) return "—";
+  return `${n} ${n === 1 ? u.singular : u.plural}`;
+};
 
 export default function BillingFrequencyMasterPage() {
   const navigate = useNavigate();
@@ -150,7 +164,12 @@ export default function BillingFrequencyMasterPage() {
 
   const handleOpenEditModal = (item) => {
     setEditingItem(item);
-    setFormData({ billingFrequencyName: item.billingFrequencyName, description: item.description || "" });
+    setFormData({
+      billingFrequencyName: item.billingFrequencyName,
+      description: item.description || "",
+      durationValue: item.durationValue != null ? String(item.durationValue) : "",
+      durationUnit: item.durationUnit || "",
+    });
     setFormErrors({});
     setIsFormOpen(true);
   };
@@ -174,6 +193,19 @@ export default function BillingFrequencyMasterPage() {
       errors.description = `Must be ${DESCRIPTION_MAX_LENGTH} characters or fewer`;
     }
 
+    const durationText = String(formData.durationValue ?? "").trim();
+    if (!durationText) {
+      errors.durationValue = "Duration Value is required";
+    } else if (!/^\d+$/.test(durationText)) {
+      errors.durationValue = "Duration Value must be a whole number";
+    } else if (Number(durationText) <= 0) {
+      errors.durationValue = "Duration Value must be greater than 0";
+    }
+
+    if (!formData.durationUnit) {
+      errors.durationUnit = "Duration Unit is required";
+    }
+
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -185,6 +217,8 @@ export default function BillingFrequencyMasterPage() {
     const payload = {
       billingFrequencyName: formData.billingFrequencyName.trim(),
       description: (formData.description || "").trim(),
+      durationValue: Number(String(formData.durationValue).trim()),
+      durationUnit: formData.durationUnit,
     };
 
     setSubmitting(true);
@@ -236,12 +270,13 @@ export default function BillingFrequencyMasterPage() {
     }
   };
 
-  const tableHeaders = ["Billing Frequency", "Description", "Status", "Actions"];
-  const tableColumns = ["billingFrequencyName", "description", "status", "actions"];
+  const tableHeaders = ["Billing Frequency", "Duration", "Description", "Status", "Actions"];
+  const tableColumns = ["billingFrequencyName", "duration", "description", "status", "actions"];
 
   const tableRows = useMemo(() => {
     return paginatedItems.map((item) => ({
       billingFrequencyName: <span className="font-semibold text-slate-900">{item.billingFrequencyName}</span>,
+      duration: <span className="whitespace-nowrap text-sm text-slate-700">{formatDuration(item.durationValue, item.durationUnit)}</span>,
       description: <span className="block max-w-lg truncate text-xs text-slate-500">{item.description || "—"}</span>,
       status: <StatusBadge label={item.status} size="sm" />,
       actions: (
@@ -370,7 +405,7 @@ export default function BillingFrequencyMasterPage() {
         title={editingItem ? "Edit Billing Frequency" : "Add Billing Frequency"}
         subtitle={
           editingItem
-            ? "Update the name or description of this billing frequency."
+            ? "Update the name, duration or description of this billing frequency."
             : "Create a new billing frequency for use across billing configurations."
         }
         size="md"
@@ -396,6 +431,45 @@ export default function BillingFrequencyMasterPage() {
             maxLength={NAME_MAX_LENGTH}
             error={formErrors.billingFrequencyName}
           />
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <FormInput
+              label="Duration Value"
+              name="durationValue"
+              type="number"
+              min={1}
+              step={1}
+              inputMode="numeric"
+              value={formData.durationValue}
+              onChange={(e) => setFormData({ ...formData, durationValue: e.target.value })}
+              placeholder="e.g. 2"
+              requiredMark
+              error={formErrors.durationValue}
+            />
+
+            <div className="space-y-1">
+              <label htmlFor="durationUnit" className="text-sm font-medium text-gray-700">
+                Duration Unit<span className="ml-1 text-red-500">*</span>
+              </label>
+              <select
+                id="durationUnit"
+                name="durationUnit"
+                value={formData.durationUnit}
+                onChange={(e) => setFormData({ ...formData, durationUnit: e.target.value })}
+                aria-invalid={Boolean(formErrors.durationUnit)}
+                className={`w-full rounded-lg border bg-white px-4 py-2 pr-8 text-sm shadow-sm outline-none transition focus:border-[#0A0082] focus:ring-2 focus:ring-[#0A0082]/20 ${formErrors.durationUnit ? "border-red-300 focus:border-red-500 focus:ring-red-500/20" : "border-gray-300"
+                  }`}
+              >
+                <option value="">Select unit</option>
+                {DURATION_UNITS.map((u) => (
+                  <option key={u.value} value={u.value}>
+                    {u.plural}
+                  </option>
+                ))}
+              </select>
+              {formErrors.durationUnit ? <p className="text-xs text-red-500">{formErrors.durationUnit}</p> : null}
+            </div>
+          </div>
 
           <div className="space-y-1">
             <label className="text-sm font-medium text-gray-700">Description</label>
@@ -435,6 +509,12 @@ export default function BillingFrequencyMasterPage() {
             <div className="grid grid-cols-3 py-3 gap-2">
               <span className="font-semibold text-slate-500">Billing Frequency Name</span>
               <span className="col-span-2 font-medium text-slate-800">{viewingItem.billingFrequencyName}</span>
+            </div>
+            <div className="grid grid-cols-3 py-3 gap-2">
+              <span className="font-semibold text-slate-500">Duration</span>
+              <span className="col-span-2 font-medium text-slate-800">
+                {formatDuration(viewingItem.durationValue, viewingItem.durationUnit)}
+              </span>
             </div>
             <div className="grid grid-cols-3 py-3 gap-2">
               <span className="font-semibold text-slate-500">Description</span>

@@ -65,6 +65,8 @@ import { getTaxCalculation } from "../services/taxCalculationService";
 import { getBillingOccurrence } from "../services/billingOccurrenceService";
 import InvoiceDocument from "../components/invoice/InvoiceDocument";
 import InvoicePaymentBalance from "../components/payments/InvoicePaymentBalance";
+import { InvoiceTaxReviewPanel, InvoiceSettlementPanel } from "../components/tax/InvoiceTaxPanels";
+import { reviewIssues } from "../services/taxComplianceService";
 import { InvoiceReminderPanel, useReminderRoles } from "../components/reminders/ReminderUI";
 import { RECORD_LOCK_ACTION, RECORD_LOCK_RESOURCE } from "../services/recordLockService";
 import useRecordLock from "../hooks/useRecordLock";
@@ -148,6 +150,11 @@ export default function InvoiceDetail() {
   const isFromTaxCalculation = source === "tax-calculation";
 
   const [invoice, setInvoice] = useState(null);
+  // Backend GST review (from InvoiceTaxReviewPanel), shown on the invoice document when present.
+  const [gstReview, setGstReview] = useState(null);
+  const approveIssues = reviewIssues(gstReview);
+  // Approving without any GST determination needs an explicit acknowledgement (the backend allows it by design).
+  const [noGstAcknowledged, setNoGstAcknowledged] = useState(false);
   const [taxCalc, setTaxCalc] = useState(location.state?.taxCalculation || null);
   const [snapshotData, setSnapshotData] = useState(
     location.state?.config || location.state?.snapshotData || null
@@ -943,6 +950,14 @@ export default function InvoiceDetail() {
       ) : (
       <>
 
+      {/* GST determination + expected TDS (informational), then the bank + TDS settlement once the invoice is sent. Finance roles only. */}
+      {invoice?.invoiceId && (
+        <InvoiceTaxReviewPanel invoiceId={invoice.invoiceId} onLoaded={setGstReview} clientId={invoice.clientId || null} invoiceDate={invoice.invoiceDate || null} />
+      )}
+      {invoice?.invoiceId && (invoice?.invoiceStatus === "SENT" || deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT) && (
+        <InvoiceSettlementPanel invoiceId={invoice.invoiceId} />
+      )}
+
       {/* Correction Section (Phase 2B & Phase 2C Non-Financial Correction) */}
       {invoice?.invoiceStatus === "REJECTED" && (
         <div
@@ -1376,6 +1391,7 @@ export default function InvoiceDetail() {
         deliveryState={deliveryState}
         presentation="card"
         showStatus={false}
+        gstReview={gstReview}
       />
 
       {/* Authoritative Record Notice */}
@@ -1459,6 +1475,46 @@ export default function InvoiceDetail() {
               </span>
             </div>
           </div>
+          {/* Tax data guard (Finance roles only load the review; others see the dialog unchanged). */}
+          {gstReview?.gst && !gstReview.consistent && approveIssues.taxMismatch && (
+            <p role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800" data-testid="approve-tax-mismatch">
+              The invoice&apos;s tax does not match the GST determination ({approveIssues.taxIssues.join(" ") || "see GST & Expected TDS"}). The backend
+              refuses this approval — recalculate the invoice&apos;s tax and resubmit it.
+            </p>
+          )}
+          {gstReview?.gst && !gstReview.consistent && approveIssues.prerequisiteIssues.length > 0 && (
+            <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="approve-prerequisites">
+              The tax is correct, but the backend refuses this approval until this is resolved: {approveIssues.prerequisiteIssues.join(" ")}
+            </p>
+          )}
+          {gstReview?.gst && !gstReview.consistent && approveIssues.unknownIssues.length > 0 && (
+            <p role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800" data-testid="approve-review-issues">
+              The backend refuses this approval: {approveIssues.unknownIssues.join(" ")} Re-run the GST review under GST &amp; Expected TDS for the current reason.
+            </p>
+          )}
+          {gstReview?.conversion && gstReview.conversion.baseCurrency !== gstReview.conversion.targetCurrency && (
+            <div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900" data-testid="approve-fx">
+              Approval freezes the conversion: 1 {gstReview.conversion.baseCurrency} = {gstReview.conversion.exchangeRate}{" "}
+              {gstReview.conversion.targetCurrency} (rate date {gstReview.conversion.rateEffectiveDate || "—"}, revision{" "}
+              {gstReview.conversion.rateRevision ?? "—"}) · taxable {formatCurrency(gstReview.conversion.taxableAmountInr, gstReview.conversion.targetCurrency)} · GST{" "}
+              {formatCurrency(gstReview.conversion.totalGstInr, gstReview.conversion.targetCurrency)}. Later rate changes never alter it.
+            </div>
+          )}
+          {gstReview && !gstReview.gst && (
+            <label className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={noGstAcknowledged}
+                onChange={(e) => setNoGstAcknowledged(e.target.checked)}
+                aria-label="Approve without GST determination"
+              />
+              <span>
+                No GST determination exists for this invoice (missing approved company registration or customer tax profile — see GST &amp; Expected TDS).
+                No GST snapshot will be frozen. I confirm the invoice&apos;s existing tax is correct.
+              </span>
+            </label>
+          )}
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
             <Button
               variant="outline"
@@ -1473,7 +1529,7 @@ export default function InvoiceDetail() {
               variant="primary"
               size="small"
               onClick={handleApprove}
-              disabled={approving}
+              disabled={approving || Boolean(gstReview?.gst && !gstReview.consistent) || Boolean(gstReview && !gstReview.gst && !noGstAcknowledged)}
               className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
             >
               {approving ? "Approving..." : "Yes, Approve Invoice"}
