@@ -70,16 +70,16 @@ const invalidateApprovalCaches = (qc, reportId) => {
   }
 };
 
-// mutate(reportId), or mutate({ reportId, lateSubmissionReason, overLimitReason }) for a report past its submission
-// deadline and/or with company card spend over the trip's spending limit.
+// mutate(reportId), or mutate({ reportId, lateSubmissionReason, overLimitReason, overBudgetReason }) for a report past its
+// submission deadline and/or with company card spend over the trip's spending limit or the cost center's budget.
 const submitArgs = (vars) => (typeof vars === "object" && vars !== null ? vars : { reportId: vars });
 
 export const useSubmitReport = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (vars) => {
-      const { reportId, lateSubmissionReason, overLimitReason } = submitArgs(vars);
-      return approvalWorkflowApi.submit(reportId, lateSubmissionReason, overLimitReason).then(unwrap);
+      const { reportId, lateSubmissionReason, overLimitReason, overBudgetReason } = submitArgs(vars);
+      return approvalWorkflowApi.submit(reportId, lateSubmissionReason, overLimitReason, overBudgetReason).then(unwrap);
     },
     onSuccess: (_data, vars) => invalidateApprovalCaches(qc, submitArgs(vars).reportId),
   });

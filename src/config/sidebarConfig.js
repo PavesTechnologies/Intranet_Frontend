@@ -322,6 +322,7 @@ export const XMS_SUBMENU = [
       { label: "Currency Management", to: "/expense-management/masters/currency-management" },
       { label: "Tax Configuration",   to: "/expense-management/masters/tax-configuration" },
       { label: "Card Configuration",  to: "/expense-management/masters/card-configuration" },
+      { label: "Budget Allocation",   to: "/expense-management/masters/budget-allocation" },
     ],
   },
   {

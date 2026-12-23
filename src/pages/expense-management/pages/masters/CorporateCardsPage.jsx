@@ -73,11 +73,15 @@ import {
   tripTitle,
   withoutReference,
 } from "@/pages/expense-management/api/corporateCardApi";
+import { costCenterLabel, useCostCenterDepartments } from "@/pages/expense-management/api/costCenterDepartments";
 import {
   assignForRequest,
   cardChoices,
+  bestMatchId,
+  cardCostCenter,
   cardsHeldByRequester,
   CHOICE,
+  FIT,
   defaultCardId,
   defaultDates,
   defaultSpendLimit,
@@ -134,6 +138,7 @@ const emptyCardForm = {
 /** Where a card's spend is charged, as one short line for the card list. */
 const cardCostCenterText = (card) => {
   const cc = card.costCenter;
+  if (cc?.costCenterId && cc?.source !== "HOME") return `Cost center: ${[cc.costCenterCode, cc.costCenterName].filter(Boolean).join(" · ")}`;
   if (card.cardType === "INDIVIDUAL" || cc?.source === "HOME") return "Cost center: cardholder's home cost center";
   if (cc?.costCenterId) return `Cost center: ${[cc.costCenterCode, cc.costCenterName].filter(Boolean).join(" · ")}`;
   return "Cost center: the trip's cost center";
@@ -3075,17 +3080,18 @@ export function CardFormModal({ card, onClose, onSaved }) {
   };
 
   // The card's saved cost center stays selectable even if it has since been made inactive.
+  const ccDepartments = useCostCenterDepartments();
   const costCenterOptions = useMemo(() => {
     const options = costCenters.map((c) => ({
       value: c.costCenterId,
-      label: [c.costCenterCode, c.costCenterName].filter(Boolean).join(" · "),
+      label: costCenterLabel(c, ccDepartments[c.costCenterId]),
     }));
     const saved = card?.costCenter;
     if (saved?.costCenterId && saved.source === "CARD" && !options.some((o) => o.value === saved.costCenterId)) {
       options.push({ value: saved.costCenterId, label: `${[saved.costCenterCode, saved.costCenterName].filter(Boolean).join(" · ")} (inactive)` });
     }
     return options;
-  }, [costCenters, card]);
+  }, [costCenters, card, ccDepartments]);
 
   const set = (name, value) => {
     setForm((prev) => ({ ...prev, [name]: value }));
@@ -3117,7 +3123,7 @@ export function CardFormModal({ card, onClose, onSaved }) {
       creditLimit: form.creditLimit ? Number(form.creditLimit) : null,
       notes: form.notes.trim() || null,
       // Only a pooled card carries its own cost center; a named card bills the cardholder's home cost center.
-      costCenterId: form.cardType === "SHARED_POOL" ? form.costCenterId || null : null,
+      costCenterId: form.costCenterId || null,
       cardProfileId: form.cardProfileId || null,
     };
     try {
@@ -3209,25 +3215,20 @@ export function CardFormModal({ card, onClose, onSaved }) {
           <FormSelect label="Billing currency (optional)" name="currencyId" value={form.currencyId} onChange={onInput} anchorOptions
             placeholder="Select currency" disabled={submitting || fromProfile}
             options={[{ value: "", label: "Not set" }, ...currencies.map((c) => ({ value: c.currencyId, label: `${c.currencyCode} · ${c.currencyName}` }))]} />
-          {form.cardType === "SHARED_POOL" ? (
-            <div>
-              <FormSelect label="Cost center (optional)" name="costCenterId" value={form.costCenterId} onChange={onInput} anchorOptions
-                placeholder="Select cost center" disabled={submitting}
-                options={[{ value: "", label: "The trip's cost center" }, ...costCenterOptions]} />
-              <p className="mt-1 text-xs text-gray-500">
-                {form.costCenterId
-                  ? "Every expense on this card bills this cost center, e.g. a Marketing Events card always bills Marketing."
+          <div>
+            <FormSelect label="Cost center (optional)" name="costCenterId" value={form.costCenterId} onChange={onInput} anchorOptions
+              placeholder="Select cost center" disabled={submitting}
+              options={[{ value: "", label: form.cardType === "INDIVIDUAL" ? "Cardholder's department" : "The trip's cost center" }, ...costCenterOptions]} />
+            <p className="mt-1 text-xs text-gray-500">
+              {form.costCenterId
+                ? form.cardType === "INDIVIDUAL"
+                  ? "The department this named card belongs to; its spend bills this cost center."
+                  : "Every expense on this card bills this cost center, e.g. a Marketing Events card always bills Marketing."
+                : form.cardType === "INDIVIDUAL"
+                  ? "Not set: spend bills the cardholder's home cost center (their department's)."
                   : "Not set: each expense bills the cost center of the trip the card is issued for."}
-              </p>
-            </div>
-          ) : (
-            <div>
-              <p className="mb-1.5 text-sm font-medium text-gray-700">Cost center</p>
-              <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600">
-                A named card bills the cardholder's home cost center (their department's) automatically.
-              </p>
-            </div>
-          )}
+            </p>
+          </div>
         </div>
 
         <FormTextArea label="Notes (optional)" name="notes" value={form.notes} onChange={onInput} maxLength={500} disabled={submitting}
@@ -3478,9 +3479,12 @@ function RequestAssignModal({ request, preferCardId = null, cards, canAddCard, o
   const [submitting, setSubmitting] = useState(false);
 
   const choice = choices.find((c) => c.card.cardId === cardId) || null;
+  const fitOf = (id) => choices.find((c) => c.card.cardId === id)?.fit;
   const typedLimit = parseCardAmount(spendLimit);
   const limitChanged = request.amountNeeded != null && Number.isFinite(typedLimit) && typedLimit !== Number(request.amountNeeded);
   const usable = choices.filter((c) => c.kind !== CHOICE.BUSY);
+  const bestId = bestMatchId(choices);
+  const summary = shortlistSummary(choices);
   const name = request.employeeName || request.employeeId;
   const takingBack = choice?.kind === CHOICE.TAKE_BACK;
   const movingOwn = isRequestersOwnCard(choice, request);
@@ -3751,6 +3755,28 @@ function RequestAssignModal({ request, preferCardId = null, cards, canAddCard, o
         )}
       </form>
     </Modal>
+  );
+}
+
+/** Why a card is (or is not) a good fit for the request: its cost center and whether its limit covers the amount. */
+function CardFitNote({ card, fit, request }) {
+  if (!fit) return null;
+  const own = cardCostCenter(card);
+  const parts = [];
+  if (own) parts.push(own.costCenterCode || own.costCenterName);
+  if (fit.creditLimit !== null) parts.push(`limit ${formatCardMoney(fit.creditLimit)}`);
+  let warn = null;
+  if (fit.fit === FIT.LOW_LIMIT) {
+    warn = `limit is below the ${formatCardMoney(fit.amountNeeded)} asked for`;
+  } else if (fit.fit === FIT.OTHER_COST_CENTER) {
+    warn = `uses ${own.costCenterCode || "another cost center"}'s cards budget, not ${request.costCenterCode || "the requester's"}`;
+  }
+  if (!parts.length && !warn) return null;
+  return (
+    <span data-card-fit={fit.fit} className={`mt-0.5 block text-[11px] ${warn ? "text-amber-700" : "text-gray-500"}`}>
+      {parts.join(" · ")}
+      {warn ? `${parts.length ? " · " : ""}${warn}` : fit.amountNeeded !== null && fit.creditLimit !== null ? " · covers the amount" : ""}
+    </span>
   );
 }
 
