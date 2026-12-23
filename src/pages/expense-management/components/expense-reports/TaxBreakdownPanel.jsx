@@ -94,6 +94,8 @@ export default function TaxBreakdownPanel({
   /** A saved line's taxSource, to explain legacy lines. */
   savedTaxSource,
   savedTaxAmount,
+  /** Key of a scanned receipt that shows no tax (e.g. its id), or null. Such a bill is zero-rated, so the exempt code is preselected instead of the category default. */
+  noTaxReceiptKey = null,
 }) {
   const [options, setOptions] = useState([]);
   const [defaultCodeId, setDefaultCodeId] = useState(null);
@@ -121,6 +123,20 @@ export default function TaxBreakdownPanel({
       cancelled = true;
     };
   }, [categoryId, expenseDate]);
+
+  // A scanned bill with no tax on it: start on the zero-rated code rather than the category default (which would invent GST).
+  // Applied once per receipt and category, so the employee can still pick another code afterwards.
+  const appliedExempt = useRef(null);
+  useEffect(() => {
+    if (!noTaxReceiptKey || options.length === 0) return;
+    const key = `${noTaxReceiptKey}:${categoryId || ""}`;
+    if (appliedExempt.current === key) return;
+    const exempt = options.find((o) => o.taxType === "EXEMPT" || String(o.taxCode).toUpperCase() === "EXEMPT");
+    if (!exempt) return;
+    appliedExempt.current = key;
+    if (!value.taxCodeId && !value.override) onChange({ ...value, taxCodeId: exempt.taxCodeId });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noTaxReceiptKey, options, categoryId]);
 
   // Server preview, debounced; stale responses are dropped.
   const enteredForPreview = value.override && value.enteredTax !== "" ? Number(value.enteredTax) : null;

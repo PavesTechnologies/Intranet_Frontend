@@ -181,7 +181,11 @@ export function PolicyResultBanner({ lineStatus, policyWarnings, audience = "emp
 
   const meta = STATUS_META[status];
   const Icon = meta.icon;
-  const text = (BANNER_TEXT[audience] || BANNER_TEXT.employee)[status];
+  let text = (BANNER_TEXT[audience] || BANNER_TEXT.employee)[status];
+  // "Exceeds the recommended limit" is only true for an amount-limit rule; other warnings (missing description, backdated, ...) get a neutral line.
+  if (audience === "employee" && status === "WARNING" && !warnings.some((w) => w.ruleType === "AMOUNT_LIMIT")) {
+    text = "You can still save and submit; you may be asked to explain this when you submit.";
+  }
 
   return (
     <div className={`mb-4 rounded-lg border ${meta.border} ${meta.bg} p-3.5`}>

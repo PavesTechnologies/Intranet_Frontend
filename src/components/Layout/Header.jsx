@@ -23,7 +23,6 @@ import { APPLICATIONS, isFinanceEnabled } from "../../utils/applicationRoutes";
 
 import Modal from "../Modal/modal";
 import TourCenter from "../Tour/TourCenter";
-import GlobalSearch from "../GlobalSearch/GlobalSearch";
 
 import ExpenseNotificationBell from "../../pages/expense-management/components/notifications/NotificationBell";
 
@@ -260,10 +259,8 @@ const Header = ({ onToggleSidebar, isSidebarOpen, activeApplication }) => {
             </div>
           </div>
 
-          {/* ── Global search icon (expands on click / Ctrl+Cmd+K), sits just left of the right-hand actions ── */}
-          <div className="flex min-w-0 flex-1 justify-end">
-            <GlobalSearch />
-          </div>
+          {/* Spacer: pushes the right-hand actions to the edge */}
+          <div className="flex min-w-0 flex-1 justify-end" />
 
           {/* ── Right: application switcher + notifications + profile ── */}
           <div className="flex flex-shrink-0 items-center space-x-4">

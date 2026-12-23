@@ -27,7 +27,7 @@ const hasValue = (value) => value != null && value !== "";
 
 function Section({ icon, title, badge, children }) {
   return (
-    <div className="rounded-xl border border-gray-100 bg-gray-50/50 p-3.5 space-y-3">
+    <div className="rounded-xl border border-gray-200 bg-white p-3.5 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-gray-500">
           <span className="text-blue-700">{icon}</span>
@@ -61,23 +61,26 @@ export function LineItemTaxDetails({ lineItem, formatAmount }) {
     hasValue(tax.calculatedTaxAmount) && Math.abs(Number(tax.calculatedTaxAmount) - Number(tax.taxAmount ?? 0)) > 0.005;
   const ocrDiffers = hasValue(tax.ocrTaxAmount) && Math.abs(Number(tax.ocrTaxAmount) - Number(tax.taxAmount ?? 0)) > 0.005;
   const recoverable = Number(tax.recoverableTaxAmount) > 0;
+  // No tax charged (exempt / zero-rated): the taxable-amount, "amount entered", source and ITC lines add nothing and only confuse.
+  const noTax = !(Number(tax.taxAmount ?? lineItem.taxAmount) > 0);
+  const codeLabel = [
+    tax.taxCode || "None",
+    tax.taxType && tax.taxType !== tax.taxCode ? tax.taxType : null,
+    hasValue(tax.taxRatePercent) ? pct(tax.taxRatePercent) : null,
+  ].filter(Boolean).join(" · ");
 
   return (
     <Section icon={<Receipt size={14} />} title="Tax details" badge={<TaxStatusBadge tax={tax} />}>
       <div className="space-y-1.5">
-        <Row label="Tax code">
-          {tax.taxCode || "None"}
-          {tax.taxType ? ` · ${tax.taxType}` : ""}
-          {hasValue(tax.taxRatePercent) ? ` · ${pct(tax.taxRatePercent)}` : ""}
-        </Row>
-        {tax.taxTreatment && (
+        <Row label="Tax code">{codeLabel}</Row>
+        {!noTax && tax.taxTreatment && (
           <Row label="Amount entered">{tax.taxTreatment === "INCLUSIVE" ? "Including tax" : "Excluding tax"}</Row>
         )}
-        {hasValue(tax.taxableAmount) && <Row label="Taxable amount">{money(tax.taxableAmount)}</Row>}
+        {!noTax && hasValue(tax.taxableAmount) && <Row label="Amount before tax">{money(tax.taxableAmount)}</Row>}
         <Row label="Tax amount">{money(tax.taxAmount ?? lineItem.taxAmount)}</Row>
         {calculatedDiffers && <Row label="Tax code would give">{money(tax.calculatedTaxAmount)}</Row>}
         {ocrDiffers && <Row label="Read from the receipt">{money(tax.ocrTaxAmount)}</Row>}
-        {TAX_SOURCE_LABEL[tax.taxSource] && <Row label="Source">{TAX_SOURCE_LABEL[tax.taxSource]}</Row>}
+        {!noTax && TAX_SOURCE_LABEL[tax.taxSource] && <Row label="Source">{TAX_SOURCE_LABEL[tax.taxSource]}</Row>}
         {tax.taxOverrideReason && <Row label="Reason for the difference">{tax.taxOverrideReason}</Row>}
         {tax.supplierGstin && <Row label="Supplier GSTIN"><span className="font-mono">{tax.supplierGstin}</span></Row>}
       </div>
@@ -105,7 +108,7 @@ export function LineItemTaxDetails({ lineItem, formatAmount }) {
         </div>
       )}
 
-      {(recoverable || itc) && (
+      {!noTax && (recoverable || itc) && (
         <div className="space-y-1.5 border-t border-gray-200 pt-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Input tax credit (ITC)</span>

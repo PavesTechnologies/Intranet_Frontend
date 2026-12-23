@@ -150,11 +150,11 @@ const formatAmount = (value) =>
   (Number(value) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const DetailField = ({ icon, label, value }) => (
-  <div className="flex items-start gap-3 rounded-xl bg-gray-50 p-3">
-    <div className="mt-0.5 shrink-0 text-blue-700">{icon}</div>
+  <div className="flex items-start gap-2 py-0.5">
+    <div className="mt-0.5 shrink-0 text-blue-700 [&>svg]:h-3.5 [&>svg]:w-3.5">{icon}</div>
     <div className="min-w-0 flex-1">
-      <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</p>
-      <p className="mt-1 text-sm font-medium text-gray-800 break-words">{value ?? "—"}</p>
+      <p className="text-[10px] font-medium uppercase tracking-wide text-gray-400">{label}</p>
+      <p className="mt-0.5 text-[13px] font-medium leading-snug text-gray-800 break-words">{value ?? "—"}</p>
     </div>
   </div>
 );
@@ -490,7 +490,7 @@ export default function ExpenseReportDetailPage() {
     [currencies]
   );
   const categoryOptions = useMemo(
-    () => categories.map((c) => ({ value: c.categoryId, label: `${c.categoryCode} - ${c.categoryName}` })),
+    () => categories.map((c) => ({ value: c.categoryId, label: c.categoryName })),
     [categories]
   );
 
@@ -889,7 +889,9 @@ export default function ExpenseReportDetailPage() {
       type: typeBadge(true),
       date: formatDate(row.expenseDate),
       costCenter: <span className="text-xs text-gray-700">{row.costCenterName || "—"}</span>,
-      policy: <span className="text-xs text-gray-400">—</span>,
+      // Supplementary claims carry no policy results of their own (the backend does not evaluate them), so they show
+      // the same neutral Active badge as a clean expense instead of a blank dash.
+      policy: <PolicyStatusBadge lineStatus="ACTIVE" policyWarnings={[]} />,
       amount: (
         <div className="whitespace-nowrap text-left">
           {/* Net here; the total (net + GST) is in the next column. */}
@@ -1307,15 +1309,15 @@ export default function ExpenseReportDetailPage() {
                 </div>
               </div>
               {canManage && isReportEditable && (
-                <Button variant="primary" size="small" onClick={openAddLineItem} className="shadow-sm">
+                <Button variant="primary" size="small" onClick={openAddLineItem} className="shrink-0 whitespace-nowrap shadow-sm">
                   <Plus size={14} />
                   Add Line Item
                 </Button>
               )}
               {canManage && !isReportEditable && suppEligible && suppClaims.some((c) => c.status !== "CANCELLED") && (
-                <Button variant="primary" size="small" onClick={() => setSuppAddOpen(true)} className="shadow-sm">
+                <Button variant="primary" size="small" onClick={() => setSuppAddOpen(true)} className="shrink-0 whitespace-nowrap shadow-sm">
                   <Plus size={14} />
-                  Add Supplementary Expense
+                  Add Supplementary
                 </Button>
               )}
             </div>
@@ -1673,11 +1675,11 @@ export default function ExpenseReportDetailPage() {
 
             {/* Right Column (50%): Form/Details */}
             <div className="w-1/2 bg-white flex flex-col min-h-0">
-              <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+              <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
                 {lineItemToView && (
                   <>
                     <PolicyResultBanner lineStatus={lineItemToView.lineStatus} policyWarnings={lineItemToView.policyWarnings} />
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-3 gap-x-4 gap-y-3 rounded-xl border border-gray-200 bg-white p-3.5">
                       <DetailField icon={<Layers size={15} />} label="Category" value={lineItemToView.categoryName || "—"} />
                       <DetailField icon={<Calendar size={15} />} label="Expense Date" value={formatDate(lineItemToView.expenseDate)} />
                       <DetailField icon={<Briefcase size={15} />} label="Merchant" value={lineItemToView.merchantName || "—"} />
@@ -1686,16 +1688,16 @@ export default function ExpenseReportDetailPage() {
                         <DetailField icon={<CreditCard size={15} />} label="Paid with" value={paymentMethodText(lineItemToView)} />
                       </div>
 
-                      <div className="col-span-2 grid grid-cols-3 gap-3 bg-gray-50/50 p-3.5 rounded-xl border border-gray-100">
+                      <div className="col-span-3 grid grid-cols-3 gap-x-4 border-t border-gray-100 pt-3">
                         <div>
                           <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider block">Amount</span>
-                          <span className="text-sm font-semibold font-mono text-gray-800">
+                          <span className="text-[13px] font-semibold font-mono text-gray-800">
                             {formatAmount(lineItemToView.amount)} {lineItemToView.currencyCode}
                           </span>
                         </div>
                         <div>
                           <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider block">GST (Tax)</span>
-                          <span className="text-sm font-semibold font-mono text-amber-600">
+                          <span className="text-[13px] font-semibold font-mono text-amber-600">
                             {formatAmount(lineItemToView.taxAmount)} {lineItemToView.currencyCode}
                           </span>
                           {/* The saved breakdown (CGST / SGST / IGST / cess), as calculated or as Finance adjusted it. */}
@@ -1713,7 +1715,7 @@ export default function ExpenseReportDetailPage() {
                         </div>
                         <div>
                           <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider block">Net Amount</span>
-                          <span className="text-sm font-semibold font-mono text-emerald-700">
+                          <span className="text-[13px] font-semibold font-mono text-emerald-700">
                             {formatAmount(lineItemToView.netAmount)} {lineItemToView.currencyCode}
                           </span>
                         </div>
@@ -1735,16 +1737,16 @@ export default function ExpenseReportDetailPage() {
                       />
                       <DetailField icon={<Briefcase size={15} />} label="Client Billable?" value={lineItemToView.clientBillable ? "Yes" : "No"} />
                       {lineItemToView.clientBillable && (
-                        <div className="col-span-2">
+                        <div className="col-span-3">
                           <DetailField icon={<Briefcase size={15} />} label="Client" value={lineItemToView.resolvedClientName || "—"} />
                         </div>
                       )}
                       {lineItemToView.clientBillable && (
-                        <div className="col-span-2">
+                        <div className="col-span-3">
                           <DetailField icon={<Briefcase size={15} />} label="Project" value={lineItemToView.projectName || "—"} />
                         </div>
                       )}
-                      <div className="col-span-2">
+                      <div className="col-span-3">
                         <DetailField icon={<FileText size={15} />} label="Description" value={lineItemToView.description || "—"} />
                       </div>
                     </div>
