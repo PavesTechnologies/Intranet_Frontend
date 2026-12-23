@@ -42,21 +42,21 @@ const normalizeViolations = (line) => {
   return [];
 };
 
-// One info card: a light header strip with the title, then its fields.
+// One compact info card: a small title row, then its fields (same look as the Finance review panel).
 const Section = ({ icon, title, children }) => (
-  <section className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-    <header className="flex items-center gap-2 border-b border-gray-100 bg-gray-50 px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-gray-600">
+  <div className="rounded-xl border border-gray-200 bg-white p-3">
+    <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-gray-800">
       {icon}
       {title}
-    </header>
-    <div className="p-4">{children}</div>
-  </section>
+    </div>
+    {children}
+  </div>
 );
 
 const Field = ({ label, value }) => (
   <div className="min-w-0">
-    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{label}</p>
-    <div className="mt-1 break-words text-sm text-gray-900">{value ?? "—"}</div>
+    <p className="text-[10px] font-medium uppercase tracking-wide text-gray-400">{label}</p>
+    <div className="mt-0.5 break-words text-[13px] font-medium text-gray-800">{value ?? "—"}</div>
   </div>
 );
 
@@ -248,7 +248,7 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col md:w-[58%]">
-          <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
+          <div className="flex-1 space-y-3 overflow-y-auto p-3 sm:p-4">
             {lineItems.length > 1 && (
               <Section icon={<Layers className="h-4 w-4 text-gray-400" />} title={`Line Items (${lineItems.length})`}>
                 <div className="space-y-1.5">
@@ -289,14 +289,14 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
             )}
 
             <Section icon={<User className="h-4 w-4 text-gray-400" />} title="Employee Information">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-2 gap-x-3 gap-y-2">
                 <Field label="Employee" value={<EmployeeLabel employeeId={employeeId} />} />
                 <Field label="Report ID" value={reportNumber} />
                 <Field label="Submitted" value={formatDate(submittedAt)} />
                 <Field label="Cost Center" value={costCenterName} />
               </div>
               {businessPurpose && (
-                <div className="mt-3 border-t border-gray-100 pt-3">
+                <div className="mt-2 border-t border-gray-100 pt-2">
                   <Field label="Business Purpose" value={businessPurpose} />
                 </div>
               )}
@@ -312,7 +312,7 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
             {selectedLine ? (
               <>
                 <Section icon={<FileText className="h-4 w-4 text-gray-400" />} title="Expense Information">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-2">
                     <Field label="Merchant" value={selectedLine.merchantName} />
                     <Field label="Category" value={selectedLine.categoryName} />
                     <Field label="Paid with" value={paymentMethodText(selectedLine)} />
@@ -323,7 +323,7 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
                     />
                   </div>
                   {selectedLine.description && (
-                    <div className="mt-3 border-t border-gray-100 pt-3">
+                    <div className="mt-2 border-t border-gray-100 pt-2">
                       <Field label="Description" value={selectedLine.description} />
                     </div>
                   )}
@@ -353,7 +353,7 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
                       )}
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4">
                       <Field label="Gross Amount" value={formatMoney(selectedLine.amount, selectedLine.currencyCode)} />
                       {selectedLine.taxAmount != null && (
                         <div>
