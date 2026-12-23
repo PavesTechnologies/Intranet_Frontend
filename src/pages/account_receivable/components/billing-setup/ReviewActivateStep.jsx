@@ -1411,6 +1411,7 @@ export default function ReviewActivateStep({ wizardData, data, onEditStep, leadi
                 : []),
               { label: "Payment Terms", value: controls.paymentTermName || controls.paymentTerms || controls.paymentTermId || "—" },
               { label: "Tax Region", value: controls.taxRegionName || controls.taxRegionId || "—" },
+              { label: "Project SAC", value: controls.sacCode || "Customer / company default" },
               { label: "Expense Billing Eligibility", value: controls.expenseBillingEligible ? "Eligible" : "Not Eligible" },
             ]}
           />

@@ -10,7 +10,8 @@ import {
   ArrowDown,
   ChevronLeft,
   ChevronRight,
-  Info
+  Info,
+  RotateCcw,
 } from "lucide-react";
 
 import PageHeader from "../../../components/ui/PageHeader";
@@ -27,15 +28,25 @@ import Modal from "../../../components/Modal/modal";
 import ConfirmationModal from "../../../components/confirmation_modal/ConfirmationModal";
 import ActionMenu from "../components/common/ActionMenu";
 import { showStatusToast } from "../../../components/toastfy/toast";
+import {
+  CURRENCY_LIMITS,
+  getCurrencyMasterRecords,
+  createCurrency,
+  updateCurrency,
+  deactivateCurrency,
+  reactivateCurrency,
+  getCurrencyApiErrorMessage,
+} from "../services/currencyService";
 
 const LOCAL_STORAGE_PREFIX = "ar_configurations_";
 
 // Tax Region, Payment Terms, Billing Frequency, and Billing Type are now
 // fully API-driven, dedicated pages under the Master Data Hub
-// (see src/pages/account_receivable/pages/master-data/). Proportion Rule and
-// Currency have no backend yet, so this page remains their local, mock/
-// localStorage-backed tool until real endpoints exist for them — per
-// instruction, no mock data or invented endpoints are added for them here.
+// (see src/pages/account_receivable/pages/master-data/).
+// Currency is backed by /api/currency (see API_MASTERS below): create, edit,
+// deactivate (DELETE) and reactivate go to the backend, which is the list the
+// exchange-rate and billing screens read. Proportion Rule has no backend yet
+// and stays localStorage-backed.
 const MASTERS = [
   { id: "currency", label: "Currency Master" },
 ];
@@ -64,21 +75,36 @@ const MASTER_SCHEMAS = {
   },
   currency: {
     title: "Currency Master",
+    // Mirrors CurrencyRequestDto. Status is shown but not edited in the form:
+    // it changes only through Deactivate / Reactivate.
     fields: [
-      { name: "currencyCode", label: "Currency Code", type: "text", required: true },
-      { name: "currencyName", label: "Currency Name", type: "text", required: true },
-      { name: "currencySymbol", label: "Currency Symbol", type: "text", required: true },
-      { name: "decimalPrecision", label: "Decimal Precision", type: "number", required: true },
-      { name: "status", label: "Status", type: "select", options: ["ACTIVE", "INACTIVE"], required: true },
+      { name: "currencyCode", label: "Currency Code", type: "text", required: true, maxLength: CURRENCY_LIMITS.code },
+      { name: "currencyName", label: "Currency Name", type: "text", required: true, maxLength: CURRENCY_LIMITS.name },
+      { name: "currencySymbol", label: "Currency Symbol", type: "text", required: false, maxLength: CURRENCY_LIMITS.symbol },
+      { name: "description", label: "Description", type: "textarea", required: false, maxLength: CURRENCY_LIMITS.description },
+      { name: "status", label: "Status", type: "select", options: ["ACTIVE", "INACTIVE"], formHidden: true },
     ],
     defaultData: {
       currencyCode: "",
       currencyName: "",
       currencySymbol: "",
-      decimalPrecision: "2",
-      status: "ACTIVE",
+      description: "",
     }
   }
+};
+
+// Masters saved through the backend instead of localStorage.
+const API_MASTERS = {
+  currency: {
+    noun: "Currency",
+    idOf: (item) => item.currencyId,
+    list: getCurrencyMasterRecords,
+    create: createCurrency,
+    update: updateCurrency,
+    deactivate: deactivateCurrency,
+    reactivate: reactivateCurrency,
+    errorMessage: getCurrencyApiErrorMessage,
+  },
 };
 
 const SEED_DATA = {
@@ -104,32 +130,6 @@ const SEED_DATA = {
       effectiveTo: "",
     }
   ],
-  currency: [
-    {
-      id: "cur-1",
-      currencyCode: "INR",
-      currencyName: "Indian Rupee",
-      currencySymbol: "₹",
-      decimalPrecision: 2,
-      status: "ACTIVE",
-    },
-    {
-      id: "cur-2",
-      currencyCode: "USD",
-      currencyName: "United States Dollar",
-      currencySymbol: "$",
-      decimalPrecision: 2,
-      status: "ACTIVE",
-    },
-    {
-      id: "cur-3",
-      currencyCode: "EUR",
-      currencyName: "Euro",
-      currencySymbol: "€",
-      decimalPrecision: 2,
-      status: "ACTIVE",
-    }
-  ]
 };
 
 export default function Configurations() {
@@ -167,9 +167,32 @@ export default function Configurations() {
   const [deleting, setDeleting] = useState(false);
 
   const activeSchema = useMemo(() => MASTER_SCHEMAS[selectedMaster], [selectedMaster]);
+  const apiMaster = API_MASTERS[selectedMaster] || null;
+  const formFields = useMemo(() => (activeSchema?.fields || []).filter((f) => !f.formHidden), [activeSchema]);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [reactivatingId, setReactivatingId] = useState(null);
+
+  // Backend-backed masters: the list is the server's, with a row `id` the table and actions use.
+  const loadApiData = async (master) => {
+    setLoading(true);
+    try {
+      const list = await master.list();
+      setItems(list.map((r) => ({ ...r, id: master.idOf(r) })));
+    } catch (e) {
+      setItems([]);
+      showStatusToast(master.errorMessage(e, `Failed to load ${master.noun.toLowerCase()} records.`), "error");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   // Load items from local storage or seed them
   const loadData = () => {
+    if (apiMaster) {
+      loadApiData(apiMaster);
+      return;
+    }
     setLoading(true);
     try {
       const storageKey = LOCAL_STORAGE_PREFIX + selectedMaster;
@@ -309,9 +332,23 @@ export default function Configurations() {
     setIsViewOpen(true);
   };
 
-  // Deletion logic
-  const handleConfirmDelete = () => {
+  // Deletion logic (backend masters: DELETE deactivates; the record stays and can be reactivated)
+  const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
+    if (apiMaster) {
+      setDeleting(true);
+      try {
+        await apiMaster.deactivate(deleteTarget.id);
+        showStatusToast(`${apiMaster.noun} deactivated.`, "success");
+        setDeleteTarget(null);
+        await loadApiData(apiMaster);
+      } catch (e) {
+        showStatusToast(apiMaster.errorMessage(e, `Failed to deactivate ${apiMaster.noun.toLowerCase()}.`), "error");
+      } finally {
+        setDeleting(false);
+      }
+      return;
+    }
     setDeleting(true);
     setTimeout(() => {
       const newItems = items.filter((i) => i.id !== deleteTarget.id);
@@ -322,13 +359,29 @@ export default function Configurations() {
     }, 400);
   };
 
+  const handleReactivate = async (item) => {
+    if (!apiMaster) return;
+    setReactivatingId(item.id);
+    try {
+      await apiMaster.reactivate(item.id);
+      showStatusToast(`${apiMaster.noun} reactivated.`, "success");
+      await loadApiData(apiMaster);
+    } catch (e) {
+      showStatusToast(apiMaster.errorMessage(e, `Failed to reactivate ${apiMaster.noun.toLowerCase()}.`), "error");
+    } finally {
+      setReactivatingId(null);
+    }
+  };
+
   // Form Validation
   const validateForm = () => {
     const errors = {};
-    (activeSchema?.fields || []).forEach((field) => {
+    formFields.forEach((field) => {
       const val = formData[field.name];
       if (field.required && (val === undefined || val === null || String(val).trim() === "")) {
         errors[field.name] = `${field.label} is required`;
+      } else if (field.maxLength && String(val ?? "").trim().length > field.maxLength) {
+        errors[field.name] = `${field.label} cannot exceed ${field.maxLength} characters`;
       }
     });
 
@@ -344,9 +397,30 @@ export default function Configurations() {
   };
 
   // Submit create or edit form
-  const handleSubmitForm = (e) => {
+  const handleSubmitForm = async (e) => {
     e.preventDefault();
-    if (!validateForm()) return;
+    if (submitting || !validateForm()) return;
+
+    if (apiMaster) {
+      setSubmitting(true);
+      try {
+        if (editingItem) {
+          await apiMaster.update(editingItem.id, formData);
+          showStatusToast(`${apiMaster.noun} updated successfully.`, "success");
+        } else {
+          await apiMaster.create(formData);
+          showStatusToast(`${apiMaster.noun} created successfully.`, "success");
+        }
+        setIsFormOpen(false);
+        await loadApiData(apiMaster);
+      } catch (err) {
+        // Keep the form open with what was typed; show the backend's reason.
+        showStatusToast(apiMaster.errorMessage(err, `Failed to save ${apiMaster.noun.toLowerCase()}.`), "error");
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
 
     if (editingItem) {
       // Edit mode
@@ -436,12 +510,31 @@ export default function Configurations() {
                 icon: <Pencil className="h-4 w-4 text-slate-600" />,
                 onClick: () => handleOpenEditModal(item),
               },
-              {
-                label: "Delete",
-                icon: <Trash2 className="h-4 w-4 text-rose-600" />,
-                danger: true,
-                onClick: () => setDeleteTarget(item),
-              },
+              ...(apiMaster
+                ? [
+                    {
+                      label: "Deactivate",
+                      icon: <Trash2 className="h-4 w-4 text-rose-600" />,
+                      danger: true,
+                      hidden: item.status === "INACTIVE",
+                      onClick: () => setDeleteTarget(item),
+                    },
+                    {
+                      label: "Reactivate",
+                      icon: <RotateCcw className="h-4 w-4 text-emerald-600" />,
+                      hidden: item.status !== "INACTIVE",
+                      disabled: reactivatingId === item.id,
+                      onClick: () => handleReactivate(item),
+                    },
+                  ]
+                : [
+                    {
+                      label: "Delete",
+                      icon: <Trash2 className="h-4 w-4 text-rose-600" />,
+                      danger: true,
+                      onClick: () => setDeleteTarget(item),
+                    },
+                  ]),
             ]}
           />
         </div>
@@ -449,14 +542,15 @@ export default function Configurations() {
 
       return rowObj;
     });
-  }, [paginatedItems, activeSchema]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paginatedItems, activeSchema, apiMaster, reactivatingId]);
 
   return (
     <div className="w-full space-y-6">
       {/* Page Header */}
       <PageHeader
         title="Configurations"
-        subtitle="Local configuration for masters pending backend integration (Currency)"
+        subtitle="Currency master: the currencies offered across AR, billing and exchange rates"
         actions={
           <div className="flex items-center gap-3">
             <Button
@@ -655,6 +749,8 @@ export default function Configurations() {
             <Button
               type="button"
               onClick={handleSubmitForm}
+              loading={submitting}
+              loadingText="Saving..."
               className="bg-[#0A0082] text-white hover:bg-[#0A0082]/90 shadow-sm"
             >
               {editingItem ? "Update Record" : "Create Record"}
@@ -664,7 +760,7 @@ export default function Configurations() {
       >
         <form onSubmit={handleSubmitForm} className="space-y-4 pt-1">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {activeSchema.fields.map((field) => {
+            {formFields.map((field) => {
               if (field.type === "select") {
                 return (
                   <FormSelect
@@ -691,6 +787,7 @@ export default function Configurations() {
                       value={formData[field.name] || ""}
                       onChange={(e) => setFormData({ ...formData, [field.name]: e.target.value })}
                       placeholder={`Enter ${field.label.toLowerCase()}`}
+                      maxLength={field.maxLength}
                       className={`w-full rounded-lg border px-3 py-2 text-sm text-slate-700 placeholder-slate-400 outline-none transition focus:border-[#0A0082] focus:ring-2 focus:ring-[#0A0082]/20 ${formErrors[field.name] ? "border-red-300 focus:border-red-500" : "border-slate-300"
                         }`}
                       rows={3}
@@ -713,6 +810,7 @@ export default function Configurations() {
                   placeholder={`Enter ${field.label.toLowerCase()}`}
                   requiredMark={field.required}
                   error={formErrors[field.name]}
+                  maxLength={field.maxLength}
                   className="w-full"
                 />
               );
@@ -763,12 +861,16 @@ export default function Configurations() {
       {/* Delete Confirmation Modal */}
       <ConfirmationModal
         isOpen={Boolean(deleteTarget)}
-        onClose={() => setDeleteTarget(null)}
+        onCancel={() => setDeleteTarget(null)}
         onConfirm={handleConfirmDelete}
-        title={`Delete ${activeSchema.title} Entry`}
-        message={`Are you sure you want to delete this master record? This action cannot be undone.`}
-        confirmText="Delete"
-        confirmVariant="danger"
+        title={apiMaster ? `Deactivate ${apiMaster.noun}` : `Delete ${activeSchema.title} Entry`}
+        message={
+          apiMaster
+            ? `Deactivate ${deleteTarget?.currencyCode || "this record"}? It will no longer be offered for new rates or billing, and can be reactivated later.`
+            : `Are you sure you want to delete this master record? This action cannot be undone.`
+        }
+        confirmText={apiMaster ? "Deactivate" : "Delete"}
+        variant="danger"
         isLoading={deleting}
       />
     </div>

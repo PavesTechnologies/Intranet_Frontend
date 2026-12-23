@@ -229,6 +229,17 @@ function InvoiceMeta({ label, children }) {
  * Renders authoritative backend data with complete statutory transparency, high-fidelity letterhead,
  * line items ledger, HSN/SAC summary, and official digital authentication.
  */
+/** Labels of the backend's GstTreatment (determination by the backend, never inferred here). */
+const GST_TREATMENT_LABELS = {
+  INTRA_STATE: "Taxable Supply — Intra-state (CGST + SGST)",
+  INTER_STATE: "Taxable Supply — Inter-state (IGST)",
+  EXPORT_WITH_IGST: "Export of Services with payment of IGST",
+  EXPORT_UNDER_LUT: "Export of Services under LUT (Zero Rated)",
+  SEZ_WITH_IGST: "Supply to SEZ with payment of IGST",
+  SEZ_UNDER_LUT: "Supply to SEZ under LUT (Zero Rated)",
+  NON_TAXABLE: "Non-taxable Supply",
+};
+
 export default function InvoicePreviewDocument({
   invoice,
   snapshotId,
@@ -238,6 +249,9 @@ export default function InvoicePreviewDocument({
   companyProfile,
   presentation = "card",
   isGenerating = false,
+  // Optional backend GST review (GET /api/v1/gst/invoices/{id}/review): when present, its place of supply and GST
+  // treatment are shown instead of values inferred here, and an LUT export declaration is added under LUT.
+  gstReview = null,
 }) {
   const isPlain = presentation === "plain";
 
@@ -594,7 +608,11 @@ export default function InvoicePreviewDocument({
         : "—";
 
   // Place of Supply
+  const reviewedGst = gstReview?.gst || null;
+  // Backend conversion of a foreign-currency invoice (approved rate, INR values); none for INR invoices.
+  const fx = gstReview?.conversion && gstReview.conversion.baseCurrency !== gstReview.conversion.targetCurrency ? gstReview.conversion : null;
   const explicitPlaceOfSupply =
+    reviewedGst?.placeOfSupply ||
     invoice?.placeOfSupply ||
     invoice?.place_of_supply ||
     taxCalc?.placeOfSupply ||
@@ -775,7 +793,13 @@ export default function InvoicePreviewDocument({
       String(taxCalc?.taxRuleName || "").toLowerCase().includes("zero")
     );
 
+  const reviewedTreatment = reviewedGst?.treatment ? GST_TREATMENT_LABELS[reviewedGst.treatment] || String(reviewedGst.treatment).replace(/_/g, " ") : null;
+  const lutDeclaration =
+    reviewedGst && String(reviewedGst.treatment || "").endsWith("UNDER_LUT")
+      ? `Supply meant for ${reviewedGst.treatment.startsWith("SEZ") ? "SEZ" : "export"} under Letter of Undertaking${reviewedGst.lutReferenceNumber ? ` ${reviewedGst.lutReferenceNumber}` : ""} without payment of integrated tax (IGST).`
+      : null;
   const supplyClassification =
+    reviewedTreatment ||
     explicitSupplyClassification ||
     (isZeroRatedOrExport
       ? "Export of Services (Zero Rated)"
@@ -1472,11 +1496,25 @@ export default function InvoicePreviewDocument({
                 <div className="font-semibold text-slate-900 text-xs sm:text-[13px]">
                   Nature of Supply: {supplyClassification}
                 </div>
-                {isZeroRatedOrExport && (
+                {isZeroRatedOrExport && !reviewedGst && (
                   <div className="text-slate-500 text-[11px] pt-0.5">
                     Non-taxable export supply — 0.0% tax applicable.
                   </div>
                 )}
+                {reviewedGst?.sacCode && <div className="text-slate-500 text-[11px] pt-0.5">SAC: {reviewedGst.sacCode}</div>}
+                {fx && (
+                  <div className="text-slate-600 text-[11px] pt-1 space-y-0.5" data-testid="preview-fx">
+                    <div>
+                      Exchange rate: 1 {fx.baseCurrency} = {fx.exchangeRate} {fx.targetCurrency} (rate date {fx.rateEffectiveDate || "—"}
+                      {fx.rateSource ? `, ${fx.rateSource}` : ""})
+                    </div>
+                    <div>
+                      Taxable value {fx.targetCurrency} {formatCurrency(fx.taxableAmountInr, fx.targetCurrency)} · GST {formatCurrency(fx.totalGstInr, fx.targetCurrency)} ·
+                      Total {formatCurrency(fx.grandTotalInr, fx.targetCurrency)}
+                    </div>
+                  </div>
+                )}
+                {lutDeclaration && <div className="text-slate-700 text-[11px] pt-0.5 font-medium">{lutDeclaration}</div>}
               </div>
             </div>
 

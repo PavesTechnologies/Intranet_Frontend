@@ -1,361 +1,323 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
-import { FileMinus, FilePlus, FileText, Plus, Receipt, CalendarDays } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { FileMinus, FilePlus, Eraser, Plus, RefreshCw, CheckCircle2, XCircle, Ban } from "lucide-react";
 
 import Button from "../../../components/Button/Button";
-import Modal from "../../../components/Modal/modal";
-import FormInput from "../../../components/forms/FormInput";
-import FormSelect from "../../../components/forms/FormSelect";
-import FormTextArea from "../../../components/forms/FormTextArea";
-import FormDatePicker from "../../../components/forms/FormDatePicker";
 import SearchInput from "../../../components/filter/Searchbar";
-import Pagination from "../../../components/Pagination/pagination";
-import StatusBadge from "../../../components/status/statusbadge";
 import { showStatusToast } from "../../../components/toastfy/toast";
-import { ConsoleHeader, StatTile, StatTileGrid, RegisterCard, Segmented } from "../components/receivables/ConsoleUI";
-import ARClearFiltersButton from "../components/common/ARClearFiltersButton";
+import { ConsoleHeader, RegisterCard, Segmented, StatTile, StatTileGrid } from "../components/receivables/ConsoleUI";
+import { FilterSelect, NumberedPagination } from "../components/receivables/ReceivablesWidgets";
 import ARTable from "../components/common/ARTable";
-import ActionMenu from "../components/common/ActionMenu";
-import ARFeaturePending from "../components/common/ARFeaturePending";
-import SearchableSelect from "../components/common/SearchableSelect";
-import useContractList from "../hooks/useContractList";
-import useOutstandingReceivables, { receivableOptionLabel } from "../hooks/useOutstandingReceivables";
-import { formatCurrency, formatDisplayDate } from "../utils/format";
-import { getArApiErrorMessage } from "../utils/apiAvailability";
+import ARClearFiltersButton from "../components/common/ARClearFiltersButton";
+import { ErrorBanner, SidePanel, StatusPill } from "../components/inbox/InboxUI";
+import useInboxRoles from "../components/inbox/useInboxRoles";
+import { useReportQuery } from "../components/reporting/useReporting";
+import { ReasonDialog } from "../components/payments/PaymentUI";
+import { TaxFormDialog, DetailList } from "../components/tax/TaxUI";
+import useOutstandingReceivables from "../hooks/useOutstandingReceivables";
+import { formatCurrency, formatDisplayDate, formatDisplayDateTime } from "../utils/format";
+import { getErrorMessage } from "../services/incomingEmailService";
+import { newIdempotencyKey } from "../services/paymentTrackingService";
+import { todayIso } from "../services/receivablesReportingService";
 import {
-  getAdjustmentNotes,
-  createAdjustmentNote,
-  ADJUSTMENT_NOTES_ENDPOINT,
-  NOTE_TYPES,
-  NOTE_REASONS,
-  NOTE_REASON_LABELS,
-} from "../services/adjustmentNoteService";
-import { toLocalIsoDate } from "../services/receivableService";
+  ADJUSTMENT_TYPES,
+  ADJUSTMENT_TYPE_LABELS,
+  ADJUSTMENT_STATUSES,
+  ADJUSTMENT_STATUS_LABELS,
+  ADJUSTMENT_STATUS_TONE,
+  gstBasisLabel,
+  listAdjustments,
+  createAdjustment,
+  approveAdjustment,
+  rejectAdjustment,
+  cancelAdjustment,
+} from "../services/receivableAdjustmentService";
 
-const PAGE_SIZE = 10;
-const ALL = "ALL";
-const TYPE_LABELS = { CREDIT: "Credit Note", DEBIT: "Debit Note" };
+const PAGE_SIZE = 15;
+const TYPE_ICON = { CREDIT_NOTE: FileMinus, DEBIT_NOTE: FilePlus, WRITE_OFF: Eraser };
+const money = (v, c) => (v === null || v === undefined ? "—" : formatCurrency(Number(v), c || "INR"));
 
-const TABLE_HEADERS = ["Note No.", "Type", "Invoice No.", "Client", "Reason", "Note Date", "Amount", "Balance After", "Status", "Actions"];
-const TABLE_COLUMNS = ["noteNumber", "type", "invoiceNumber", "client", "reason", "noteDate", "amount", "balanceAfter", "status", "actions"];
+function StatusTag({ status }) {
+  return <StatusPill value={status} text={ADJUSTMENT_STATUS_LABELS[status] || status} tone={ADJUSTMENT_STATUS_TONE[status] || "neutral"} />;
+}
 
-const today = () => toLocalIsoDate();
-const emptyForm = (noteType) => ({ noteType, receivableId: "", reason: "", amount: "", noteDate: today(), remarks: "" });
-
+/**
+ * Credit notes, debit notes and write-offs — /api/v1/receivable-adjustments.
+ * Raised by a finance user (PENDING_APPROVAL, no effect yet); approved,
+ * rejected or cancelled by a Finance Manager other than the maker. GST of a
+ * note is split by the backend at the invoice's frozen rates; the balance
+ * after approval is the backend's. No refund process exists in AR, so a credit
+ * note or write-off never exceeds the outstanding balance.
+ */
 export default function AdjustmentNotes() {
-  const navigate = useNavigate();
-  const location = useLocation();
-
-  const fetchNotes = useCallback(() => getAdjustmentNotes(), []);
-  const { data: notes, loading, error, unavailable, reload } = useContractList(fetchNotes);
+  const roles = useInboxRoles();
+  const q = useReportQuery((opts) => listAdjustments({}, opts), "adjustments");
   const { receivables } = useOutstandingReceivables();
+  const [type, setType] = useState("");
+  const [status, setStatus] = useState("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [creating, setCreating] = useState(null); // adjustment type
+  const [createKey, setCreateKey] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
+  const [dialog, setDialog] = useState(null);
+  const [overrides, setOverrides] = useState({});
 
-  const [typeTab, setTypeTab] = useState(ALL);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [currentPage, setCurrentPage] = useState(1);
-
-  const [form, setForm] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState(null);
-
-  const openForm = (noteType, receivableId = "") => {
-    setForm({ ...emptyForm(noteType), receivableId });
-    setFormError(null);
-  };
-
-  // Arriving from a receivable's "Raise Credit/Debit Note" action.
-  useEffect(() => {
-    const state = location.state;
-    if (state?.raiseNote) {
-      openForm(state.raiseNote.noteType, state.raiseNote.receivableId);
-      navigate(location.pathname, { replace: true, state: null });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => setCurrentPage(1), [typeTab, searchQuery]);
-
-  const baseFiltered = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return notes;
-    return notes.filter((n) =>
-      [n.noteNumber, n.invoiceNumber, n.clientName, NOTE_REASON_LABELS[n.reason]].some((v) =>
-        String(v || "").toLowerCase().includes(q)
-      )
+  const rows = useMemo(() => {
+    const list = (q.data || []).map((a) => overrides[a.adjustmentId] || a);
+    const added = Object.values(overrides).filter((a) => !list.some((x) => x.adjustmentId === a.adjustmentId));
+    return [...added, ...list];
+  }, [q.data, overrides]);
+  const remember = (a) => a?.adjustmentId && setOverrides((o) => ({ ...o, [a.adjustmentId]: a }));
+  const filtered = rows.filter((a) => {
+    const s = search.trim().toLowerCase();
+    return (
+      (!type || a.adjustmentType === type) &&
+      (!status || a.status === status) &&
+      (!s || [a.adjustmentNumber, a.invoiceNumber, a.clientName, a.reason].some((v) => String(v || "").toLowerCase().includes(s)))
     );
-  }, [notes, searchQuery]);
+  });
+  const pageRows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const selected = rows.find((a) => a.adjustmentId === selectedId) || null;
+  const pendingCount = rows.filter((a) => a.status === "PENDING_APPROVAL").length;
+  const countOf = (t) => rows.filter((a) => a.adjustmentType === t && a.status === "APPROVED").length;
 
-  const counts = {
-    [ALL]: baseFiltered.length,
-    CREDIT: baseFiltered.filter((n) => n.noteType === "CREDIT").length,
-    DEBIT: baseFiltered.filter((n) => n.noteType === "DEBIT").length,
-  };
-  const filtered = typeTab === ALL ? baseFiltered : baseFiltered.filter((n) => n.noteType === typeTab);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const pageRows = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const invoiceOptions = (receivables || [])
+    .filter((r) => r.invoiceId && Number(r.outstandingBalance) > 0)
+    .map((r) => ({ value: String(r.invoiceId), label: `${r.invoiceNumber} — ${r.clientName || ""} — outstanding ${money(r.outstandingBalance, r.currencyCode)}` }));
 
-  /* ------------------------------- Form ------------------------------- */
-
-  const selectedReceivable = form ? receivables.find((r) => r.receivableId === form.receivableId) : null;
-  const amountNum = Number(form?.amount) || 0;
-  const balanceAfter = selectedReceivable
-    ? form.noteType === NOTE_TYPES.CREDIT
-      ? selectedReceivable.outstandingBalance - amountNum
-      : selectedReceivable.outstandingBalance + amountNum
-    : null;
-
-  const setField = (e) => {
-    const { name, value } = e.target;
-    setForm((prev) => ({ ...prev, [name]: value }));
+  const open = (t) => {
+    setCreateKey(newIdempotencyKey());
+    setCreating(t);
   };
 
-  const handleSubmit = async () => {
-    if (!form.receivableId) return setFormError("Select the invoice to adjust.");
-    if (!form.reason) return setFormError("Select a reason.");
-    if (!(amountNum > 0)) return setFormError("Enter an amount greater than zero.");
-    if (form.noteType === NOTE_TYPES.CREDIT && selectedReceivable && amountNum > selectedReceivable.outstandingBalance) {
-      return setFormError("A credit note cannot exceed the invoice's outstanding balance.");
-    }
-    if (!form.remarks.trim()) return setFormError("Add remarks explaining the adjustment.");
-
-    setSubmitting(true);
-    setFormError(null);
-    try {
-      const note = await createAdjustmentNote({
-        noteType: form.noteType,
-        receivableId: form.receivableId,
-        reason: form.reason,
-        amount: amountNum,
-        noteDate: form.noteDate,
-        remarks: form.remarks.trim(),
-      });
-      showStatusToast(
-        note.noteNumber !== "—" ? `${TYPE_LABELS[form.noteType]} ${note.noteNumber} issued.` : `${TYPE_LABELS[form.noteType]} issued.`,
-        "success"
-      );
-      setForm(null);
-      reload();
-    } catch (err) {
-      setFormError(getArApiErrorMessage(err, "The note could not be issued."));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const tableRows = pageRows.map((n) => ({
-    noteNumber: <span className="font-mono font-bold text-indigo-700">{n.noteNumber}</span>,
-    type: (
-      <span className={`inline-flex items-center gap-1 text-xs font-semibold ${n.noteType === "CREDIT" ? "text-emerald-700" : "text-rose-700"}`}>
-        {n.noteType === "CREDIT" ? <FileMinus className="h-3.5 w-3.5" /> : <FilePlus className="h-3.5 w-3.5" />}
-        {TYPE_LABELS[n.noteType] || n.noteType}
-      </span>
-    ),
-    invoiceNumber: <span className="font-mono text-slate-700">{n.invoiceNumber}</span>,
-    client: <span className="font-semibold text-slate-800">{n.clientName}</span>,
-    reason: NOTE_REASON_LABELS[n.reason] || n.reason || "—",
-    noteDate: <span className="whitespace-nowrap">{n.noteDate ? formatDisplayDate(n.noteDate) : "—"}</span>,
-    amount: (
-      <span className={`whitespace-nowrap font-bold tabular-nums ${n.noteType === "CREDIT" ? "text-emerald-700" : "text-rose-700"}`}>
-        {n.noteType === "CREDIT" ? "−" : "+"}
-        {formatCurrency(n.amount, n.currencyCode)}
-      </span>
-    ),
-    balanceAfter: <span className="whitespace-nowrap tabular-nums">{n.balanceAfter === null ? "—" : formatCurrency(n.balanceAfter, n.currencyCode)}</span>,
-    status: <StatusBadge label={n.status} size="sm" />,
-    actions: (
-      <div className="flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
-        <ActionMenu
-          items={[
-            {
-              label: "Open Invoice",
-              icon: <FileText className="h-4 w-4 text-indigo-600" />,
-              onClick: () => navigate(`/account-receivable/invoices/${n.invoiceId}`),
-              disabled: !n.invoiceId,
-            },
-          ]}
-        />
-      </div>
-    ),
-  }));
-
-  // Totals stay per currency — a note never mixes currencies.
-  const totalsByCurrency = (rows) => {
-    const totals = rows.reduce((acc, n) => ({ ...acc, [n.currencyCode]: (acc[n.currencyCode] || 0) + n.amount }), {});
-    const entries = Object.entries(totals).filter(([, v]) => v > 0);
-    return entries.length ? entries.map(([code, v]) => formatCurrency(v, code)).join(" · ") : "—";
-  };
-  const credits = notes.filter((n) => n.noteType === "CREDIT");
-  const debits = notes.filter((n) => n.noteType === "DEBIT");
-  const thisMonth = toLocalIsoDate().slice(0, 7);
-  const kpis = [
+  const fields = [
+    { name: "invoiceId", label: "Invoice", type: "select", required: true, span: 2, options: invoiceOptions, hint: "Sent invoices with an outstanding balance" },
     {
-      label: "Credit Notes",
-      value: credits.length,
-      icon: FileMinus,
-      iconClass: "bg-emerald-50 text-emerald-700",
-      hint: `${totalsByCurrency(credits)} credited`,
-      hintClass: "text-emerald-600",
-      onClick: () => setTypeTab(typeTab === "CREDIT" ? ALL : "CREDIT"),
-      active: typeTab === "CREDIT",
+      name: "amount",
+      label: creating === "WRITE_OFF" ? "Amount to write off" : "Taxable value of the note",
+      type: "number",
+      required: true,
+      hint: creating === "WRITE_OFF" ? "Cannot exceed the outstanding balance" : "GST is added by the backend at the invoice's GST rates",
+      check: (x) => (/^\d+(\.\d{1,2})?$/.test(String(x).trim()) && Number(x) > 0 ? null : "Enter an amount greater than zero, with at most 2 decimals."),
     },
-    {
-      label: "Debit Notes",
-      value: debits.length,
-      icon: FilePlus,
-      iconClass: "bg-rose-50 text-rose-700",
-      hint: `${totalsByCurrency(debits)} debited`,
-      hintClass: "text-rose-600",
-      onClick: () => setTypeTab(typeTab === "DEBIT" ? ALL : "DEBIT"),
-      active: typeTab === "DEBIT",
-    },
-    {
-      label: "Invoices Adjusted",
-      value: new Set(notes.map((n) => n.receivableId)).size,
-      icon: FileText,
-      iconClass: "bg-blue-50 text-blue-700",
-      hint: `${new Set(notes.map((n) => n.clientId)).size} clients affected`,
-    },
-    {
-      label: "Issued This Month",
-      value: notes.filter((n) => String(n.noteDate || "").startsWith(thisMonth)).length,
-      icon: CalendarDays,
-      iconClass: "bg-slate-100 text-slate-700",
-      hint: "Notes dated this calendar month",
-    },
+    { name: "documentDate", label: "Document date", type: "date", check: (x) => (x > todayIso() ? "The document date cannot be in the future." : null), hint: "Defaults to today" },
+    { name: "reason", label: "Reason", type: "textarea", required: true, maxLength: 1000 },
   ];
 
+  const run = async (fn, ok) => {
+    try {
+      remember(await fn());
+    } catch (err) {
+      throw new Error(getErrorMessage(err, "The adjustment could not be updated."));
+    }
+    showStatusToast(ok, "success");
+    setDialog(null);
+  };
+
+  const ownSelected = selected && roles.isCurrentActor(selected.createdBy);
+
   return (
-    <div className="space-y-6 pb-12">
+    <div className="space-y-5">
       <ConsoleHeader
-        title="Credit & Debit Notes"
-        subtitle="Correct what a client owes after an invoice is sent — credit notes lower the balance, debit notes raise it."
+        eyebrow="Accounts Receivable"
+        tagline="Adjustments"
+        title="Credit Notes, Debit Notes & Write-offs"
+        subtitle="Receivable adjustments with maker-checker approval. Approved notes change the invoice's outstanding balance and are reported in GSTR-1 (CDNR / CDNUR)."
         actions={
-          <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => openForm(NOTE_TYPES.DEBIT)}>
-              <Plus className="h-4 w-4" /> Debit Note
-            </Button>
-            <Button variant="primary" onClick={() => openForm(NOTE_TYPES.CREDIT)}>
-              <Plus className="h-4 w-4" /> Credit Note
-            </Button>
+          <div className="flex flex-wrap gap-2">
+            {ADJUSTMENT_TYPES.map((t) => {
+              const Icon = TYPE_ICON[t];
+              return (
+                <Button key={t} variant={t === "CREDIT_NOTE" ? "primary" : "outline"} size="small" onClick={() => open(t)}>
+                  <Icon className="h-3.5 w-3.5" /> New {ADJUSTMENT_TYPE_LABELS[t].toLowerCase()}
+                </Button>
+              );
+            })}
           </div>
         }
       />
 
-      {!unavailable && (
-        <StatTileGrid columns={4}>
-          {kpis.map((kpi) => (
-            <StatTile key={kpi.label} {...kpi} value={loading ? "…" : kpi.value} />
-          ))}
-        </StatTileGrid>
-      )}
+      <StatTileGrid columns={4}>
+        <StatTile label="Pending approval" value={q.loading ? "…" : pendingCount} variant={pendingCount ? "warning" : "default"} />
+        <StatTile label="Approved credit notes" value={q.loading ? "…" : countOf("CREDIT_NOTE")} icon={FileMinus} />
+        <StatTile label="Approved debit notes" value={q.loading ? "…" : countOf("DEBIT_NOTE")} icon={FilePlus} />
+        <StatTile label="Approved write-offs" value={q.loading ? "…" : countOf("WRITE_OFF")} icon={Eraser} />
+      </StatTileGrid>
 
       <RegisterCard
-        title="Adjustment Register"
-        subtitle="Every credit and debit note issued, the invoice it adjusts, and the balance left on that invoice afterwards."
+        title="Adjustments"
+        subtitle="Select an adjustment for its GST breakdown, approval and history."
+        wideToolbar
         toolbar={
-          !unavailable && (
-            <>
-              <div className="min-w-0 flex-1">
-                <SearchInput value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} onSearch={setSearchQuery} placeholder="Search note, invoice, client or reason..." />
-              </div>
-              {(searchQuery || typeTab !== ALL) && (
-                <ARClearFiltersButton onClick={() => { setSearchQuery(""); setTypeTab(ALL); }} label="Clear filters" />
-              )}
-            </>
-          )
-        }
-        tabs={
-          !unavailable && {
-            label: "Note type",
-            loading,
-            items: [
-              { key: ALL, label: "All", value: counts[ALL], active: typeTab === ALL, onClick: () => setTypeTab(ALL) },
-              { key: "CREDIT", label: "Credit Notes", value: counts.CREDIT, active: typeTab === "CREDIT", onClick: () => setTypeTab(typeTab === "CREDIT" ? ALL : "CREDIT") },
-              { key: "DEBIT", label: "Debit Notes", value: counts.DEBIT, active: typeTab === "DEBIT", onClick: () => setTypeTab(typeTab === "DEBIT" ? ALL : "DEBIT") },
-            ],
-          }
-        }
-        footer={
-          !unavailable && !loading && !error && filtered.length > 0 && (
-            <Pagination
-              currentPage={currentPage}
-              totalPages={totalPages}
-              onPrevious={() => setCurrentPage((page) => Math.max(page - 1, 1))}
-              onNext={() => setCurrentPage((page) => Math.min(page + 1, totalPages))}
+          <>
+            <div className="w-full sm:w-56">
+              <SearchInput value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Number, invoice, customer" />
+            </div>
+            <FilterSelect
+              label="Status"
+              value={status}
+              onChange={(v) => { setStatus(v); setPage(1); }}
+              options={[{ value: "", label: "All statuses" }, ...ADJUSTMENT_STATUSES.map((s) => ({ value: s, label: ADJUSTMENT_STATUS_LABELS[s] }))]}
             />
-          )
+            {(search || status || type) && <ARClearFiltersButton onClick={() => { setSearch(""); setStatus(""); setType(""); }} />}
+            <Button variant="outline" size="small" onClick={q.reload} aria-label="Refresh adjustments">
+              <RefreshCw className={`h-3.5 w-3.5 ${q.loading ? "animate-spin" : ""}`} />
+            </Button>
+          </>
         }
+        footer={filtered.length > PAGE_SIZE ? <NumberedPagination page={page} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} /> : null}
       >
-        {unavailable ? (
-          <ARFeaturePending endpoint={ADJUSTMENT_NOTES_ENDPOINT} />
-        ) : error ? (
-          <p className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>
+        <Segmented
+          label="Adjustment type"
+          value={type}
+          onChange={(v) => { setType(v); setPage(1); }}
+          options={[{ value: "", label: "All" }, ...ADJUSTMENT_TYPES.map((t) => ({ value: t, label: ADJUSTMENT_TYPE_LABELS[t] }))]}
+        />
+        {q.error ? (
+          <ErrorBanner message={q.error} onRetry={q.reload} />
         ) : (
-          <div className="overflow-x-auto">
-            <ARTable headers={TABLE_HEADERS} columns={TABLE_COLUMNS} rows={tableRows} loading={loading} emptyMessage="No credit or debit notes issued yet." />
-          </div>
+          <ARTable
+            headers={["Number", "Type", "Invoice", "Customer", "Date", "Taxable / Amount", "GST", "Total", "Status", "Maker / Approver"]}
+            columns={["no", "type", "invoice", "client", "date", "taxable", "gst", "total", "status", "by"]}
+            loading={q.loading}
+            bare
+            emptyMessage={rows.length ? "No adjustment matches these filters." : "No credit note, debit note or write-off has been raised."}
+            rows={pageRows.map((a) => ({
+              onRowClick: () => setSelectedId(a.adjustmentId),
+              no: <span className="font-mono text-xs font-semibold text-slate-800">{a.adjustmentNumber || "—"}</span>,
+              type: ADJUSTMENT_TYPE_LABELS[a.adjustmentType] || a.adjustmentType,
+              invoice: <span className="font-mono text-xs">{a.invoiceNumber || "—"}</span>,
+              client: a.clientName || "—",
+              date: formatDisplayDate(a.documentDate),
+              taxable: <span className="tabular-nums">{money(a.taxableAmount, a.currencyCode)}</span>,
+              gst: <span className="tabular-nums">{money(a.totalGst, a.currencyCode)}</span>,
+              total: <span className="font-semibold tabular-nums">{money(a.totalAmount, a.currencyCode)}</span>,
+              status: <StatusTag status={a.status} />,
+              by: <span className="text-xs">{a.createdBy || "—"} / {a.approvedBy || a.rejectedBy || "—"}</span>,
+            }))}
+          />
         )}
       </RegisterCard>
 
-      {/* Issue note */}
-      <Modal
-        isOpen={Boolean(form)}
-        onClose={() => !submitting && setForm(null)}
-        title={form ? `Issue ${TYPE_LABELS[form.noteType]}` : ""}
-        subtitle={form?.noteType === NOTE_TYPES.CREDIT ? "Reduces the invoice's outstanding balance." : "Increases the invoice's outstanding balance."}
-        size="2xl"
+      <TaxFormDialog
+        open={Boolean(creating)}
+        title={creating ? `New ${ADJUSTMENT_TYPE_LABELS[creating].toLowerCase()}` : ""}
+        intro="Saved as Pending Approval — it changes nothing until a Finance Manager other than you approves it."
+        fields={fields}
+        initial={{ documentDate: todayIso() }}
+        submitText="Submit for approval"
+        onClose={() => setCreating(null)}
+        onSubmit={async (values) => {
+          const saved = await createAdjustment({ ...values, adjustmentType: creating, idempotencyKey: createKey });
+          remember(saved);
+          showStatusToast(`${saved.adjustmentNumber || "Adjustment"} submitted for approval.`, "success");
+          setCreating(null);
+          setSelectedId(saved.adjustmentId);
+        }}
+      />
+
+      <SidePanel
+        open={Boolean(selected)}
+        onClose={() => setSelectedId(null)}
+        title={selected ? `${ADJUSTMENT_TYPE_LABELS[selected.adjustmentType]} ${selected.adjustmentNumber || ""}` : ""}
+        subtitle={selected ? `${selected.invoiceNumber || ""} · ${selected.clientName || ""}` : ""}
+        badge={selected ? <StatusTag status={selected.status} /> : null}
+        footer={
+          selected && roles.isManager ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {selected.status === "PENDING_APPROVAL" && (
+                <>
+                  <Button variant="primary" size="small" onClick={() => setDialog("approve")} disabled={ownSelected} title={ownSelected ? "You raised this adjustment; another Finance Manager must approve it." : undefined}>
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                  </Button>
+                  <Button variant="outline" size="small" onClick={() => setDialog("reject")}>
+                    <XCircle className="h-3.5 w-3.5" /> Reject
+                  </Button>
+                </>
+              )}
+              {selected.status === "APPROVED" && (
+                <Button variant="outline" size="small" onClick={() => setDialog("cancel")}>
+                  <Ban className="h-3.5 w-3.5" /> Cancel adjustment
+                </Button>
+              )}
+              {ownSelected && selected.status === "PENDING_APPROVAL" && <span className="text-xs text-slate-500">Maker-checker: approval needs another Finance Manager.</span>}
+            </div>
+          ) : null
+        }
       >
-        {form && (
-          <div className="space-y-4">
-            <SearchableSelect
-              label="Invoice"
-              name="receivableId"
-              requiredMark
-              value={form.receivableId}
-              onChange={setField}
-              placeholder="Search invoice or client..."
-              options={receivables.map((r) => ({ value: r.receivableId, label: receivableOptionLabel(r, formatCurrency) }))}
-              emptyState="No outstanding invoices to adjust."
+        {selected && (
+          <div className="space-y-5">
+            <DetailList
+              items={[
+                ["Type", ADJUSTMENT_TYPE_LABELS[selected.adjustmentType]],
+                ["Invoice", selected.invoiceId ? <Link key="i" to={`/account-receivable/invoices/${selected.invoiceId}`} className="text-blue-700 hover:underline">{selected.invoiceNumber}</Link> : selected.invoiceNumber],
+                ["Customer", selected.clientName],
+                ["Document date", formatDisplayDate(selected.documentDate)],
+                ["Reason", selected.reason],
+                ["Currency", selected.currencyCode],
+              ]}
             />
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <FormSelect label="Reason" name="reason" value={form.reason} onChange={setField} options={NOTE_REASONS[form.noteType]} placeholder="Select reason" />
-              <FormInput
-                label={`Amount${selectedReceivable ? ` (${selectedReceivable.currencyCode})` : ""}`}
-                name="amount"
-                type="number"
-                value={form.amount}
-                onChange={setField}
-                placeholder="0.00"
-                requiredMark
-                onWheel={(e) => e.currentTarget.blur()}
+            <section>
+              <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">Amounts (backend)</h4>
+              <DetailList
+                items={[
+                  [selected.adjustmentType === "WRITE_OFF" ? "Amount written off" : "Taxable value", money(selected.taxableAmount, selected.currencyCode)],
+                  ["CGST", money(selected.cgstAmount, selected.currencyCode)],
+                  ["SGST", money(selected.sgstAmount, selected.currencyCode)],
+                  ["IGST", money(selected.igstAmount, selected.currencyCode)],
+                  ["Cess", money(selected.cessAmount, selected.currencyCode)],
+                  ["Total GST", money(selected.totalGst, selected.currencyCode)],
+                  ["Total", money(selected.totalAmount, selected.currencyCode)],
+                  ["GST basis", selected.gstBasis ? gstBasisLabel(selected.gstBasis) : "No GST (write-off or no GST context)"],
+                  ["Invoice outstanding after", money(selected.invoiceOutstandingAfter, selected.currencyCode)],
+                ]}
               />
-              <FormDatePicker label="Note Date" name="noteDate" value={form.noteDate} onChange={setField} />
-            </div>
-            {selectedReceivable && (
-              <div className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 px-4 py-3 text-xs">
-                <div>
-                  <p className="text-slate-500">Balance now</p>
-                  <p className="font-semibold tabular-nums text-slate-900">{formatCurrency(selectedReceivable.outstandingBalance, selectedReceivable.currencyCode)}</p>
-                </div>
-                <div>
-                  <p className="text-slate-500">Balance after note</p>
-                  <p className={`font-semibold tabular-nums ${balanceAfter < 0 ? "text-rose-700" : "text-slate-900"}`}>
-                    {formatCurrency(balanceAfter, selectedReceivable.currencyCode)}
-                  </p>
-                </div>
-              </div>
-            )}
-            <FormTextArea label="Remarks" name="remarks" value={form.remarks} onChange={setField} rows={3} required placeholder="Explain why this adjustment is needed" />
-            {formError && <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{formError}</p>}
-            <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
-              <Button variant="outline" onClick={() => setForm(null)} disabled={submitting}>Cancel</Button>
-              <Button variant="primary" onClick={handleSubmit} loading={submitting} loadingText="Issuing...">
-                Issue {TYPE_LABELS[form.noteType]}
-              </Button>
-            </div>
+            </section>
+            <section>
+              <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">Approval</h4>
+              <DetailList
+                items={[
+                  ["Raised by", selected.createdBy ? `${selected.createdBy} · ${formatDisplayDateTime(selected.createdAt)}` : null],
+                  selected.approvedBy ? ["Approved by", `${selected.approvedBy} · ${formatDisplayDateTime(selected.approvedAt)}${selected.approvalComment ? ` — ${selected.approvalComment}` : ""}`] : null,
+                  selected.rejectedBy ? ["Rejected by", `${selected.rejectedBy} · ${formatDisplayDateTime(selected.rejectedAt)} — ${selected.rejectionReason || ""}`] : null,
+                  selected.cancelledBy ? ["Cancelled by", `${selected.cancelledBy} · ${formatDisplayDateTime(selected.cancelledAt)} — ${selected.cancellationReason || ""}`] : null,
+                ]}
+              />
+            </section>
+            <p className="text-xs text-slate-500">
+              A note included in a filed GST return cannot be cancelled. Credit note and debit note documents (PDF) are not generated by the backend yet.
+            </p>
           </div>
         )}
-      </Modal>
+      </SidePanel>
+
+      <ReasonDialog
+        open={dialog === "approve"}
+        title="Approve adjustment"
+        message="Approval applies the adjustment to the invoice's outstanding balance; an approved note with GST is reported in GSTR-1."
+        fieldLabel="Comment"
+        required={false}
+        confirmText="Approve"
+        variant="primary"
+        onClose={() => setDialog(null)}
+        onConfirm={(comment) => run(() => approveAdjustment(selected.adjustmentId, comment), "Adjustment approved.")}
+      />
+      <ReasonDialog
+        open={dialog === "reject"}
+        title="Reject adjustment"
+        confirmText="Reject"
+        onClose={() => setDialog(null)}
+        onConfirm={(reason) => run(() => rejectAdjustment(selected.adjustmentId, reason), "Adjustment rejected.")}
+      />
+      <ReasonDialog
+        open={dialog === "cancel"}
+        title="Cancel adjustment"
+        message="Cancelling reverses the adjustment's effect on the outstanding balance. Notes in a filed return are refused by the backend."
+        confirmText="Cancel adjustment"
+        onClose={() => setDialog(null)}
+        onConfirm={(reason) => run(() => cancelAdjustment(selected.adjustmentId, reason), "Adjustment cancelled.")}
+      />
     </div>
   );
 }
