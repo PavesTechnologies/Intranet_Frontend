@@ -10,6 +10,8 @@ import ARClearFiltersButton from "../components/common/ARClearFiltersButton";
 import { ConsoleHeader, StatTileGrid, RegisterCard } from "../components/receivables/ConsoleUI";
 import { ErrorBanner } from "../components/inbox/InboxUI";
 import { ReasonDialog } from "../components/payments/PaymentUI";
+import useInboxRoles from "../components/inbox/useInboxRoles";
+import { TdsReviewTasks } from "../components/tax/TdsAcceptanceReview";
 import {
   CollectionsTabs,
   FilterSelect,
@@ -59,6 +61,7 @@ const COLUMNS = ["ref", "customer", "invoice", "promise", "subject", "channel", 
 export default function CustomerFollowUps() {
   const navigate = useNavigate();
   const roles = useCollectionsRoles();
+  const { isFinance } = useInboxRoles();
   const customers = useCustomerOptions();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -364,6 +367,9 @@ export default function CustomerFollowUps() {
           />
         )}
       </RegisterCard>
+
+      {/* Internal Finance tasks (FollowUpCategory TDS_ACCEPTANCE_REVIEW) — read from GET /api/v1/tds/follow-ups. */}
+      {isFinance && <TdsReviewTasks customerId={filters.customerId} />}
 
       <ReasonDialog
         open={dialog?.kind === "complete"}

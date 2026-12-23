@@ -12,6 +12,9 @@ import { FollowUpPill, FOLLOW_UP_PATHS, PROMISE_PATHS, shortRef, useCollectionsR
 import { FollowUpEmailComposer, FollowUpCommunications } from "../components/collections/FollowUpEmail";
 import { formatDisplayDate, formatDisplayDateTime } from "../utils/format";
 import { getErrorMessage } from "../services/incomingEmailService";
+import { listTdsFollowUps, taxLabel } from "../services/taxComplianceService";
+import { TAX_PATHS } from "../components/tax/TaxUI";
+import useInboxRoles from "../components/inbox/useInboxRoles";
 import {
   cancelCustomerFollowUp,
   completeCustomerFollowUp,
@@ -36,6 +39,9 @@ export default function CustomerFollowUpDetail() {
   const [commsKey, setCommsKey] = useState(0);
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
+  const { isFinance } = useInboxRoles();
+  // The general follow-up view carries no category: a TDS follow-up is found in GET /tds/follow-ups (Finance only).
+  const [tdsTask, setTdsTask] = useState(null);
 
   const load = useCallback(async () => {
     setState((s) => ({ ...s, loading: true, error: null }));
@@ -54,6 +60,20 @@ export default function CustomerFollowUpDetail() {
   const f = state.data?.followUp;
   const open = isOpenFollowUp(f?.status);
   const canAct = roles.canManage && open;
+  const customerId = f?.customerId;
+
+  useEffect(() => {
+    if (!isFinance || !customerId) return undefined;
+    let alive = true;
+    listTdsFollowUps({ clientId: customerId, includeClosed: true })
+      .then((rows) => alive && setTdsTask(rows.find((t) => String(t.followUpId) === String(followUpId)) || null))
+      .catch(() => alive && setTdsTask(null));
+    return () => {
+      alive = false;
+    };
+  }, [isFinance, customerId, followUpId]);
+  // Internal Finance review task: never a customer email (the backend refuses one too).
+  const internalTask = tdsTask?.category === "TDS_ACCEPTANCE_REVIEW";
 
   const start = async () => {
     if (startingRef.current) return;
@@ -85,9 +105,11 @@ export default function CustomerFollowUpDetail() {
           <BackIconButton label="Back to Customer Follow-ups" onClick={() => navigate(-1)} />
           {canAct && (
             <>
-              <Button variant="primary" className={ICON_BTN} title="Send Email" aria-label="Send Email" onClick={() => setDialog("email")}>
-                <Mail className="h-4 w-4" aria-hidden="true" />
-              </Button>
+              {!internalTask && (
+                <Button variant="primary" className={ICON_BTN} title="Send Email" aria-label="Send Email" onClick={() => setDialog("email")}>
+                  <Mail className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              )}
               <Button variant="outline" className={ICON_BTN} title="Edit / Reschedule" aria-label="Edit / Reschedule" onClick={() => navigate(FOLLOW_UP_PATHS.edit(f.followUpId))}>
                 <Pencil className="h-4 w-4" aria-hidden="true" />
               </Button>
@@ -136,6 +158,19 @@ export default function CustomerFollowUpDetail() {
   return (
     <div className="space-y-5">
       {header}
+
+      {tdsTask && (
+        <div className="rounded-md border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-slate-700" data-testid="tds-follow-up-note">
+          <strong>{taxLabel(tdsTask.category)}</strong>
+          {internalTask
+            ? " — internal Finance task: no customer email is sent from it. Accept or reject the claim in "
+            : " — TDS verification follow-up for one customer TDS deduction. Track it in "}
+          <Link to={internalTask ? `${TAX_PATHS.tdsReceivable}?view=review` : TAX_PATHS.tdsReceivable} className="font-semibold text-blue-700 hover:underline">
+            {internalTask ? "TDS Acceptance Review" : "TDS Receivable"}
+          </Link>
+          .{tdsTask.escalatedAt ? ` Escalated ${formatDisplayDateTime(tdsTask.escalatedAt)}${tdsTask.assignedToName ? ` to ${tdsTask.assignedToName}` : ""}.` : ""}
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <FollowUpPill value={f.status} />

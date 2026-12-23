@@ -28,9 +28,12 @@ import { ConsoleHeader } from "../components/receivables/ConsoleUI";
 import { Section, Field, ErrorBanner, SkeletonRows, AttachmentList } from "../components/inbox/InboxUI";
 import useInboxRoles from "../components/inbox/useInboxRoles";
 import AllocationDialog from "../components/payments/AllocationDialog";
+import { TaxPill, rateText } from "../components/tax/TaxUI";
 import PaymentDocuments from "../components/payments/PaymentDocuments";
 import { PaymentPill, Money, ReasonDialog, Timeline, PAYMENT_PATHS, shortId } from "../components/payments/PaymentUI";
 import { formatDisplayDate, formatDisplayDateTime } from "../utils/format";
+import { TdsDualAmount } from "../components/tax/InvoiceTaxPanels";
+import { isForeignCurrencyTds } from "../services/taxComplianceService";
 import { getErrorMessage, getPaymentConfirmation, fetchEmailAttachment } from "../services/incomingEmailService";
 import {
   getPayment,
@@ -428,6 +431,12 @@ export default function PaymentDetail() {
             )}
           </Section>
 
+          {detail.tdsDeductions?.length > 0 && (
+            <Section title={`Customer TDS (${detail.tdsDeductions.length})`} icon={Receipt}>
+              <PaymentTdsTable deductions={detail.tdsDeductions} currency={p.currencyCode} />
+            </Section>
+          )}
+
           <Section title="Invoice Balances" icon={Receipt}>
             <InvoiceBalances invoiceIds={allocatedInvoiceIds} reloadKey={balanceKey} />
           </Section>
@@ -638,6 +647,48 @@ export default function PaymentDetail() {
         onConfirm={reasoned((r) => rejectPaymentReversal(paymentId, r), "Reversal rejected.", "The reversal could not be rejected.")}
         onClose={() => setDialog(null)}
       />
+    </div>
+  );
+}
+
+/** TDS the customer deducted, recorded with this payment (separate from the bank amount; evidence reconciled later). */
+function PaymentTdsTable({ deductions, currency }) {
+  return (
+    <div className="overflow-x-auto rounded-lg border border-slate-200">
+      <table className="min-w-full text-sm" aria-label="Customer TDS with this payment">
+        <thead className="bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500">
+          <tr>
+            <th className="px-3 py-2">Invoice</th>
+            <th className="px-3 py-2">Section</th>
+            <th className="px-3 py-2 text-right">Base</th>
+            <th className="px-3 py-2 text-right">Rate</th>
+            <th className="px-3 py-2 text-right">TDS deducted</th>
+            <th className="px-3 py-2">Deduction date</th>
+            <th className="px-3 py-2">Status</th>
+            <th className="px-3 py-2">Reconciliation</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {deductions.map((d) => (
+            <tr key={d.tdsDeductionId}>
+              <td className="px-3 py-2 font-mono text-xs font-semibold">{d.invoiceNumber || "—"}</td>
+              <td className="px-3 py-2 font-mono text-xs">{d.sectionCode || "—"}</td>
+              <td className="px-3 py-2 text-right"><Money amount={d.baseAmount} currency={d.currencyCode || currency} /></td>
+              <td className="px-3 py-2 text-right">{rateText(d.tdsRate)}</td>
+              <td className="px-3 py-2 text-right font-semibold">
+                {/* Foreign-currency invoice: the INR deducted over its invoice-currency equivalent (backend values). */}
+                {isForeignCurrencyTds(d.currencyCode, d.reportingCurrency) ? <TdsDualAmount deduction={d} /> : <Money amount={d.deductedAmount} currency={d.currencyCode || currency} />}
+              </td>
+              <td className="px-3 py-2">{d.deductionDate ? formatDisplayDate(d.deductionDate) : "—"}</td>
+              <td className="px-3 py-2"><TaxPill value={d.status} /></td>
+              <td className="px-3 py-2">
+                <TaxPill value={d.reconciliationStatus} />
+                {d.evidencePending && d.status === "ACTIVE" && <span className="ml-1 text-[11px] text-amber-700">Tax credit not verified</span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
