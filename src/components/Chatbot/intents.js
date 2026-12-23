@@ -34,11 +34,51 @@ export function normalize(text) {
     .trim();
 }
 
+/**
+ * Intents that answer with the signed-in user's OWN data. The data always comes from the
+ * login token, so a question about someone else must never reach these handlers: it would
+ * show the user's own numbers under the other person's name.
+ */
+export const PERSONAL_INTENTS = new Set(["leaveBalance", "hours", "projects", "tasks", "profile"]);
+
+// Words that look like "<word>'s" or "for <word>" but don't refer to another person.
+const NOT_A_PERSON = new Set([
+  "what", "who", "it", "that", "there", "here", "let", "how", "where", "when", "today", "tomorrow",
+  "yesterday", "month", "week", "year", "company", "me", "my", "i", "this", "next", "last", "the",
+  "a", "an", "current", "previous", "past", "all", "now", "leave", "leaves", "time", "work", "day",
+  "days", "hours", "january", "february", "march", "april", "may", "june", "july", "august",
+  "september", "october", "november", "december", "jan", "feb", "mar", "apr", "jun", "jul", "aug",
+  "sep", "sept", "oct", "nov", "dec",
+  // after "does/did/has/is": "has been logged", "is pending", "is there any"
+  "been", "not", "still", "already", "any", "left", "remaining", "available", "approved", "pending",
+  "rejected", "submitted", "logged", "your", "we", "you",
+]);
+
+/** True when a (normalized) question asks about someone other than the signed-in user. */
+export function mentionsOtherPerson(t) {
+  if (/\b(his|her|hers|their|him|them|he|she)\b/.test(t)) return true;
+  if (/\b(employee|emp|user|id|staff)\s*#?\s*\d+/.test(t)) return true;
+  if (/\b(colleague|colleagues|someone|somebody|teammate|teammates|my team|another employee|other employee|other employees|my manager|everyone's|team's)\b/.test(t)) return true;
+  for (const [, word] of t.matchAll(/\b([\p{L}]+)'s\b/gu)) {
+    if (!NOT_A_PERSON.has(word)) return true;
+  }
+  for (const [, word] of t.matchAll(/\b(?:of|for)\s+([\p{L}]+)/gu)) {
+    if (!NOT_A_PERSON.has(word) && !/^\d/.test(word)) return true;
+  }
+  // "how many leaves does priya have", "how many hours has ravi logged"
+  for (const [, word] of t.matchAll(/\b(?:does|did|has|had|is|was)\s+([\p{L}]+)/gu)) {
+    if (!NOT_A_PERSON.has(word)) return true;
+  }
+  return false;
+}
+
 export function matchIntent(text) {
   const t = normalize(text);
   if (!t) return null;
   const rule = INTENT_RULES.find((r) => r.test(t));
-  return rule ? rule.id : null;
+  if (!rule) return null;
+  if (PERSONAL_INTENTS.has(rule.id) && mentionsOtherPerson(t)) return "otherPerson";
+  return rule.id;
 }
 
 /** Starter prompts shown as chips. */

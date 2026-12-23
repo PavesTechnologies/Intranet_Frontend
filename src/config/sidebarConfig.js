@@ -261,6 +261,17 @@ export const XMS_SUBMENU = [
     allowedRoles: XMS_EVERYONE,
   },
   {
+    label: "My Ledger",
+    to: "/expense-management/ledger/my",
+    allowedRoles: XMS_EVERYONE,
+  },
+  {
+    // Every employee's money in and out, and who processed each payment (FinanceLedgerController).
+    label: "Team Ledger",
+    to: "/expense-management/ledger/team",
+    allowedRoles: [...XMS_FINANCE_ROLES, ...ADMIN_ROLES],
+  },
+  {
     label: "Settlement",
     to: "/expense-management/cash-advance/settlement",
     allowedRoles: XMS_EVERYONE,
@@ -310,6 +321,8 @@ export const XMS_SUBMENU = [
       { label: "Cost Center & Budget Management", to: "/expense-management/masters/cost-center-management" },
       { label: "Currency Management", to: "/expense-management/masters/currency-management" },
       { label: "Tax Configuration",   to: "/expense-management/masters/tax-configuration" },
+      { label: "Card Configuration",  to: "/expense-management/masters/card-configuration" },
+      { label: "Budget Allocation",   to: "/expense-management/masters/budget-allocation" },
     ],
   },
   {
@@ -458,4 +471,21 @@ export const AP_SUBMENU = [
       { label: "Import Past TDS Records", to: AP_ROUTES.TDS_HISTORY_IMPORT, requiredPermissions: ["TDS_TRACKING_UPDATE"] },
     ],
   },
+];
+
+/**
+ * Timesheets flyout submenu (Intranet sidebar).
+ * Team rows are gated by the same permissions the Timesheet pages check
+ * (APPROVE_TIMESHEET, VIEW_FINANCE_REPORT), so nobody sees a link to a page they can't use.
+ * `end: true` keeps "My timesheets" (/timesheets) from lighting up on /timesheets/history etc.
+ */
+export const TS_SUBMENU = [
+  { label: "Dashboard", to: "/timesheet/dashboard" },
+  { label: "My timesheets", to: "/timesheets", end: true },
+  { label: "History", to: "/timesheets/history" },
+  { label: "Monthly report", to: "/timesheets/monthlytsreport" },
+  { label: "Approvals", to: "/managerapproval", requiredPermissions: ["APPROVE_TIMESHEET"] },
+  { label: "Team dashboard", to: "/timesheets/managerdashboard", requiredPermissions: ["APPROVE_TIMESHEET"] },
+  { label: "Team monthly report", to: "/timesheets/managermonthlyreport", requiredPermissions: ["APPROVE_TIMESHEET"] },
+  { label: "Finance report", to: "/timesheets/reportdashboard", requiredPermissions: ["VIEW_FINANCE_REPORT"] },
 ];

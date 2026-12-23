@@ -10,6 +10,7 @@ import {
   unwrap,
   LIST_LIMIT,
 } from "./incomingEmailService";
+import { hasTds, tdsLinePayload, normalizeTdsDeduction } from "./taxComplianceService";
 
 /**
  * Payment Tracking (AR backend).
@@ -303,6 +304,8 @@ export const normalizePaymentDetail = (d = {}) => ({
   allocations: arr(d.allocations).map(normalizeAllocation),
   reversals: arr(d.reversals).map(normalizeReversal),
   history: arr(d.history).map(normalizePaymentEvent),
+  // Customer TDS recorded with this payment's allocations (additive field).
+  tdsDeductions: arr(d.tdsDeductions).map(normalizeTdsDeduction),
 });
 
 export const normalizeEligibleInvoice = (i = {}) => ({
@@ -444,8 +447,16 @@ export const approvePayment = async (paymentId, comment) =>
 export const rejectPayment = async (paymentId, reason) =>
   detailOf(await api.post(`${PAYMENTS_URL}/${paymentId}/reject`, { reason: text(reason, LIMITS.reason) }));
 
+/**
+ * AllocationLine { invoiceId, amount, tds? }. `tds` (TdsLine) is the customer's TDS on the same invoice, recorded by
+ * the backend in the same transaction; it does not consume cash, so `amount` may be 0 on a TDS-only line.
+ */
 const allocationLines = (lines = []) =>
-  lines.map((l) => ({ invoiceId: l.invoiceId, amount: amountValue(l.amountText ?? l.amount) }));
+  lines.map((l) => {
+    const line = { invoiceId: l.invoiceId, amount: amountValue(l.amountText ?? l.amount) ?? 0 };
+    if (l.tds && hasTds(l.tds)) line.tds = tdsLinePayload(l.tds);
+    return line;
+  });
 
 /** PostRequest { allocations (optional), idempotencyKey }. */
 export const postPayment = async (paymentId, { allocations = [], idempotencyKey = null } = {}) =>

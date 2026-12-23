@@ -1,4 +1,3 @@
-import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowRight,
@@ -7,7 +6,6 @@ import {
   CalendarDays,
   ChevronsUpDown,
   Eye,
-  Filter,
   Inbox,
   MapPin,
 } from "lucide-react";
@@ -15,8 +13,7 @@ import {
 import { PageCard } from "../../../../components/Cards/PageCard";
 import SearchInput from "../../../../components/filter/Searchbar";
 import ARClearFiltersButton from "../common/ARClearFiltersButton";
-import useTableSort from "../../hooks/useTableSort";
-import ARKPIStatusTabs from "../common/ARKPIStatusTabs";
+import ARFilterSelect from "../common/ARFilterSelect";
 import Pagination from "../../../../components/Pagination/pagination";
 import { StageBadge, BillingTypeBadge } from "./PipelineBadges";
 import { formatCurrency, formatDisplayDate } from "../../utils/format";
@@ -25,12 +22,9 @@ import {
   PIPELINE_STAGE_ORDER,
   PIPELINE_STAGE_LABELS,
   PIPELINE_EMPTY_MESSAGES,
-  countPipelineStages,
-  filterByPipelineStage,
   formatMonthKey,
 } from "../../utils/taxPipeline";
 
-const PAGE_SIZE = 10;
 const ALL = "ALL";
 
 // Widths are shared by header and body through <colgroup>, so every header
@@ -47,15 +41,9 @@ const COLUMNS = [
 const ALIGN_CLASS = { left: "text-left", right: "text-right", center: "text-center" };
 const JUSTIFY_CLASS = { left: "justify-start", right: "justify-end", center: "justify-center" };
 
-// Column key → raw value to sort on. With no column chosen, records keep the
-// console's default order (pipeline stage, then billing date).
-const SORT_ACCESSORS = {
-  project: (r) => (r.project && r.project !== "—" ? r.project : null),
-  billingType: (r) => r.billingType,
-  billingPeriod: (r) => r.billingDateKey || null,
-  amount: (r) => r.amount,
-  status: (r) => PIPELINE_STAGE_ORDER.indexOf(r.stage),
-};
+// Columns the server can order by. With no column chosen, rows arrive in the
+// pipeline's own order (stage, then billing date).
+const SORTABLE_COLUMNS = new Set(["project", "billingType", "billingPeriod", "amount", "status"]);
 
 const cellPadding = (idx) =>
   `px-3 ${idx === 0 ? "pl-4 sm:pl-5" : ""} ${idx === COLUMNS.length - 1 ? "pr-4 sm:pr-5" : ""}`;
@@ -143,28 +131,6 @@ function RowActionButton({ action, fullWidth = false }) {
   );
 }
 
-function FilterSelect({ label, value, onChange, options }) {
-  return (
-    <label className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-none">
-      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className={`h-9 w-full rounded-lg border bg-white px-2.5 text-xs font-medium text-slate-700 focus:border-[#0A0082] focus:outline-none focus:ring-2 focus:ring-[#0A0082]/15 sm:w-44 ${
-          value !== ALL ? "border-[#0A0082]/40 bg-[#0A0082]/5 text-[#0A0082]" : "border-slate-200"
-        }`}
-      >
-        <option value={ALL}>All</option>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
 function SkeletonRows() {
   return (
     <div className="divide-y divide-slate-100" aria-busy="true" aria-label="Loading billing records">
@@ -187,9 +153,14 @@ function SkeletonRows() {
 
 /**
  * Billing Tax Pipeline — every billing record (T&M snapshot or Milestone
- * Plan / Recurring occurrence) rendered in the same row layout, filtered by
- * pipeline stage. Presentation only: records arrive already normalized
- * (utils/taxPipeline) and the single row action comes from `getRowAction`.
+ * Plan / Recurring occurrence) rendered in the same row layout.
+ *
+ * Presentation only, and now entirely controlled: `records` is already the
+ * page the server returned, filtered by `filters` and `stage`, ordered by
+ * `sortConfig` and counted by `stageCounts`. Nothing is filtered, sorted or
+ * sliced here — doing any of it in the browser would need every row of the
+ * pipeline, which is what made this page slow.
+ *
  * Table on md+ screens, stacked cards below.
  */
 export default function BillingTaxPipeline({
@@ -197,83 +168,37 @@ export default function BillingTaxPipeline({
   loading = false,
   stage = ALL,
   onStageChange,
-  getRowAction,
+  filters = {},
+  onFilterChange,
   onClearFilters,
+  options = {},
+  stageCounts = {},
+  pagination = {},
+  onPageChange,
+  sortConfig = { key: null, direction: "asc" },
+  onRequestSort,
+  getRowAction,
 }) {
-  const [searchQuery, setSearchQuery] = useState("");
-  const [billingTypeFilter, setBillingTypeFilter] = useState(ALL);
-  const [regionFilter, setRegionFilter] = useState(ALL);
-  const [monthFilter, setMonthFilter] = useState(ALL);
-  const [clientFilter, setClientFilter] = useState(ALL);
-  const [currentPage, setCurrentPage] = useState(1);
+  const searchQuery = filters.search || "";
+  const setFilter = (key) => (value) => onFilterChange?.(key, value);
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [stage, searchQuery, billingTypeFilter, regionFilter, monthFilter, clientFilter]);
+  const toOptions = (values = []) => values.map((v) => ({ value: v, label: v }));
+  const monthOptions = (options.months || []).map((v) => ({ value: v, label: formatMonthKey(v) }));
 
-  // Filter options come from the records themselves.
-  const filterOptions = useMemo(() => {
-    const uniq = (values) => Array.from(new Set(values.filter(Boolean)));
-    return {
-      clients: uniq(records.map((r) => (r.client === "—" ? null : r.client)))
-        .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))
-        .map((v) => ({ value: v, label: v })),
-      billingTypes: uniq(records.map((r) => r.billingType)).sort().map((v) => ({ value: v, label: v })),
-      regions: uniq(records.map((r) => r.taxRegion)).sort().map((v) => ({ value: v, label: v })),
-      months: uniq(records.map((r) => (r.billingDateKey || "").slice(0, 7)))
-        .sort()
-        .reverse()
-        .map((v) => ({ value: v, label: formatMonthKey(v) })),
-    };
-  }, [records]);
+  const currentPage = pagination.page || 1;
+  const pageSize = pagination.size || 10;
+  const totalElements = pagination.totalElements || 0;
+  const totalPages = pagination.totalPages || 1;
+  const pageStart = (currentPage - 1) * pageSize;
 
-  // Search + filters apply first; stage tabs then split that result, so tab
-  // counts always describe what the user would see by clicking them.
-  const filteredRecords = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return records.filter((r) => {
-      if (billingTypeFilter !== ALL && r.billingType !== billingTypeFilter) return false;
-      if (regionFilter !== ALL && r.taxRegion !== regionFilter) return false;
-      if (clientFilter !== ALL && r.client !== clientFilter) return false;
-      if (monthFilter !== ALL && !(r.billingDateKey || "").startsWith(monthFilter)) return false;
-      if (q && !r.searchText.includes(q)) return false;
-      return true;
-    });
-  }, [records, searchQuery, billingTypeFilter, regionFilter, monthFilter, clientFilter]);
-
-  const stageCounts = useMemo(() => countPipelineStages(filteredRecords), [filteredRecords]);
-
-  const stageRecords = useMemo(
-    () => filterByPipelineStage(filteredRecords, stage),
-    [filteredRecords, stage]
-  );
-
-  const { sortedItems: visibleRecords, sortConfig, requestSort } = useTableSort(stageRecords, SORT_ACCESSORS);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [sortConfig]);
-
-  const totalPages = Math.ceil(visibleRecords.length / PAGE_SIZE) || 1;
-  const pageStart = (currentPage - 1) * PAGE_SIZE;
-  const pageRecords = visibleRecords.slice(pageStart, pageStart + PAGE_SIZE);
-
-  const hasActiveFilters =
-    searchQuery.trim() !== "" ||
-    billingTypeFilter !== ALL ||
-    regionFilter !== ALL ||
-    monthFilter !== ALL ||
-    clientFilter !== ALL ||
-    stage !== ALL;
-
-  const clearFilters = () => {
-    setSearchQuery("");
-    setBillingTypeFilter(ALL);
-    setRegionFilter(ALL);
-    setMonthFilter(ALL);
-    setClientFilter(ALL);
-    onClearFilters?.();
-  };
+  const activeFilterCount = [
+    searchQuery.trim() !== "",
+    (filters.billingType || ALL) !== ALL,
+    (filters.taxRegion || ALL) !== ALL,
+    (filters.month || ALL) !== ALL,
+    (filters.client || ALL) !== ALL,
+  ].filter(Boolean).length;
+  const hasActiveFilters = activeFilterCount > 0 || stage !== ALL;
 
   const emptyMessage = hasActiveFilters
     ? "No billing records match your current filters."
@@ -281,74 +206,80 @@ export default function BillingTaxPipeline({
 
   return (
     <PageCard>
-      {/* Title and search */}
-      <div className="flex flex-col gap-3 px-4 pt-4 sm:px-5 sm:pt-5 lg:flex-row lg:items-center lg:justify-between">
+      {/* Title — counts per stage live in the overview above, so here we
+          only say what the list is currently showing. */}
+      <div className="flex flex-col gap-1 border-b border-slate-100 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div className="min-w-0">
-          <h2 className="text-base font-semibold text-slate-900 sm:text-lg">Billing Tax Pipeline</h2>
+          <h2 className="text-sm font-semibold text-slate-900">Billing Records</h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Every billing type moves through the same stages:{" "}
-            {PIPELINE_STAGE_ORDER.map((s, i) => (
-              <span key={s} className="whitespace-nowrap">
-                <span className="font-medium text-slate-600">{PIPELINE_STAGE_LABELS[s]}</span>
-                {i < PIPELINE_STAGE_ORDER.length - 1 && (
-                  <ArrowRight className="mx-1 inline h-3 w-3 text-slate-400" />
-                )}
-              </span>
-            ))}
+            {loading
+              ? "Loading records…"
+              : `${records.length} of ${totalElements} record${totalElements === 1 ? "" : "s"}${
+                  stage !== ALL ? ` · ${PIPELINE_STAGE_LABELS[stage]}` : ""
+                }${activeFilterCount ? ` · ${activeFilterCount} filter${activeFilterCount === 1 ? "" : "s"} applied` : ""}. Select a row to open it.`}
           </p>
         </div>
-        <div className="w-full lg:w-[380px]">
-          <SearchInput
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            onSearch={(val) => setSearchQuery(val)}
-            placeholder="Search project, client, snapshot no..."
-          />
-        </div>
-      </div>
-
-      {/* Secondary filters */}
-      <div className="mt-3 flex flex-wrap items-end gap-2 px-4 sm:gap-3 sm:px-5">
-        <span className="hidden items-center gap-1.5 pb-2 text-xs font-semibold text-slate-500 sm:flex">
-          <Filter className="h-3.5 w-3.5" /> Filters
-        </span>
-        <FilterSelect label="Client" value={clientFilter} onChange={setClientFilter} options={filterOptions.clients} />
-        <FilterSelect
-          label="Billing type"
-          value={billingTypeFilter}
-          onChange={setBillingTypeFilter}
-          options={filterOptions.billingTypes}
-        />
-        <FilterSelect label="Tax region" value={regionFilter} onChange={setRegionFilter} options={filterOptions.regions} />
-        <FilterSelect label="Billing month" value={monthFilter} onChange={setMonthFilter} options={filterOptions.months} />
-        {hasActiveFilters && (
-          <div className="pb-0.5">
-            <ARClearFiltersButton onClick={clearFilters} label="Clear filters" />
-          </div>
+        {stageCounts[PIPELINE_STAGES.TAXABLE] > 0 && stage !== PIPELINE_STAGES.TAXABLE && !loading && (
+          <button
+            type="button"
+            onClick={() => onStageChange?.(PIPELINE_STAGES.TAXABLE)}
+            className="inline-flex items-center gap-1 self-start text-xs font-semibold text-indigo-700 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 sm:self-auto"
+          >
+            Show {stageCounts[PIPELINE_STAGES.TAXABLE]} awaiting tax <ArrowRight className="h-3 w-3" aria-hidden="true" />
+          </button>
         )}
       </div>
 
-      {/* Stage tabs */}
-      <ARKPIStatusTabs
-        label="Billing tax pipeline stages"
-        loading={loading}
-        className="mt-4"
-        items={[
-          { key: ALL, label: "All", value: stageCounts[ALL], active: stage === ALL, onClick: () => onStageChange?.(ALL) },
-          ...PIPELINE_STAGE_ORDER.map((key) => ({
-            key,
-            label: PIPELINE_STAGE_LABELS[key],
-            value: stageCounts[key],
-            active: stage === key,
-            onClick: () => onStageChange?.(stage === key ? ALL : key),
-          })),
-        ]}
-      />
+      {/* Toolbar: search + every filter on one row (same controls as Invoice Generation) */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-3 sm:px-5">
+        <div className="min-w-[220px] flex-1 lg:max-w-sm">
+          <SearchInput
+            value={searchQuery}
+            // No onSearch: the console already debounces the search before it
+            // queries. SearchInput re-runs its timer whenever onSearch changes,
+            // and an inline one changes every render, so passing it here kept
+            // re-setting the filter and refetching the pipeline in a loop.
+            onChange={(e) => setFilter("search")(e.target.value)}
+            placeholder="Search project, client, snapshot no..."
+          />
+        </div>
+        <ARFilterSelect
+          label="Stage"
+          value={stage}
+          onChange={(v) => onStageChange?.(v)}
+          options={PIPELINE_STAGE_ORDER.map((s) => ({ value: s, label: PIPELINE_STAGE_LABELS[s] }))}
+        />
+        <ARFilterSelect
+          label="Client"
+          value={filters.client || ALL}
+          onChange={setFilter("client")}
+          options={toOptions(options.clients)}
+        />
+        <ARFilterSelect
+          label="Type"
+          value={filters.billingType || ALL}
+          onChange={setFilter("billingType")}
+          options={toOptions(options.billingTypes)}
+        />
+        <ARFilterSelect
+          label="Region"
+          value={filters.taxRegion || ALL}
+          onChange={setFilter("taxRegion")}
+          options={toOptions(options.taxRegions)}
+        />
+        <ARFilterSelect
+          label="Month"
+          value={filters.month || ALL}
+          onChange={setFilter("month")}
+          options={monthOptions}
+        />
+        {hasActiveFilters && <ARClearFiltersButton onClick={() => onClearFilters?.()} label="Clear filters" />}
+      </div>
 
       {/* Records */}
       {loading ? (
         <SkeletonRows />
-      ) : pageRecords.length === 0 ? (
+      ) : records.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-2 px-4 py-12 text-center">
           <span className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100">
             <Inbox className="h-6 w-6 text-slate-400" />
@@ -357,7 +288,7 @@ export default function BillingTaxPipeline({
           {hasActiveFilters && (
             <button
               type="button"
-              onClick={clearFilters}
+              onClick={() => onClearFilters?.()}
               className="text-xs font-semibold text-[#0A0082] hover:underline"
             >
               Reset filters
@@ -377,7 +308,7 @@ export default function BillingTaxPipeline({
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80">
                   {COLUMNS.map((col, idx) => {
-                    if (!SORT_ACCESSORS[col.key]) {
+                    if (!SORTABLE_COLUMNS.has(col.key)) {
                       return (
                         <th
                           key={col.key}
@@ -401,7 +332,7 @@ export default function BillingTaxPipeline({
                         <span className={`flex ${JUSTIFY_CLASS[col.align]}`}>
                           <button
                             type="button"
-                            onClick={() => requestSort(col.key)}
+                            onClick={() => onRequestSort?.(col.key)}
                             title={`Sort by ${col.label.toLowerCase()}`}
                             className={`group -mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-1 uppercase tracking-wide transition-colors hover:bg-slate-200/60 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                               active ? "text-[#0A0082]" : "text-slate-500"
@@ -420,7 +351,7 @@ export default function BillingTaxPipeline({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {pageRecords.map((record) => {
+                {records.map((record) => {
                   const action = getRowAction?.(record);
                   const clickable = action && !action.disabled;
                   return (
@@ -475,7 +406,7 @@ export default function BillingTaxPipeline({
 
           {/* Cards — below md */}
           <ul className="divide-y divide-slate-100 md:hidden">
-            {pageRecords.map((record) => {
+            {records.map((record) => {
               const action = getRowAction?.(record);
               return (
                 <li
@@ -525,19 +456,19 @@ export default function BillingTaxPipeline({
       )}
 
       {/* Footer */}
-      {!loading && visibleRecords.length > 0 && (
+      {!loading && totalElements > 0 && (
         <div className="flex flex-col items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 text-xs text-slate-500 sm:flex-row sm:px-5">
           <span>
             Showing <span className="font-semibold text-slate-700">{pageStart + 1}</span>–
-            <span className="font-semibold text-slate-700">{Math.min(pageStart + PAGE_SIZE, visibleRecords.length)}</span> of{" "}
-            <span className="font-semibold text-slate-700">{visibleRecords.length}</span> records
+            <span className="font-semibold text-slate-700">{pageStart + records.length}</span> of{" "}
+            <span className="font-semibold text-slate-700">{totalElements}</span> records
           </span>
-          {visibleRecords.length > PAGE_SIZE && (
+          {totalPages > 1 && (
             <Pagination
               currentPage={currentPage}
               totalPages={totalPages}
-              onPrevious={() => setCurrentPage((page) => Math.max(page - 1, 1))}
-              onNext={() => setCurrentPage((page) => Math.min(page + 1, totalPages))}
+              onPrevious={() => onPageChange?.(Math.max(currentPage - 1, 1))}
+              onNext={() => onPageChange?.(Math.min(currentPage + 1, totalPages))}
             />
           )}
         </div>

@@ -37,9 +37,10 @@ const ALL_CLAIMS = [
   claim("SET", "SETTLED", { paymentStatus: "PAID", paymentReference: "UTR-123" }),
 ];
 
-function renderPage() {
+// The page opens on "How it works"; these tests are about the claims list, so they open the data view.
+function renderPage(entry = "/expense-management/expenses/supplementary?view=data") {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[entry]}>
       <SupplementaryClaimsPage />
     </MemoryRouter>,
   );
@@ -51,6 +52,27 @@ describe("My Supplementary Claims page", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     expenseReportService.getAll.mockResolvedValue({ data: { data: [] } });
+  });
+
+  it("opens on How it works, and switches to the claims list", async () => {
+    supplementaryClaimService.listMine.mockResolvedValue(listResponse(ALL_CLAIMS));
+    renderPage("/expense-management/expenses/supplementary");
+
+    expect(screen.getByRole("heading", { name: "Get started with Supplementary Claims" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "How It Works" })).toBeInTheDocument();
+    expect(screen.queryByRole("table")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: /My claims/ }));
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Get started with Supplementary Claims" })).toBeNull();
+  });
+
+  it("opens the claims list, not the guide, from a link that names the report to claim against", async () => {
+    supplementaryClaimService.listMine.mockResolvedValue(listResponse(ALL_CLAIMS));
+    renderPage("/expense-management/expenses/supplementary?reportId=r-1");
+
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Get started with Supplementary Claims" })).toBeNull();
   });
 
   it("shows the title and one card per stage, and the stages add up to the total", async () => {
@@ -71,7 +93,7 @@ describe("My Supplementary Claims page", () => {
     renderPage();
     await screen.findByRole("table");
 
-    fireEvent.click(screen.getByRole("button", { name: /Needs your action/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Action required/ }));
     expect(screen.getByText("Showing 3 of 5 claims")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Total claims/ }));
     expect(screen.getByText("Showing 5 of 5 claims")).toBeInTheDocument();

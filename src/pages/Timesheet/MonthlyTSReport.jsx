@@ -2,19 +2,74 @@ import React, { useState, useEffect, useMemo } from "react";
 import FilterListbox from "../../components/filter/FilterListbox";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
-import { XCircle, ArrowLeft } from "lucide-react";
-import KPICards from "./KPICards";
-import ProjectDonutChart from "./ProjectDonutChart";
+import {
+  AlertTriangle,
+  BarChart2,
+  Briefcase,
+  Calendar,
+  CalendarCheck,
+  ChevronDown,
+  Clock,
+  FileDown,
+  FileText,
+  FolderKanban,
+  Info,
+  ListChecks,
+  Loader2,
+  Mail,
+  RefreshCw,
+  TrendingUp,
+} from "lucide-react";
 import DayOfWeekBarChart from "./DayOfWeekBarChart";
 import WeeklySummaryCard from "./WeeklySummaryCard";
-import "./MonthlyTSReport.css";
+import "./ReportTheme.css";
 import LoadingSpinner from "../../components/LoadingSpinner.jsx";
+import Breadcrumb from "../../components/Breadcrumb/Breadcrumb";
+import GenericTable from "../../components/Table/table";
 import api from "../../api/axiosInstance";
 import { toast } from "react-toastify";
-import Button from "../../components/Button/Button.jsx";
-import { useNavigate } from "react-router-dom";
+import { GoalCard } from "./components/TsFigures";
+import TsStatusBadge from "./components/TsStatusBadge";
+import HoursBreakdown from "./components/HoursBreakdown";
+import { Col, Days, EmptyState, Hrs, PctBar, Section, Table, fmtNum, num } from "./components/ReportParts";
+import {
+  DEFAULT_DAY_GOAL,
+  fetchDayGoalHours,
+  fmtDayList,
+  fmtGoal,
+  fmtWeekRange,
+  workingDates,
+} from "./historyStats";
 
 const TS_BASE_URL = window.__APP_CONFIG__.TIMESHEET_API_ENDPOINT;
+
+const REPORT_NOTES = [
+  ["Billable Hours", "Total hours spent on tasks classified as billable across all projects."],
+  ["Standard Holiday Hours", "Mon–Fri holidays are calculated at 8 hrs per holiday."],
+  ["Non-Billable Hours", "Sum of all task hours marked as non-billable across all projects + standard holiday hours."],
+  ["Total Hours", "Billable Hours + Non-Billable Hours."],
+  ["Billable Utilization %", "Billable Hours ÷ Total Hours × 100."],
+  ["Minimum Monthly Hours", "176."],
+  ["Leaves / Holidays", "Sum of approved leave days and company-declared holidays during the selected month."],
+  ["Current Active Projects", "Number of projects in which the employee logged hours during the month."],
+  ["Project-wise Hour Distribution", "Proportion of total hours dedicated to each project relative to all projects combined."],
+  ["Daily Hours Breakdown", "How the employee distributed their work hours across each day of the week throughout the month."],
+  ["Weekly Timesheet Summary", "Each week block displays hours logged, approval status, and detailed daily tasks submitted by the employee."],
+  ["Draft / Submitted / Approved / Rejected", "Draft = saved but not submitted. Submitted = pending manager approval. Approved = reviewed and confirmed. Rejected = reviewed and declined; corrections required before resubmission."],
+  ["Monthly Minimum Hours Requirement", "Expected monthly working hours are 176 hours (22 working days × 8 hours/day)."],
+  ["Missing Timesheets", "Weeks with zero entries indicate timesheets were not filled or submitted."],
+  ["Hour Accuracy", "Hours displayed are based on submitted timesheets; incomplete or delayed entries may affect totals."],
+];
+
+const SPLIT = { billable: "#3240c8", nonBillable: "#7c8cf8", leave: "#f59e0b" };
+
+// Only finished months have a report; by default show last month.
+const currentYear = new Date().getFullYear();
+const currentMonth = new Date().getMonth() + 1; // 1-indexed
+const defaultMonth = currentMonth > 1 ? currentMonth - 1 : 12;
+const defaultYear = currentMonth > 1 ? currentYear : currentYear - 1;
+const yearOptions = [currentYear, currentYear - 1];
+const isoDay = (v) => String(v?.date ?? v ?? "").slice(0, 10);
 
 const MonthlyTSReport = () => {
   const [apiData, setApiData] = useState(null);
@@ -32,12 +87,20 @@ const MonthlyTSReport = () => {
   const [pdfLoading, setPdfLoading] = useState(false);
   const [error, setError] = useState(null);
   const [projectInfo, setProjectInfo] = useState([]);
-  const navigate = useNavigate();
-  const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
-  const [month, setMonth] = useState(new Date().getMonth());
-  const [year, setYear] = useState(new Date().getFullYear());
-  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  // `month` (1-12) and `year` are the period on screen; the pickers change them directly.
+  const [month, setMonth] = useState(defaultMonth);
+  const [year, setYear] = useState(defaultYear);
+  const [retryKey, setRetryKey] = useState(0);
+  const [dayGoal, setDayGoal] = useState(DEFAULT_DAY_GOAL);
+  const [openWeek, setOpenWeek] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    fetchDayGoalHours().then((h) => alive && setDayGoal(h));
+    return () => {
+      alive = false;
+    };
+  }, []);
   const monthOptions = [
     { name: "January", value: 1 },
     { name: "February", value: 2 },
@@ -52,17 +115,8 @@ const MonthlyTSReport = () => {
     { name: "November", value: 11 },
     { name: "December", value: 12 },
   ];
-  const currentYear = new Date().getFullYear();
-  // Cap the month list at the real current month (1-indexed) taken from today's date,
-  // NOT from the applied `month` selection — otherwise picking an earlier month would
-  // shrink the list the next time the filter is opened.
-  const currentMonth = new Date().getMonth() + 1;
-  const yearOptions = [currentYear, currentYear - 1];
-
   const filteredMonths =
-    selectedYear === currentYear
-      ? monthOptions.filter((m) => m.value < currentMonth)
-      : monthOptions;
+    year === currentYear ? monthOptions.filter((m) => m.value < currentMonth) : monthOptions;
 
   useEffect(() => {
     const loadProjectInfo = async () => {
@@ -89,32 +143,38 @@ const MonthlyTSReport = () => {
     return t ? t.task : taskId ? `Task ${taskId}` : "-";
   };
 
-  const fetchData = async () => {
-    try {
+  useEffect(() => {
+    // A slow answer for a month the user has already left must not overwrite the
+    // month they picked, so each request checks it is still the current one.
+    let cancelled = false;
+    const load = async () => {
       setLoading(true);
       setError(null);
-      const res = await api.get(
-        `${TS_BASE_URL}/api/report/user_monthly?month=${month}&year=${year}`,
-      );
-      const data = await res.data;
-      setApiData(data);
-    } catch (e) {
-      // console.log("Error msg :", e?.response?.data);
-      setError(e?.response?.data || "Failed to load");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchData();
-  }, [month, year]);
-  const handleFilterApply = () => {
-    setMonth(selectedMonth);
-    setYear(selectedYear);
-    setIsFilterOpen(false);
-    // fetchData();
-  };
+      setOpenWeek(null);
+      try {
+        const res = await api.get(`${TS_BASE_URL}/api/report/user_monthly`, {
+          params: { month, year },
+        });
+        if (cancelled) return;
+        setApiData(res.data);
+      } catch (e) {
+        if (cancelled) return;
+        const body = e?.response?.data;
+        // Never leave the previous month's figures on screen under the new month's name.
+        setApiData(null);
+        setError({
+          status: e?.response?.status,
+          message: typeof body === "string" ? body : body?.message || e?.message || "",
+        });
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [month, year, retryKey]);
 
   useEffect(() => {
     if (!apiData) return;
@@ -642,230 +702,292 @@ const MonthlyTSReport = () => {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="timesheet-container">
-        <div className="timesheet-wrapper">
-          <LoadingSpinner text="Loading..." />
-        </div>
-      </div>
-    );
-  }
-  if (error) {
-    return (
-      <div className="timesheet-container">
-        <div className="timesheet-wrapper">Error: {error}</div>
-      </div>
-    );
-  }
-  if (!apiData) return null;
+  // ---------------------------------------------------------------- layout
+  const monthName = monthOptions.find((m) => m.value === month)?.name;
 
-  const employeeInitials =
-    (apiData.employeeName || "")
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((w) => w.charAt(0).toUpperCase())
-      .join("") || "U";
-
-  return (
-    <div className="timesheet-container">
-      <div className="timesheet-wrapper">
-        <div>
-          <button
-            className="inline-flex items-center gap-1.5 mb-2 rounded-lg px-3 py-1.5 text-sm font-semibold text-[#263383] bg-[#f4f6fc] hover:bg-[#e8ebf8] transition-colors"
-            onClick={() => navigate(-1)}
-          >
-            <ArrowLeft size={18} /> Back
-          </button>
-        </div>
-        <header className="timesheet-header">
-          <div className="header-content">
-            <div className="flex items-center gap-4">
-              <div className="hidden sm:flex h-14 w-14 rounded-2xl bg-[#263383] text-white items-center justify-center text-lg font-bold shrink-0">
-                {employeeInitials}
-              </div>
-              <div>
-              <h1 className="timesheet-title">
-                Monthly Timesheet :
-                <button
-                  className="filter-toggle-btn"
-                  onClick={() => setIsFilterOpen(!isFilterOpen)}
-                >
-                  {isFilterOpen ? (
-                    <div
-                      className="ml-15 report-filters"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <FilterListbox
-                        options={filteredMonths.map((m) => ({ value: m.value, label: m.name }))}
-                        value={selectedMonth}
-                        onChange={setSelectedMonth}
-                      />
-
-                      <FilterListbox
-                        options={yearOptions.map((y) => ({ value: y, label: String(y) }))}
-                        value={selectedYear}
-                        onChange={setSelectedYear}
-                      />
-
-                      <Button variant="primary" size="small" onClick={handleFilterApply}>
-                        Apply
-                      </Button>
-                      <XCircle
-                        className="text-red-600"
-                        onClick={() => setIsFilterOpen(false)}
-                      />
-                    </div>
-                  ) : (
-                    <div className="text-teal-500 font-semibold">
-                      {monthOptions.find((m) => m.value === month)?.name} {year}
-                    </div>
-                  )}
-                </button>
-              </h1>
-              <p className="employee-details">
-                Employee ID: {apiData.employeeId}
-              </p>
-              <p className="employee-name">Employee: {apiData.employeeName}</p>
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <Button
-                // className={`download-btn ${
-                //   pdfLoading ? "opacity-50 cursor-not-allowed" : ""
-                // }`}
-                onClick={handleDownloadPDF}
-                variant="primary"
-                size="medium"
-                disabled={pdfLoading}
-                loading={pdfLoading}
-                loadingText={pdfLoading ? "Downloading..." : ""}
-              >
-                Download PDF Report
-              </Button>
-              <Button
-                variant="secondary"
-                size="medium"
-                // className={`ml-3 ${mailLoading ? "is-sending" : ""}`}
-                onClick={sendMailPDF}
-                disabled={mailLoading}
-                loading={mailLoading}
-                loadingText={mailLoading ? "Sending..." : ""}
-              >
-                Send Report via Email
-              </Button>
-            </div>
-          </div>
-        </header>
-
-        <KPICards kpis={kpis} />
-
-        {/* Donut from per-entry aggregation; alternatively you can render from projectSummaries */}
-        <ProjectDonutChart entries={apiData.projectSummaries.projects} />
-
-        <DayOfWeekBarChart
-          entries={allEntries}
-          dataOverride={dayOfWeekData || undefined}
-        />
-
-        <section className="timesheet-section">
-          <div className="section-title">Month (Week-wise)</div>
-          <div className="space-y-4">
-            {apiData.weeklySummaryHistory.length === 0 ? (
-              <p className="text-gray-500 text-sm font-semibold italic">
-                No timesheet data available.
-              </p>
+  const header = (
+    <div className="space-y-1.5">
+      <Breadcrumb items={[{ label: "Timesheets", to: "/timesheets" }, { label: "Monthly report" }]} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          <h1 className="text-lg font-semibold text-[#0a174e]">Monthly report</h1>
+          <p className="truncate text-sm text-slate-500">
+            {apiData?.employeeName ? (
+              <>
+                <span className="font-medium capitalize text-slate-700">{apiData.employeeName}</span>
+                {apiData.employeeId != null && <span className="text-slate-400"> · #{apiData.employeeId}</span>}
+                {" · "}your hours, projects and approvals for the month.
+              </>
             ) : (
-              (apiData.weeklySummaryHistory || []).map((week, idx) => (
-                <WeeklySummaryCard
-                  key={idx}
-                  week={week}
-                  projectInfo={projectInfo}
-                />
-              ))
+              "Your hours, projects and approvals for the month."
             )}
-          </div>
-        </section>
-
-        <div className="footer-summary">
-          <span className="footer-label">MONTHLY TOTAL LOGGED :</span>
-          <span className="footer-value">
-            {kpis.monthlyTotalAdjusted.toFixed(1)} hrs
-          </span>
+          </p>
         </div>
-        <div className="notes-card mt-5">
-          <h4>Report Notes</h4>
-          <ul>
-            <li>
-              <strong>Billable Hours</strong> = Total hours spent on tasks
-              classified as billable across all projects.
-            </li>
-            <li>
-              <strong>Standard Holiday Hours</strong> = (Mon-Fri calculated 8
-              hrs/holiday).
-            </li>
-            <li>
-              <strong>Non-Billable Hours</strong> = Sum of all task hours marked
-              as non-billable across all projects + Standard holiday hours.
-            </li>
-            <li>
-              <strong>Total Hours</strong> = Billable Hours + Non-Billable Hours
-            </li>
-            <li>
-              <strong>Billable Utilization%</strong> = Billable Hours ÷ Total
-              Hours × 100
-            </li>
-            <li>
-              <strong>Minimum Monthly hours</strong> = 176
-            </li>
-            <li>
-              <strong>Leaves / Holidays:</strong> Sum of approved leave days and
-              company-declared holidays during the selected month.
-            </li>
-            <li>
-              <strong>Current Active Projects:</strong> Number of projects in
-              which the employee logged hours during the month.
-            </li>
-            <li>
-              <strong>Project-wise Hour Distribution:</strong> Represents the
-              proportion of total hours dedicated to each project relative to
-              all projects combined.
-            </li>
-            <li>
-              <strong>Daily Hours Breakdown:</strong> Shows how the employee
-              distributed their work hours across each day of the week
-              throughout the month.
-            </li>
-            <li>
-              <strong>Weekly Timesheet Summary:</strong> Each week block
-              displays hours logged, approval status, and detailed daily tasks
-              submitted by the employee.
-            </li>
-            <li>
-              <strong>Draft / Submitted / Approved / Rejected Status:</strong>
-              Draft = Saved but not submitted. Submitted = Pending manager
-              approval. Approved = Reviewed and confirmed. Rejected = Timesheet
-              reviewed and declined; corrections required before resubmission.
-            </li>
-            <li>
-              <strong>Monthly Minimum Hours Requirement:</strong> Expected
-              monthly working hours are 176 hours (22 working days × 8
-              hours/day).
-            </li>
-            <li>
-              <strong>Missing Timesheets:</strong> Weeks with zero entries
-              indicate timesheets were not filled or submitted.
-            </li>
-            <li>
-              <strong>Hour Accuracy:</strong> Hours displayed are based on
-              submitted timesheets; incomplete or delayed entries may affect
-              totals.
-            </li>
-          </ul>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-white py-0.5 pl-3 pr-1 shadow-sm">
+            <Calendar size={14} className="text-slate-400" aria-hidden="true" />
+            <div className="w-32">
+              <FilterListbox
+                options={filteredMonths.map((m) => ({ value: m.value, label: m.name }))}
+                value={month}
+                onChange={setMonth}
+                buttonClassName="h-8 border-0 bg-transparent px-2 text-xs font-semibold text-[#0a174e] shadow-none"
+              />
+            </div>
+            <div className="w-24">
+              <FilterListbox
+                options={yearOptions.map((y) => ({ value: y, label: String(y) }))}
+                value={year}
+                onChange={(y) => {
+                  // The current year only lists finished months; fall back to last month.
+                  if (y === currentYear && month >= currentMonth) setMonth(defaultMonth);
+                  setYear(y);
+                }}
+                buttonClassName="h-8 border-0 bg-transparent px-2 text-xs font-semibold text-[#0a174e] shadow-none"
+              />
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleDownloadPDF}
+            disabled={!apiData || pdfLoading}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 text-xs font-semibold text-[#0A0082] shadow-sm transition hover:border-[#0A0082]/40 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {pdfLoading ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <FileDown size={14} aria-hidden="true" />}
+            Download PDF
+          </button>
+          <button
+            type="button"
+            onClick={sendMailPDF}
+            disabled={mailLoading || !apiData}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-secondary px-4 text-xs font-semibold text-white shadow-md shadow-[#B83280]/25 transition hover:bg-brand-secondary-hover disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {mailLoading ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Mail size={14} aria-hidden="true" />}
+            {mailLoading ? "Sending…" : "Email PDF"}
+          </button>
         </div>
       </div>
     </div>
+  );
+
+  const shell = (children) => (
+    <div className="min-h-full space-y-3 bg-slate-50/60 p-3 sm:p-4">
+      {header}
+      {children}
+    </div>
+  );
+
+  if (loading) return shell(<LoadingSpinner text="Loading monthly report…" />);
+
+  if (error)
+    return shell(
+      <EmptyState
+        icon={error.status === 400 ? CalendarCheck : AlertTriangle}
+        tone={error.status === 400 ? "amber" : "rose"}
+        title={
+          error.status === 400
+            ? `The report for ${monthName} ${year} isn't ready yet`
+            : `The report for ${monthName} ${year} couldn't be loaded`
+        }
+        text={error.message || "Something went wrong building this month's report."}
+        action={
+          <button
+            type="button"
+            onClick={() => setRetryKey((k) => k + 1)}
+            className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-full bg-[#0A0082] px-4 text-xs font-semibold text-white hover:bg-[#080066]"
+          >
+            <RefreshCw size={14} aria-hidden="true" /> Try again
+          </button>
+        }
+      />,
+    );
+
+  if (!apiData)
+    return shell(<EmptyState icon={FileText} tone="slate" title="No report for this month" text="Pick another month above." />);
+
+  // ---------------------------------------------------------------- figures
+  const lh = apiData.leavesAndHolidays || {};
+  const holidaySet = new Set((lh.holidayDates || []).map(isoDay));
+  const leaveSet = new Set((lh.leaveDates || []).map(isoDay));
+  const monthStart = new Date(year, month - 1, 1);
+  const monthEnd = new Date(year, month, 0);
+  // Weekdays that are not holidays; leave days are then taken out of what is expected.
+  const workDays = workingDates(monthStart, monthEnd, holidaySet);
+  const expectedDays = workDays.filter((d) => !leaveSet.has(d));
+  const expectedHours = expectedDays.length * dayGoal;
+
+  // Worked hours come from the day rows; holiday rows are the standard hours the system adds.
+  const workedByDay = {};
+  let holidayHours = 0;
+  for (const w of apiData.weeklySummaryHistory || []) {
+    for (const ts of w.timesheets || []) {
+      if (ts.defaultHolidayTimesheet) holidayHours += num(ts.hoursWorked);
+      else if (!ts.isLeaveTimesheet) workedByDay[isoDay(ts.workDate)] = (workedByDay[isoDay(ts.workDate)] || 0) + num(ts.hoursWorked);
+    }
+  }
+  const workedHours = Object.values(workedByDay).reduce((s, h) => s + h, 0);
+  const daysLogged = expectedDays.filter((d) => workedByDay[d] > 0);
+  const missingDays = expectedDays.filter((d) => !(workedByDay[d] > 0));
+
+  const total = num(apiData.totalHoursWorked);
+  const billable = num(apiData.billableHours);
+  const nonBillable = num(apiData.nonBillableHours);
+  const leaveHours = num(lh.totalLeavesHours);
+  const billPct = total > 0 ? (billable / total) * 100 : 0;
+
+  const projects = (apiData.projectSummaries?.projects || [])
+    .map((p) => ({ ...p, totalHours: num(p.totalHours), billableHours: num(p.billableHours), nonBillableHours: num(p.nonBillableHours) }))
+    .sort((a, b) => b.totalHours - a.totalHours);
+  const projectTotal = projects.reduce((s, p) => s + p.totalHours, 0);
+  const top = projects[0];
+
+  const weeks = apiData.weeklySummaryHistory || [];
+
+  return shell(
+    <>
+      {/* KPI strip — same compact cards as the other Timesheet pages */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <GoalCard
+          icon={Clock}
+          tone="navy"
+          label="Hours worked"
+          value={`${fmtNum(workedHours)}h`}
+          pct={expectedHours ? (workedHours / expectedHours) * 100 : 0}
+          goal={`of ${fmtNum(expectedHours)}h expected · ${expectedDays.length} days × ${fmtGoal(dayGoal)}`}
+        />
+        <GoalCard
+          icon={TrendingUp}
+          tone="teal"
+          label="Billable utilisation"
+          value={`${fmtNum(billPct.toFixed(1))}%`}
+          pct={billPct}
+          goal={`${fmtNum(billable)}h billable of ${fmtNum(total)}h total`}
+        />
+        <GoalCard
+          icon={CalendarCheck}
+          tone="amber"
+          label="Days logged"
+          value={`${daysLogged.length} / ${expectedDays.length}`}
+          pct={expectedDays.length ? (daysLogged.length / expectedDays.length) * 100 : 0}
+          goal={missingDays.length ? `Missing: ${fmtDayList(missingDays)}` : "Every working day logged"}
+        />
+        <GoalCard
+          icon={FolderKanban}
+          tone="pink"
+          label="Projects"
+          value={fmtNum(projects.length)}
+          pct={top && projectTotal ? (top.totalHours / projectTotal) * 100 : 0}
+          goal={top ? `Most time: ${top.projectName} · ${fmtNum(top.totalHours)}h` : "No project hours"}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+        <Section icon={BarChart2} title="Hours breakdown" note="How the month's hours split. Hover the chart for details.">
+          <HoursBreakdown
+            totalLabel={leaveHours > 0 ? "Incl. leave" : "Total hours"}
+            items={[
+              { key: "billable", label: "Billable", hours: billable, color: SPLIT.billable, hint: "Hours on tasks marked billable" },
+              {
+                key: "nonBillable",
+                label: "Non-billable",
+                hours: nonBillable,
+                color: SPLIT.nonBillable,
+                hint: holidayHours > 0 ? `Non-billable tasks + ${fmtNum(holidayHours)}h standard holiday hours` : "Hours on non-billable tasks",
+              },
+              { key: "leave", label: "Leave", hours: leaveHours, color: SPLIT.leave, hint: `${fmtNum(lh.totalLeavesDays)} approved leave ${num(lh.totalLeavesDays) === 1 ? "day" : "days"}` },
+            ]}
+          />
+        </Section>
+
+        <DayOfWeekBarChart entries={allEntries} dataOverride={dayOfWeekData || undefined} />
+      </div>
+
+      <Section icon={Briefcase} title="Projects" note="Hours per project. Share = project hours ÷ all project hours.">
+        <Table
+          empty="No project hours this month."
+          head={[
+            "Project",
+            <Col label="Billable" unit="hours" hint="Hours on billable tasks of the project" />,
+            <Col label="Non-billable" unit="hours" hint="Hours on non-billable tasks of the project" />,
+            <Col label="Total" unit="hours" hint="Billable + non-billable hours" />,
+            <Col label="Share" unit="% of project hours" hint="Project hours ÷ all project hours × 100" />,
+          ]}
+          rows={projects.map((p) => [
+            <span className="font-medium text-gray-900">{p.projectName ?? "—"}</span>,
+            <Hrs value={p.billableHours} />,
+            <Hrs value={p.nonBillableHours} />,
+            <Hrs value={p.totalHours} strong />,
+            <PctBar value={projectTotal ? (p.totalHours / projectTotal) * 100 : 0} tone="pink" />,
+          ])}
+        />
+      </Section>
+
+      {/* Weeks: one row each, open a week to see its daily entries */}
+      <Section
+        icon={ListChecks}
+        title="Weekly timesheets"
+        note="Select a week to see its daily entries and approval status."
+        aside={`${weeks.length} ${weeks.length === 1 ? "week" : "weeks"} · ${fmtNum(total)} h`}
+      >
+        {weeks.length === 0 ? (
+          <p className="px-4 py-8 text-center text-xs text-slate-500">No timesheets were found for {monthName} {year}.</p>
+        ) : (
+          <div className="overflow-x-auto p-3">
+            <GenericTable
+              headers={[
+                "Week",
+                <Col label="Days logged" unit="days" hint="Days in the week with a timesheet" />,
+                <Col label="Hours" unit="hours" hint="Hours logged in the week" />,
+                "Status",
+                "",
+              ]}
+              columns={["week", "days", "hours", "status", "toggle"]}
+              rows={weeks.map((w, i) => {
+                const open = openWeek === i;
+                return {
+                  week: (
+                    <span className="font-semibold text-[#0a174e]">{fmtWeekRange(w.startDate, w.endDate) || `Week ${i + 1}`}</span>
+                  ),
+                  days: <Days value={w.timesheets?.length || 0} />,
+                  hours: <Hrs value={w.totalHours} strong />,
+                  status: w.weeklyStatus ? <TsStatusBadge status={w.weeklyStatus} /> : <span className="text-slate-400">No timesheets</span>,
+                  toggle: (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0A0082]" aria-expanded={open}>
+                      {open ? "Hide" : "View"} entries
+                      <ChevronDown size={14} className={`transition ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+                    </span>
+                  ),
+                  rowClass: `cursor-pointer ${open ? "!bg-indigo-50/60" : i % 2 ? "bg-gray-50" : "bg-white"}`,
+                  onRowClick: () => setOpenWeek(open ? null : i),
+                  expandedContent: open ? (
+                    <div className="rounded-lg border-l-4 border-blue-900 bg-gradient-to-r from-indigo-50/70 to-white p-2">
+                      <WeeklySummaryCard week={w} projectInfo={projectInfo} />
+                    </div>
+                  ) : null,
+                };
+              })}
+            />
+          </div>
+        )}
+      </Section>
+
+      {/* How the figures are worked out — collapsed so it doesn't dominate the page */}
+      <details className="group rounded-xl border border-slate-200/80 bg-white shadow-sm">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-xs font-bold uppercase tracking-wider text-[#0a174e]">
+          <span className="flex items-center gap-1.5">
+            <Info size={14} className="text-blue-600" aria-hidden="true" /> How these figures are calculated
+          </span>
+          <ChevronDown size={16} className="text-slate-400 transition group-open:rotate-180" aria-hidden="true" />
+        </summary>
+        <ul className="grid gap-x-6 gap-y-1.5 border-t border-slate-100 px-4 py-3 text-xs text-slate-600 md:grid-cols-2">
+          {REPORT_NOTES.map(([k, v]) => (
+            <li key={k}>
+              <span className="font-semibold text-slate-800">{k}</span> — {v}
+            </li>
+          ))}
+        </ul>
+      </details>
+    </>,
   );
 };
 

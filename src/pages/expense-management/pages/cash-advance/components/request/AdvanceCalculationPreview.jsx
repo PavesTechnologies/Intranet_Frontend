@@ -1,21 +1,34 @@
 import React from "react";
 import { AlertTriangle } from "lucide-react";
 import { formatMoney } from "@/pages/expense-management/approval-engine/constants/approvalLabels";
-import { addsBalance } from "./AdvanceTypeSelector";
+import { ADVANCE_TYPE, addsBalance } from "./AdvanceTypeSelector";
 
 // Shows the server's calculation. Nothing here is recalculated in the browser.
 export default function AdvanceCalculationPreview({ preview }) {
   if (!preview) return null;
   const cur = preview.currencyCode || "INR";
   const isPlus = addsBalance(preview.requestType);
+  const isCard = preview.requestType === ADVANCE_TYPE.CORPORATE_CARD;
 
   return (
     <section className="space-y-3 rounded-lg border border-blue-100 bg-blue-50/40 p-4" aria-label="Calculation preview">
       <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">Calculation preview</p>
       <dl className="space-y-1.5 text-xs">
-        {isPlus && <Row label="Carried-forward balance" value={formatMoney(preview.eligibleOutstanding, cur)} />}
-        <Row label={isPlus ? "Additional cash needed now" : "Amount required"} value={formatMoney(preview.cashRequested, cur)} />
-        <Row label="Total advance amount" value={formatMoney(preview.totalAdvanceAllocation, cur)} strong />
+        {isCard ? (
+          <Row label="Corporate card amount" value={formatMoney(preview.cashRequested, cur)} strong />
+        ) : isPlus ? (
+          // Same order the employee entered it: the total, less the carry forward, is the new cash paid.
+          <>
+            <Row label="Total amount needed" value={formatMoney(preview.totalAdvanceAllocation, cur)} />
+            <Row label="− Carry forward applied" value={formatMoney(preview.eligibleOutstanding, cur)} />
+            <Row label="New cash to be paid to you" value={formatMoney(preview.cashRequested, cur)} strong />
+          </>
+        ) : (
+          <>
+            <Row label="Amount required" value={formatMoney(preview.cashRequested, cur)} />
+            <Row label="Total advance amount" value={formatMoney(preview.totalAdvanceAllocation, cur)} strong />
+          </>
+        )}
       </dl>
 
       {isPlus && (
@@ -24,7 +37,7 @@ export default function AdvanceCalculationPreview({ preview }) {
         </p>
       )}
 
-      {!isPlus && preview.existingOutstanding > 0 && (
+      {!isPlus && !isCard && preview.existingOutstanding > 0 && (
         <p className="text-[11px] leading-relaxed text-gray-600">
           Your existing {formatMoney(preview.existingOutstanding, cur)} stays on its own advance.
         </p>

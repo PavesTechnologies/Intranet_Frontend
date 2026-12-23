@@ -47,29 +47,34 @@ export function useReportingLookups({ isExecutive, needCustomers = true } = {}) 
  * request is in flight `data` is null: earlier figures are not shown as if
  * they were current. A failure leaves `data` null and sets `error` — never
  * zero balances.
+ *
+ * The state remembers which key it belongs to. On the render where `key`
+ * changes (before the effect has run) the previous key's data is never
+ * returned: it may have another shape entirely (e.g. a tab switch from an
+ * object report to a list report), so callers get `data: null, loading: true`.
  */
 export function useReportQuery(fetcher, key, { enabled = true } = {}) {
-  const [state, setState] = useState({ data: null, loading: enabled, error: null });
+  const [state, setState] = useState({ key, data: null, loading: enabled, error: null });
   const [nonce, setNonce] = useState(0);
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
 
   useEffect(() => {
     if (!enabled) {
-      setState({ data: null, loading: false, error: null });
+      setState({ key, data: null, loading: false, error: null });
       return undefined;
     }
     const controller = new AbortController();
     let active = true;
-    setState({ data: null, loading: true, error: null });
+    setState({ key, data: null, loading: true, error: null });
     Promise.resolve()
       .then(() => fetcherRef.current({ signal: controller.signal }))
       .then((data) => {
-        if (active) setState({ data, loading: false, error: null });
+        if (active) setState({ key, data, loading: false, error: null });
       })
       .catch((err) => {
         if (!active || isCancelled(err)) return;
-        setState({ data: null, loading: false, error: getReportingErrorMessage(err) });
+        setState({ key, data: null, loading: false, error: getReportingErrorMessage(err) });
       });
     return () => {
       active = false;
@@ -78,7 +83,8 @@ export function useReportQuery(fetcher, key, { enabled = true } = {}) {
   }, [key, nonce, enabled]);
 
   const reload = useCallback(() => setNonce((n) => n + 1), []);
-  return { ...state, reload };
+  const current = state.key === key ? state : { data: null, loading: enabled, error: null };
+  return { data: current.data, loading: current.loading, error: current.error, reload };
 }
 
 /**

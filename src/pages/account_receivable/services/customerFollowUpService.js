@@ -75,6 +75,8 @@ const EVENT_LABELS = {
   EMAIL_SENT: "Email sent",
   EMAIL_SEND_FAILED: "Email not sent",
   REPLY_RECEIVED: "Customer reply received",
+  // An overdue internal task (TDS acceptance review) escalated by the backend
+  ESCALATED: "Escalated",
 };
 export const followUpEventLabel = (type) => EVENT_LABELS[type] || followUpLabel(type);
 

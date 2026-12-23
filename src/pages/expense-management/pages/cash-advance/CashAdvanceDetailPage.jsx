@@ -14,6 +14,9 @@ import MoneyMovements from "@/pages/expense-management/pages/cash-advance/compon
 import { SETTLEMENT_LOCK, useSettlementLock } from "@/pages/expense-management/pages/cash-advance/components/settlementLock";
 import CashAdvanceWorkflowStepper from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceWorkflowStepper";
 import RequestCardForTrip from "@/pages/expense-management/components/expense-reports/RequestCardForTrip";
+import TripCardRequestPanel from "@/pages/expense-management/components/expense-reports/TripCardRequestPanel";
+import AdvanceCardSummary from "@/pages/expense-management/pages/cash-advance/components/AdvanceCardSummary";
+import { corporateCardApi } from "@/pages/expense-management/api/corporateCardApi";
 import CashAdvanceAdjustmentCard from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceAdjustmentCard";
 import CashAdvanceApprovalPanel from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceApprovalPanel";
 import DecisionNotice from "@/pages/expense-management/pages/cash-advance/components/DecisionNotice";
@@ -80,6 +83,11 @@ export default function CashAdvanceDetailPage() {
   ];
 
   const [advance, setAdvance] = useState(null);
+  // Company-card request status for this advance, reported by the header's RequestCardForTrip.
+  const [cardStatus, setCardStatus] = useState(null);
+  // The same card story, read-only, for everyone who can open the advance (manager and Finance too). Null when no
+  // card was asked for or given, so the card sections stay hidden.
+  const [cardHistory, setCardHistory] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [settlement, setSettlement] = useState(null);
   // A carry-forward the employee has chosen: shown in Money Movement at once, before it moves to the next advance.
@@ -110,6 +118,19 @@ export default function CashAdvanceDetailPage() {
       cancelled = true;
     };
   }, [advance?.advanceId, advanceId]);
+  useEffect(() => {
+    const id = advance?.advanceId || advanceId;
+    if (!id) return undefined;
+    let cancelled = false;
+    corporateCardApi
+      .advanceCardHistory(id)
+      .then((data) => !cancelled && setCardHistory(data?.progress ? data : null))
+      .catch(() => !cancelled && setCardHistory(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [advance?.advanceId, advanceId]);
+
   const [loading, setLoading] = useState(true);
   // Set once the advance has loaded. After that, a refresh (e.g. after an action) runs in the background:
   // the page stays on screen, so open panels keep their state and a failed refresh doesn't turn into "not found".
@@ -193,6 +214,10 @@ export default function CashAdvanceDetailPage() {
   const verifiedExpenses = settlement?.totalAdjustedAmount ?? advance.verifiedExpenseAmount ?? 0;
   const outstanding = settlement?.outstandingBalance ?? advance.outstandingBalance ?? 0;
   const closedWithBalance = status === "CLOSED" && Number(outstanding) > 0;
+  // The employee's own view of their advance (the card panel then speaks to them).
+  const isOwnView = !isApprovalView && !isSettlementView && !!user?.employeeId && user.employeeId === advance.employeeId;
+  // The owner's live request status (updated when they send a request) wins; otherwise the read-only history.
+  const shownCardStatus = isOwnView && cardStatus?.progress ? cardStatus : cardHistory;
 
   // Statuses in which the backend accepts a repayment (matches CashAdvanceServiceImpl.repay)
   const repayableStatuses = [
@@ -240,7 +265,7 @@ export default function CashAdvanceDetailPage() {
         <div className="flex shrink-0 flex-wrap gap-2">
           {/* Only on the owner's own view; the server also refuses anyone else */}
           {!isApprovalView && !isSettlementView && !!user?.employeeId && user.employeeId === advance.employeeId && (
-            <RequestCardForTrip tripType="CASH_ADVANCE" tripId={advance.advanceId || advanceId} />
+            <RequestCardForTrip tripType="CASH_ADVANCE" tripId={advance.advanceId || advanceId} onStatus={setCardStatus} />
           )}
           <Button variant="outline" onClick={() => navigate(backPath)} className="shrink-0 text-xs">
             <ArrowLeft size={13} className="mr-1.5" /> {backLabel}
@@ -283,9 +308,12 @@ export default function CashAdvanceDetailPage() {
             </dl>
           </section>
 
+          <TripCardRequestPanel status={shownCardStatus} viewer={isOwnView ? "owner" : "reviewer"} />
+
           {/* 7-Stage Workflow Lifecycle Stepper */}
           <CashAdvanceWorkflowStepper
             currentStatus={advance.status}
+            paidOut={isPaidOut(advance)}
             linkedExpenseReport={advance.linkedExpenseReport}
           />
 
@@ -423,14 +451,7 @@ export default function CashAdvanceDetailPage() {
                 carryLock.reload();
               }}
               linkedReports={utilization?.linkedReports}
-            />
-          )}
-
-          {isApprovalView && (
-            <CashAdvanceApprovalPanel
-              advance={advance}
-              canAct={canApproveAdvance(advance, user, hasRole)}
-              onChanged={fetchAdvance}
+              salaryOnly={Boolean(cardHistory)}
             />
           )}
 
@@ -459,6 +480,7 @@ export default function CashAdvanceDetailPage() {
         {/* Right: the money, as a short statement */}
         <div className="lg:sticky lg:top-4 lg:self-start">
           <AdvanceMoneySummary advance={advance} figures={figuresForAdvance(advance, utilization, salaryDeducted)} />
+          <AdvanceCardSummary status={shownCardStatus} />
         </div>
       </div>
     </div>

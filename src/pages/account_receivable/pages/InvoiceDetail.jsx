@@ -19,6 +19,7 @@ import {
   Edit3,
   Save,
   MailCheck,
+  BellRing,
 } from "lucide-react";
 
 import PageHeader from "../../../components/ui/PageHeader";
@@ -64,7 +65,9 @@ import { getTaxCalculation } from "../services/taxCalculationService";
 import { getBillingOccurrence } from "../services/billingOccurrenceService";
 import InvoiceDocument from "../components/invoice/InvoiceDocument";
 import InvoicePaymentBalance from "../components/payments/InvoicePaymentBalance";
-import { InvoiceReminderPanel } from "../components/reminders/ReminderUI";
+import { InvoiceTaxReviewPanel, InvoiceSettlementPanel } from "../components/tax/InvoiceTaxPanels";
+import { reviewIssues } from "../services/taxComplianceService";
+import { InvoiceReminderPanel, useReminderRoles } from "../components/reminders/ReminderUI";
 import { RECORD_LOCK_ACTION, RECORD_LOCK_RESOURCE } from "../services/recordLockService";
 import useRecordLock from "../hooks/useRecordLock";
 
@@ -120,8 +123,9 @@ export default function InvoiceDetail() {
   const { snapshotId, occurrenceId: paramOccurrenceId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { hasRole } = useAuth();
+  const reminderRoles = useReminderRoles();
 
   // Segregation of duties: Finance Manager is AR's Checker role — it approves and
   // rejects invoices, so it does not also deliver them. Send to Client is hidden
@@ -146,6 +150,11 @@ export default function InvoiceDetail() {
   const isFromTaxCalculation = source === "tax-calculation";
 
   const [invoice, setInvoice] = useState(null);
+  // Backend GST review (from InvoiceTaxReviewPanel), shown on the invoice document when present.
+  const [gstReview, setGstReview] = useState(null);
+  const approveIssues = reviewIssues(gstReview);
+  // Approving without any GST determination needs an explicit acknowledgement (the backend allows it by design).
+  const [noGstAcknowledged, setNoGstAcknowledged] = useState(false);
   const [taxCalc, setTaxCalc] = useState(location.state?.taxCalculation || null);
   const [snapshotData, setSnapshotData] = useState(
     location.state?.config || location.state?.snapshotData || null
@@ -786,30 +795,52 @@ export default function InvoiceDetail() {
       ? taxBreakdown
       : [];
 
+  const isDeliveryStage =
+    invoice?.invoiceStatus === "APPROVED" || invoice?.invoiceStatus === "READY_TO_SEND" || invoice?.invoiceStatus === "SENT";
+  const isSentToClient = deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT;
+  const isSimulatedDelivery = deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SIMULATED;
+
+  // Reminders exist once the invoice is sent (a receivable exists); Finance roles only.
+  const showRemindersTab =
+    Boolean(invoice?.invoiceId) && reminderRoles.isFinance && (invoice?.invoiceStatus === "SENT" || isSentToClient);
+  const activeTab = showRemindersTab && searchParams.get("tab") === "reminders" ? "reminders" : "invoice";
+  const setActiveTab = (tab) => {
+    const next = new URLSearchParams(searchParams);
+    if (tab === "invoice") next.delete("tab");
+    else next.set("tab", tab);
+    setSearchParams(next, { replace: true, state: location.state });
+  };
+
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-6">
+    <div className="mx-auto w-full max-w-5xl space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+        <div className="flex items-start gap-3">
           <BackIconButton
             onClick={() => navigate(isFromTaxCalculation ? TAX_WORKSPACE_PATH : INVOICE_WORKSPACE_PATH)}
             label="Back to Invoices"
           />
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-                Invoice Generated
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="font-mono text-lg sm:text-xl font-bold tracking-tight text-slate-900 break-all">
+                {invoice?.invoiceNumber || "Invoice"}
               </h1>
               {invoice?.invoiceStatus && (
                 <StatusBadge label={invoice.invoiceStatus} size="sm" />
               )}
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Invoice Number:{" "}
-              <span className="font-mono font-bold text-indigo-700 ml-1">
-                {invoice?.invoiceNumber || "—"}
-              </span>
-            </p>
+            {isDeliveryStage && isSentToClient ? (
+              <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500">
+                <MailCheck className="h-3.5 w-3.5 text-teal-600" />
+                <span className="font-semibold text-teal-700">Sent to client</span>
+                <span aria-hidden="true">·</span>
+                <span>{formatDateTime24(deliveryState.sentAt)}</span>
+                <span aria-hidden="true">·</span>
+                <span>by {deliveryState.sentBy || DEMO_SENT_BY}</span>
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-slate-500">Customer invoice</p>
+            )}
           </div>
         </div>
 
@@ -839,67 +870,46 @@ export default function InvoiceDetail() {
         </div>
       </div>
 
-      {/* Delivery Status Banner — APPROVED invoices only */}
-      {(invoice?.invoiceStatus === "APPROVED" || invoice?.invoiceStatus === "READY_TO_SEND" || invoice?.invoiceStatus === "SENT") && (
+      {/* Delivery notice — only while delivery still needs attention (approved, not yet sent / simulated).
+          A completed delivery is shown inline in the header instead of as a banner. */}
+      {isDeliveryStage && !isSentToClient && (
         <div
-          className={`rounded-xl border p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT
-              ? "border-teal-200 bg-teal-50/70"
-              : deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SIMULATED
-                ? "border-violet-200 bg-violet-50/60"
-                : "border-amber-200 bg-amber-50/60"
+          className={`flex items-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-xs ${isSimulatedDelivery ? "border-violet-200 bg-violet-50/60 text-violet-800" : "border-amber-200 bg-amber-50/60 text-amber-800"
             }`}
         >
-          <div className="flex items-start gap-3">
-            <div
-              className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT
-                  ? "bg-teal-100 text-teal-700"
-                  : deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SIMULATED
-                    ? "bg-violet-100 text-violet-700"
-                    : "bg-amber-100 text-amber-700"
-                }`}
-            >
-              <MailCheck className="h-5 w-5" />
-            </div>
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-bold text-slate-900">Invoice Delivery</span>
-                {deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT ? (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-teal-100 text-teal-800 border border-teal-200">
-                    Sent to Client
-                  </span>
-                ) : deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SIMULATED ? (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-violet-100 text-violet-800 border border-violet-200">
-                    {describeDelivery(deliveryState).badge}
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                    Not Sent
-                  </span>
-                )}
-              </div>
-              {deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT ? (
-                <div className="space-y-0.5 text-xs text-slate-600">
-                  <p>
-                    <span className="font-semibold text-slate-700">Sent On: </span>
-                    {formatDateTime24(deliveryState.sentAt)}
-                  </p>
-                  <p>
-                    <span className="font-semibold text-slate-700">Sent By: </span>
-                    {deliveryState.sentBy || DEMO_SENT_BY}
-                  </p>
-                </div>
-              ) : deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SIMULATED ? (
-                <p className="text-xs text-violet-700">{describeDelivery(deliveryState).caption}</p>
-              ) : (
-                <p className="text-xs text-slate-600">
-                  Invoice is approved and ready to be sent to the client.
-                </p>
-              )}
-            </div>
-          </div>
-
+          <MailCheck className="h-4 w-4 shrink-0" />
+          <span className="font-semibold">
+            {isSimulatedDelivery ? describeDelivery(deliveryState).badge : "Not sent"}
+          </span>
+          <span className="text-slate-600">
+            {isSimulatedDelivery
+              ? describeDelivery(deliveryState).caption
+              : "Invoice is approved and ready to be sent to the client."}
+          </span>
         </div>
       )}
+
+      {/* At-a-glance summary */}
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200 sm:grid-cols-4">
+        {[
+          { label: "Client", value: clientName, icon: Building2 },
+          { label: "Project", value: projectName, icon: Briefcase },
+          { label: "Billing period", value: billingPeriod, icon: Calendar },
+          { label: "Grand total", value: formatCurrency(invoice?.grandTotal, currency), icon: DollarSign, strong: true },
+        ].map(({ label, value, icon: Icon, strong }) => (
+          <div key={label} className="min-w-0 bg-white px-4 py-3">
+            <dt className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+              <Icon className="h-3.5 w-3.5" /> {label}
+            </dt>
+            <dd
+              className={`mt-1 truncate ${strong ? "text-base font-bold tabular-nums text-slate-900" : "text-sm font-semibold text-slate-800"}`}
+              title={typeof value === "string" ? value : undefined}
+            >
+              {value || "—"}
+            </dd>
+          </div>
+        ))}
+      </dl>
 
       {/* Payment position (Payment Tracking) — "Payments & Outstanding Balance".
           Only invoices sent to the client have a receivable/balance.
@@ -911,9 +921,41 @@ export default function InvoiceDetail() {
       )}
       */}
 
-      {/* Payment reminders of this invoice — sent invoices only (reminders exist once there is a receivable); Finance roles only. */}
-      {invoice?.invoiceId && (invoice?.invoiceStatus === "SENT" || deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT) && (
+      {/* Tabs — split the invoice from its payment reminders so neither crowds the other. */}
+      {showRemindersTab && (
+        <div role="tablist" aria-label="Invoice sections" className="flex gap-1 border-b border-slate-200">
+          {[
+            { key: "invoice", label: "Invoice", icon: FileText },
+            { key: "reminders", label: "Payment Reminders", icon: BellRing },
+          ].map(({ key, label, icon: Icon }) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === key}
+              onClick={() => setActiveTab(key)}
+              className={`-mb-px flex items-center gap-1.5 border-b-2 px-3.5 py-2 text-sm font-medium transition-colors ${activeTab === key
+                  ? "border-[#0A0082] text-[#0A0082]"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
+                }`}
+            >
+              <Icon className="h-4 w-4" /> {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {activeTab === "reminders" ? (
         <InvoiceReminderPanel invoiceId={invoice.invoiceId} />
+      ) : (
+      <>
+
+      {/* GST determination + expected TDS (informational), then the bank + TDS settlement once the invoice is sent. Finance roles only. */}
+      {invoice?.invoiceId && (
+        <InvoiceTaxReviewPanel invoiceId={invoice.invoiceId} onLoaded={setGstReview} clientId={invoice.clientId || null} invoiceDate={invoice.invoiceDate || null} />
+      )}
+      {invoice?.invoiceId && (invoice?.invoiceStatus === "SENT" || deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT) && (
+        <InvoiceSettlementPanel invoiceId={invoice.invoiceId} />
       )}
 
       {/* Correction Section (Phase 2B & Phase 2C Non-Financial Correction) */}
@@ -1349,6 +1391,7 @@ export default function InvoiceDetail() {
         deliveryState={deliveryState}
         presentation="card"
         showStatus={false}
+        gstReview={gstReview}
       />
 
       {/* Authoritative Record Notice */}
@@ -1406,6 +1449,8 @@ export default function InvoiceDetail() {
           )}
         </div>
       )}
+      </>
+      )}
 
       {/* Confirmation Modal for Approve */}
       <Modal
@@ -1430,6 +1475,46 @@ export default function InvoiceDetail() {
               </span>
             </div>
           </div>
+          {/* Tax data guard (Finance roles only load the review; others see the dialog unchanged). */}
+          {gstReview?.gst && !gstReview.consistent && approveIssues.taxMismatch && (
+            <p role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800" data-testid="approve-tax-mismatch">
+              The invoice&apos;s tax does not match the GST determination ({approveIssues.taxIssues.join(" ") || "see GST & Expected TDS"}). The backend
+              refuses this approval — recalculate the invoice&apos;s tax and resubmit it.
+            </p>
+          )}
+          {gstReview?.gst && !gstReview.consistent && approveIssues.prerequisiteIssues.length > 0 && (
+            <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="approve-prerequisites">
+              The tax is correct, but the backend refuses this approval until this is resolved: {approveIssues.prerequisiteIssues.join(" ")}
+            </p>
+          )}
+          {gstReview?.gst && !gstReview.consistent && approveIssues.unknownIssues.length > 0 && (
+            <p role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800" data-testid="approve-review-issues">
+              The backend refuses this approval: {approveIssues.unknownIssues.join(" ")} Re-run the GST review under GST &amp; Expected TDS for the current reason.
+            </p>
+          )}
+          {gstReview?.conversion && gstReview.conversion.baseCurrency !== gstReview.conversion.targetCurrency && (
+            <div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900" data-testid="approve-fx">
+              Approval freezes the conversion: 1 {gstReview.conversion.baseCurrency} = {gstReview.conversion.exchangeRate}{" "}
+              {gstReview.conversion.targetCurrency} (rate date {gstReview.conversion.rateEffectiveDate || "—"}, revision{" "}
+              {gstReview.conversion.rateRevision ?? "—"}) · taxable {formatCurrency(gstReview.conversion.taxableAmountInr, gstReview.conversion.targetCurrency)} · GST{" "}
+              {formatCurrency(gstReview.conversion.totalGstInr, gstReview.conversion.targetCurrency)}. Later rate changes never alter it.
+            </div>
+          )}
+          {gstReview && !gstReview.gst && (
+            <label className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={noGstAcknowledged}
+                onChange={(e) => setNoGstAcknowledged(e.target.checked)}
+                aria-label="Approve without GST determination"
+              />
+              <span>
+                No GST determination exists for this invoice (missing approved company registration or customer tax profile — see GST &amp; Expected TDS).
+                No GST snapshot will be frozen. I confirm the invoice&apos;s existing tax is correct.
+              </span>
+            </label>
+          )}
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
             <Button
               variant="outline"
@@ -1444,7 +1529,7 @@ export default function InvoiceDetail() {
               variant="primary"
               size="small"
               onClick={handleApprove}
-              disabled={approving}
+              disabled={approving || Boolean(gstReview?.gst && !gstReview.consistent) || Boolean(gstReview && !gstReview.gst && !noGstAcknowledged)}
               className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
             >
               {approving ? "Approving..." : "Yes, Approve Invoice"}
@@ -1782,21 +1867,6 @@ export default function InvoiceDetail() {
           </div>
         </div>
       </Modal>
-
-      {(invoice?.invoiceStatus === "GENERATED" || !invoice?.invoiceStatus) && (
-        <div className="mt-8 flex justify-end border-t border-slate-200 pt-5">
-          <Button
-            variant="primary"
-            size="small"
-            onClick={handleSubmitForApproval}
-            disabled={submitting || refreshing}
-            className="bg-[#0A0082] hover:bg-[#0A0082]/90 text-white flex items-center gap-1.5 text-xs font-semibold"
-          >
-            <Send className="h-3.5 w-3.5" />
-            {submitting ? "Submitting..." : "Submit for Approval"}
-          </Button>
-        </div>
-      )}
     </div>
   );
 }

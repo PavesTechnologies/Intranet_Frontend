@@ -1,6 +1,7 @@
 // src/api/axiosInstance.js
 
 import axios from "axios";
+import { jwtDecode } from "jwt-decode";
 import { notifySessionExpired } from "./sessionExpiry";
 
 if (
@@ -65,6 +66,24 @@ const getAccessToken = () => localStorage.getItem("token");
 
 const saveTokens = (accessToken) => {
   localStorage.setItem("token", accessToken);
+};
+
+// Services word an expired token differently: UMS says "Token expired", EMS
+// says "Invalid token: Signature has expired", XMS sends a bare 401 with no
+// body. Matching on the message alone made an expired token look like a dead
+// session on EMS/XMS and logged the user out instead of refreshing. The
+// token's own exp claim is the reliable signal.
+const EXPIRY_SKEW_SECONDS = 30;
+const isStoredTokenExpired = () => {
+  const token = getAccessToken();
+  if (!token) return false;
+  try {
+    const { exp } = jwtDecode(token);
+    return typeof exp === "number" &&
+      exp <= Date.now() / 1000 + EXPIRY_SKEW_SECONDS;
+  } catch {
+    return false;
+  }
 };
 
 // AIRS answers 401 rather than 503 when it can't reach the JWKS endpoint to
@@ -140,12 +159,14 @@ api.interceptors.response.use(
 
     const is401 = status === 401;
 
+    const detailLower =
+      typeof errorDetail === "string" ? errorDetail.toLowerCase() : "";
+
     const isExpiredToken =
-      typeof errorDetail === "string" &&
-      (
-        errorDetail.toLowerCase().includes("token expired") ||
-        errorDetail.toLowerCase().includes("token has expired")
-      );
+      detailLower.includes("token expired") ||
+      detailLower.includes("token has expired") ||
+      detailLower.includes("signature has expired") ||
+      isStoredTokenExpired();
 
     const alreadyRetried = originalRequest?._retry;
 

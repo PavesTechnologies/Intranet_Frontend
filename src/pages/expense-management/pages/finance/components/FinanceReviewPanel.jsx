@@ -31,6 +31,7 @@ import LineAllocationDetails from "@/pages/expense-management/components/expense
 import { useAuth } from "@/contexts/AuthContext";
 import { formatMoney, formatDate } from "../../../approval-engine/constants/approvalLabels";
 import { paymentMethodText } from "@/pages/expense-management/components/expense-reports/CorporateCardField";
+import CardLimitBanner from "@/pages/expense-management/components/expense-reports/CardLimitBanner";
 
 const isLineEligible = (line) => {
   if (!line) return false;
@@ -534,6 +535,7 @@ export default function FinanceReviewPanel({ isOpen, onClose, reportId, queueIte
                   <span className="font-semibold">Submitted after the deadline.</span> Employee&apos;s reason: {fullReport.lateSubmissionReason}
                 </p>
               )}
+              <CardLimitBanner reportId={reportId} enabled={isOpen} className="mt-3" />
             </Section>
 
             {selectedLine ? (

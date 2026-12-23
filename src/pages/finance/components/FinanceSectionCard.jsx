@@ -28,12 +28,12 @@ export default function FinanceSectionCard({
         {linkLabel} →
       </button>
     ) : linkLabel ? (
-      <span className="shrink-0 text-xs font-medium text-slate-400">{linkLabel}</span>
+      <span className="shrink-0 text-xs font-medium text-slate-500">{linkLabel}</span>
     ) : null);
 
   return (
     <section
-      className={`flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-4 ${className}`}
+      className={`flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${className}`}
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 items-center gap-3">

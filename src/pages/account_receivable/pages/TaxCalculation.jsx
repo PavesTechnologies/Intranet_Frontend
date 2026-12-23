@@ -9,17 +9,14 @@ import { PIPELINE_STAGES, getTaxPipelineStatus, formatFullPeriod } from "../util
 import {
   calculateTax,
   getTaxCalculation,
+  getSnapshotTaxPipeline,
   getTaxCalculationErrorMessage,
 } from "../services/taxCalculationService";
 import {
   getInvoice,
 } from "../services/invoiceService";
 import {
-  getBillingSnapshotByPeriod,
-  getAcquiredSnapshotMetadata,
   saveAcquiredSnapshotMetadata,
-  fetchActiveBillingConfigurations,
-  formatBillingPeriod,
 } from "../services/billingDataAcquisitionService";
 import TaxCalculationConsole from "../components/tax_calculation/TaxCalculationConsole";
 import OccurrenceTaxCalculationDetail from "../components/tax_calculation/OccurrenceTaxCalculationDetail";
@@ -93,51 +90,40 @@ export default function TaxCalculation() {
       }
     }
 
-    // 3. Hydrate snapshot data if not passed in location.state or incomplete
+    // 3. Hydrate snapshot data if not passed in location.state or incomplete.
+    //
+    // One request, for this snapshot only. This used to fetch every active
+    // billing configuration (itself two requests, one of them the full billing
+    // configuration list), then walk them looking for a localStorage note that
+    // mentioned this snapshot id, then fetch the snapshot by period — and it
+    // leaned on hardcoded fallbacks (a literal project id, snapshot number and
+    // amount) when no match turned up, which could show one project's figures
+    // under another's name. The pipeline endpoint returns this snapshot's real
+    // row directly.
     if (!snapshotData || !snapshotData.snapshotNumber || !snapshotData.totalAmount) {
       try {
-        // This hydration path only ever backs the T&M billing-snapshot detail
-        // view (the occurrenceId branch above returns before this runs for
-        // Milestone Plan/Recurring), so scope the match pool to T&M the same
-        // way Data Acquisition and the console's T&M table do.
-        const allConfigs = await fetchActiveBillingConfigurations();
-        const configs = allConfigs.filter((cfg) => cfg.billingTypeCode === "TIME_MATERIAL");
-        let matched = null;
-        let snapDetails = null;
+        const [row] = await getSnapshotTaxPipeline({ snapshotId: effectiveSnapshotId });
 
-        for (const cfg of configs) {
-          const meta = getAcquiredSnapshotMetadata(cfg.projectId);
-          if (
-            meta?.snapshotId === effectiveSnapshotId ||
-            String(cfg.projectId) === String(snapshotData?.projectId) ||
-            String(cfg.projectId) === "23"
-          ) {
-            matched = { ...cfg, ...meta };
-            const qStart = cfg.billingPeriodStart || meta?.billingPeriodStart || cfg.periodStart;
-            const qEnd = cfg.billingPeriodEnd || meta?.billingPeriodEnd || cfg.periodEnd;
-            snapDetails = await getBillingSnapshotByPeriod(cfg.projectId, qStart, qEnd);
-            break;
-          }
-        }
-
-        if (matched) {
-          const start = snapDetails?.billingPeriodStart || matched.billingPeriodStart;
-          const end = snapDetails?.billingPeriodEnd || matched.billingPeriodEnd;
-          const period = snapDetails?.billingPeriod || formatBillingPeriod(start, end) || matched.billingPeriod;
-
+        if (row) {
           setSnapshotData({
-            ...matched,
+            ...(snapshotData || {}),
+            ...row.config,
             snapshotId: effectiveSnapshotId,
-            snapshotNumber: snapDetails?.snapshotNumber || matched.snapshotNumber || (existingCalc?.snapshotNumber) || "BS-20260908164549",
-            billingPeriod: period,
-            billingPeriodStart: start,
-            billingPeriodEnd: end,
-            currency: snapDetails?.currencyCode || matched.currency || "USD",
-            subtotal: snapDetails?.subtotal ?? matched.subtotal ?? 5500,
-            totalAmount: snapDetails?.totalAmount ?? matched.totalAmount ?? 5500,
-            taxRegion: snapDetails?.taxRegionName || snapDetails?.taxRegion || matched.taxRegionName || matched.taxRegion || passedState.config?.taxRegion || "India",
-            taxRegionName: snapDetails?.taxRegionName || snapDetails?.taxRegion || matched.taxRegionName || matched.taxRegion || passedState.config?.taxRegionName || "India",
-            billingStatus: existingCalc ? "TAX_COMPLETED" : (snapDetails?.status || matched.status || "READY_FOR_TAX"),
+            // The backend's own values win; nothing is invented when it has none.
+            snapshotNumber: row.snapshotNumber || existingCalc?.snapshotNumber || "",
+            projectId: row.projectId,
+            projectName: row.projectName,
+            projectCode: row.projectCode,
+            client: row.client,
+            clientId: row.clientId,
+            billingPeriod: row.billingPeriod,
+            billingPeriodStart: row.periodStart,
+            billingPeriodEnd: row.periodEnd,
+            currency: row.currency,
+            taxRegion: row.taxRegion,
+            taxRegionName: row.taxRegion,
+            billingStatus: existingCalc ? "TAX_COMPLETED" : row.status,
+            status: existingCalc ? "TAX_COMPLETED" : row.status,
           });
         }
       } catch (err) {
@@ -293,7 +279,7 @@ export default function TaxCalculation() {
     snapshotData?.totalAmount ??
     snapshotData?.subtotal ??
     acquisitionResults?.labor?.amount ??
-    5500;
+    0;
   const billingAmount = snapshotData?.subtotal ?? taxableAmount;
   const totalTaxAmount = taxCalc?.totalTaxAmount ?? 0;
   const grandTotal = taxCalc?.grandTotal ?? (taxableAmount + totalTaxAmount);

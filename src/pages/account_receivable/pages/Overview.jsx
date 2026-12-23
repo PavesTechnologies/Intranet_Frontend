@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   FolderKanban,
@@ -27,8 +27,7 @@ import { PageCard, PageCardContent } from "../../../components/Cards/PageCard";
 import ARKPIStatusTabs from "../components/common/ARKPIStatusTabs";
 import SearchInput from "../../../components/filter/Searchbar";
 import ARClearFiltersButton from "../components/common/ARClearFiltersButton";
-import ARFilterSelect, { buildFilterOptions } from "../components/common/ARFilterSelect";
-import useTableSort, { toSortTime } from "../hooks/useTableSort";
+import ARFilterSelect from "../components/common/ARFilterSelect";
 import ARTable from "../components/common/ARTable";
 import Pagination from "../../../components/Pagination/pagination";
 import StatusBadge from "../../../components/status/statusbadge";
@@ -37,7 +36,8 @@ import { showStatusToast } from "../../../components/toastfy/toast";
 import ActionMenu from "../components/common/ActionMenu";
 
 import {
-  fetchBillingConfigurations,
+  getBillingConfigurationsPage,
+  getBillingConfigurationOverviewStats,
   deactivateBillingConfiguration,
   deleteBillingConfiguration,
   getApiErrorMessage,
@@ -45,20 +45,39 @@ import {
 import { getBillingTypeDisplayName } from "../utils/billingType";
 
 const INITIAL_FILTERS = { search: "" };
-const PAGE_SIZE = 6;
+const PAGE_SIZE = 10;
 const CREATE_PATH = "/account-receivable/project-billing-setup/workspace";
+
+// The search box filters server-side, so a request per keystroke is avoided by
+// waiting for a pause in typing.
+const SEARCH_DEBOUNCE_MS = 350;
 
 const TABLE_HEADERS = ["Client / Project", "Billing", "Source", "Approval", "Configuration", "Last Updated", "Actions"];
 const TABLE_COLUMNS = ["clientProject", "billing", "source", "approvalStatus", "configurationStatus", "lastUpdated", "actions"];
 
-// Column key → raw value to sort on (the table cells themselves are JSX).
-const SORT_ACCESSORS = {
-  clientProject: (c) => c.projectName || c.client,
-  billing: (c) => getBillingTypeDisplayName(c.billingType),
-  source: (c) => c.source,
-  approvalStatus: (c) => c.approvalStatus,
-  configurationStatus: (c) => c.billingStatus,
-  lastUpdated: (c) => toSortTime(c.lastUpdatedAt),
+// Columns the API can order by — the same keys the backend's sort whitelist
+// accepts. "source" is not among them: it is derived client-side and has no
+// column to sort on.
+const SORTABLE_COLUMNS = ["clientProject", "billing", "approvalStatus", "configurationStatus", "lastUpdated"];
+
+// Counts and filter options before the first stats response arrives, so the
+// KPI tiles render their skeletons instead of reading undefined.
+const EMPTY_STATS = {
+  total: 0,
+  DRAFT: 0,
+  PENDING_APPROVAL: 0,
+  APPROVED: 0,
+  REJECTED: 0,
+  ACTIVE: 0,
+  INACTIVE: 0,
+  EXPIRED: 0,
+  enterprise: 0,
+  standalone: 0,
+  expenseBilling: 0,
+  clients: 0,
+  billingTypes: [],
+  clientOptions: [],
+  billingTypeOptions: [],
 };
 
 const TABLE_ALIGNMENTS = {
@@ -240,12 +259,24 @@ export default function Overview() {
   const navigate = useNavigate();
 
   const [configs, setConfigs] = useState([]);
+  const [pagination, setPagination] = useState({
+    page: 1,
+    size: PAGE_SIZE,
+    totalElements: 0,
+    totalPages: 1,
+  });
+  const [stats, setStats] = useState(EMPTY_STATS);
   const [loading, setLoading] = useState(true);
+  const [statsLoading, setStatsLoading] = useState(true);
   const [filters, setFilters] = useState(INITIAL_FILTERS);
+  // The search text the API has actually been asked for, which lags the input
+  // by SEARCH_DEBOUNCE_MS.
+  const [appliedSearch, setAppliedSearch] = useState("");
   const [approvalStatusFilter, setApprovalStatusFilter] = useState("ALL");
   const [configStatusFilter, setConfigStatusFilter] = useState("ALL");
   const [clientFilter, setClientFilter] = useState("ALL");
   const [billingTypeFilter, setBillingTypeFilter] = useState("ALL");
+  const [sortConfig, setSortConfig] = useState({ key: null, direction: "desc" });
   const [currentPage, setCurrentPage] = useState(1);
   const [deactivateTarget, setDeactivateTarget] = useState(null);
   const [deactivateLoading, setDeactivateLoading] = useState(false);
@@ -253,54 +284,87 @@ export default function Overview() {
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [showInsights, toggleInsights] = usePersistentToggle(INSIGHTS_PREF_KEY);
 
-  // Stats are derived from the same list, so one request feeds the whole page.
-  const loadConfigurations = async () => {
+  /* ------------------------------- Data loading ------------------------------- */
+
+  // Only the newest request may write to state: filters change faster than the
+  // network answers, and an earlier response landing last would show rows that
+  // do not match the filters on screen.
+  const requestIdRef = useRef(0);
+
+  const loadConfigurations = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     setLoading(true);
     try {
-      const configsResult = await fetchBillingConfigurations();
-      setConfigs(Array.isArray(configsResult) ? configsResult : []);
+      const result = await getBillingConfigurationsPage({
+        page: currentPage,
+        size: PAGE_SIZE,
+        approvalStatus: approvalStatusFilter,
+        billingStatus: configStatusFilter,
+        clientId: clientFilter,
+        billingTypeId: billingTypeFilter,
+        search: appliedSearch,
+        sortKey: sortConfig.key,
+        direction: sortConfig.direction,
+      });
+      if (requestId !== requestIdRef.current) return;
+      setConfigs(result.configurations);
+      setPagination(result.pagination);
+    } catch (error) {
+      if (requestId !== requestIdRef.current) return;
+      setConfigs([]);
+      showStatusToast(getApiErrorMessage(error, "Failed to load billing configurations."), "error");
+    } finally {
+      if (requestId === requestIdRef.current) setLoading(false);
+    }
+  }, [
+    currentPage,
+    approvalStatusFilter,
+    configStatusFilter,
+    clientFilter,
+    billingTypeFilter,
+    appliedSearch,
+    sortConfig,
+  ]);
+
+  // The KPI tiles, the status tabs and the two dropdowns cover every
+  // configuration, not the page on screen, so they come from their own endpoint
+  // and only need reloading when a configuration actually changes.
+  const loadStats = useCallback(async () => {
+    setStatsLoading(true);
+    try {
+      setStats(await getBillingConfigurationOverviewStats());
     } catch (error) {
       showStatusToast(getApiErrorMessage(error, "Failed to load billing configuration overview."), "error");
     } finally {
-      setLoading(false);
+      setStatsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadConfigurations();
-  }, []);
+  }, [loadConfigurations]);
+
+  useEffect(() => {
+    loadStats();
+  }, [loadStats]);
+
+  // Typing filters server-side: wait for a pause, then apply and return to the
+  // first page (the old page number means nothing against a new result set).
+  useEffect(() => {
+    const search = filters.search.trim();
+    if (search === appliedSearch) return undefined;
+    const timer = setTimeout(() => {
+      setAppliedSearch(search);
+      setCurrentPage(1);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [filters.search, appliedSearch]);
+
+  const refreshAfterChange = async () => {
+    await Promise.all([loadConfigurations(), loadStats()]);
+  };
 
   /* ------------------------------- Derived stats ------------------------------- */
-
-  const stats = useMemo(() => {
-    const countBy = (field, value) => configs.filter((c) => c[field] === value).length;
-
-    const billingTypeCounts = configs.reduce((acc, c) => {
-      const name = getBillingTypeDisplayName(c.billingType) || "Not set";
-      acc[name] = (acc[name] || 0) + 1;
-      return acc;
-    }, {});
-    const billingTypes = Object.entries(billingTypeCounts)
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count);
-
-    return {
-      total: configs.length,
-      DRAFT: countBy("approvalStatus", "DRAFT"),
-      PENDING_APPROVAL: countBy("approvalStatus", "PENDING_APPROVAL"),
-      APPROVED: countBy("approvalStatus", "APPROVED"),
-      REJECTED: countBy("approvalStatus", "REJECTED"),
-      ACTIVE: countBy("billingStatus", "ACTIVE"),
-      INACTIVE: countBy("billingStatus", "INACTIVE"),
-      EXPIRED: countBy("billingStatus", "EXPIRED"),
-      enterprise: configs.filter((c) => c.setupMode !== "STANDALONE").length,
-      standalone: countBy("setupMode", "STANDALONE"),
-      toolBilling: configs.filter((c) => c.toolBillingEnabled).length,
-      expenseBilling: configs.filter((c) => c.expenseBillingEligible).length,
-      clients: new Set(configs.map((c) => c.clientId || c.client).filter(Boolean)).size,
-      billingTypes,
-    };
-  }, [configs]);
 
   const approvalSegments = APPROVAL_SEGMENTS.map((s) => ({ ...s, value: stats[s.key] }));
   const configSegments = CONFIG_SEGMENTS.map((s) => ({ ...s, value: stats[s.key] }));
@@ -318,7 +382,8 @@ export default function Overview() {
   const handleSearchInputChange = (event) => {
     const nextSearch = event.target.value;
     setFilters((prev) => (prev.search === nextSearch ? prev : { ...prev, search: nextSearch }));
-    setCurrentPage(1);
+    // The page reset happens with the debounced search below, not here: resetting
+    // on every keystroke would refetch the old search at page 1 first.
   };
 
   const handleKpiClick = (key) => {
@@ -337,6 +402,7 @@ export default function Overview() {
 
   const handleResetFilters = () => {
     setFilters(INITIAL_FILTERS);
+    setAppliedSearch("");
     setApprovalStatusFilter("ALL");
     setConfigStatusFilter("ALL");
     setClientFilter("ALL");
@@ -344,50 +410,43 @@ export default function Overview() {
     setCurrentPage(1);
   };
 
-  const clientOptions = useMemo(() => buildFilterOptions(configs, (c) => c.client), [configs]);
-  const billingTypeOptions = useMemo(
-    () => buildFilterOptions(configs, (c) => c.billingType, (c) => getBillingTypeDisplayName(c.billingType)),
-    [configs]
-  );
+  // Every configuration's client / billing type, not just this page's — the
+  // dropdowns must offer values the current page does not contain.
+  const clientOptions = stats.clientOptions;
+  const billingTypeOptions = stats.billingTypeOptions;
 
-  const filteredConfigs = useMemo(() => {
-    const search = filters.search.trim().toLowerCase();
-
-    return configs.filter((config) => {
-      const matchesSearch =
-        !search ||
-        String(config.projectName || "").toLowerCase().includes(search) ||
-        String(config.projectCode || "").toLowerCase().includes(search) ||
-        String(config.client || "").toLowerCase().includes(search);
-
-      if (!matchesSearch) return false;
-      if (approvalStatusFilter !== "ALL" && config.approvalStatus !== approvalStatusFilter) return false;
-      if (configStatusFilter !== "ALL" && config.billingStatus !== configStatusFilter) return false;
-      if (clientFilter !== "ALL" && config.client !== clientFilter) return false;
-      if (billingTypeFilter !== "ALL" && config.billingType !== billingTypeFilter) return false;
-      return true;
-    });
-  }, [configs, filters.search, approvalStatusFilter, configStatusFilter, clientFilter, billingTypeFilter]);
-
-  const { sortedItems: sortedConfigs, sortConfig, requestSort, sortableColumns } = useTableSort(
-    filteredConfigs,
-    SORT_ACCESSORS
-  );
-
-  useEffect(() => {
+  const handleClientFilterChange = (value) => {
+    setClientFilter(value);
     setCurrentPage(1);
-  }, [clientFilter, billingTypeFilter, sortConfig]);
+  };
 
-  const totalPages = Math.max(1, Math.ceil(sortedConfigs.length / PAGE_SIZE));
+  const handleBillingTypeFilterChange = (value) => {
+    setBillingTypeFilter(value);
+    setCurrentPage(1);
+  };
 
+  // Clicking a column cycles ascending → descending → the page's default order
+  // (most recently updated first), matching useTableSort's behaviour on the
+  // other AR list pages. The ordering itself happens in SQL.
+  const requestSort = (key) => {
+    setSortConfig((prev) => {
+      if (prev.key !== key) return { key, direction: "asc" };
+      if (prev.direction === "asc") return { key, direction: "desc" };
+      return { key: null, direction: "desc" };
+    });
+    setCurrentPage(1);
+  };
+
+  const totalPages = pagination.totalPages;
+
+  // A page that no longer exists — the last row on it was deleted, or a filter
+  // narrowed the result set while the pager sat past the end.
   useEffect(() => {
     if (currentPage > totalPages) setCurrentPage(totalPages);
   }, [currentPage, totalPages]);
 
-  const paginatedConfigs = useMemo(() => {
-    const startIndex = (currentPage - 1) * PAGE_SIZE;
-    return sortedConfigs.slice(startIndex, startIndex + PAGE_SIZE);
-  }, [sortedConfigs, currentPage]);
+  // The rows the server returned for this page; no client-side slicing.
+  const paginatedConfigs = configs;
 
   /* ---------------------------------- Actions ---------------------------------- */
 
@@ -407,7 +466,8 @@ export default function Overview() {
     setDeactivateLoading(true);
     try {
       await deactivateBillingConfiguration(deactivateTarget.id);
-      await loadConfigurations();
+      // The status counts moved too, so the tiles and tabs reload with the page.
+      await refreshAfterChange();
       showStatusToast("Billing configuration deactivated.", "success");
       setDeactivateTarget(null);
     } catch (error) {
@@ -421,7 +481,7 @@ export default function Overview() {
     setDeleteLoading(true);
     try {
       await deleteBillingConfiguration(deleteTarget.id);
-      await loadConfigurations();
+      await refreshAfterChange();
       showStatusToast("Draft billing configuration deleted.", "success");
       setDeleteTarget(null);
     } catch (error) {
@@ -577,7 +637,7 @@ export default function Overview() {
           <h1 className="text-xl font-bold tracking-tight text-slate-900">Project Billing Setup</h1>
           <p className="mt-0.5 text-sm text-slate-500">
             Billing configuration across enterprise and standalone projects
-            {!loading && stats.clients > 0 && (
+            {!statsLoading && stats.clients > 0 && (
               <span className="text-slate-400"> · {stats.clients} client{stats.clients === 1 ? "" : "s"}</span>
             )}
           </p>
@@ -603,7 +663,7 @@ export default function Overview() {
           hint={`${stats.enterprise} enterprise · ${stats.standalone} standalone`}
           icon={FolderKanban}
           active={!hasFilters}
-          loading={loading}
+          loading={statsLoading}
           onClick={() => handleKpiClick("TOTAL")}
         />
         <SummaryTile
@@ -613,7 +673,7 @@ export default function Overview() {
           icon={Clock}
           tone="amber"
           active={approvalStatusFilter === "PENDING_APPROVAL"}
-          loading={loading}
+          loading={statsLoading}
           onClick={() => handleKpiClick("PENDING_APPROVAL")}
         />
         <SummaryTile
@@ -623,7 +683,7 @@ export default function Overview() {
           icon={ShieldCheck}
           tone="emerald"
           active={configStatusFilter === "ACTIVE"}
-          loading={loading}
+          loading={statsLoading}
           onClick={() => handleKpiClick("ACTIVE")}
         />
         <SummaryTile
@@ -633,13 +693,13 @@ export default function Overview() {
           icon={AlertTriangle}
           tone="magenta"
           active={approvalStatusFilter === "REJECTED" || configStatusFilter === "EXPIRED"}
-          loading={loading}
+          loading={statsLoading}
           onClick={() => handleKpiClick(stats.REJECTED > 0 || stats.EXPIRED === 0 ? "REJECTED" : "EXPIRED")}
         />
       </section>
 
       {/* 3. Draft notice — subtle, only when there's something to act on */}
-      {!loading && stats.DRAFT > 0 && (
+      {!statsLoading && stats.DRAFT > 0 && (
         <div className="relative flex flex-col gap-2 overflow-hidden rounded-xl border border-slate-200 bg-white py-3 pl-5 pr-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
           <span className="absolute inset-y-0 left-0 w-1 bg-amber-400" />
           <p className="flex items-center gap-2.5 text-sm text-slate-600">
@@ -676,7 +736,7 @@ export default function Overview() {
               <BarChart3 className="h-4 w-4" />
             </span>
             <span className="text-sm font-semibold text-slate-800">Insights</span>
-            {!showInsights && !loading && stats.total > 0 && (
+            {!showInsights && !statsLoading && stats.total > 0 && (
               <span className="hidden truncate text-xs text-slate-400 sm:inline">
                 · {pct(stats.APPROVED, stats.total)}% approved · {stats.ACTIVE} live
                 {stats.billingTypes[0] && ` · mostly ${stats.billingTypes[0].name}`}
@@ -692,14 +752,14 @@ export default function Overview() {
         {showInsights && (
           <div className="grid grid-cols-1 gap-3 border-t border-slate-100 p-3 sm:grid-cols-2 lg:grid-cols-3">
             <InsightCard title="Approval pipeline">
-              <SegmentedBar segments={approvalSegments} total={stats.total} loading={loading} />
+              <SegmentedBar segments={approvalSegments} total={stats.total} loading={statsLoading} />
               <div className="mt-2 space-y-0.5">
                 {approvalSegments.map((s) => (
                   <StatusRow
                     key={s.key}
                     segment={s}
                     total={stats.total}
-                    loading={loading}
+                    loading={statsLoading}
                     active={approvalStatusFilter === s.key}
                     onClick={() => handleKpiClick(s.key)}
                   />
@@ -708,14 +768,14 @@ export default function Overview() {
             </InsightCard>
 
             <InsightCard title="Configuration health">
-              <SegmentedBar segments={configSegments} total={stats.total} loading={loading} />
+              <SegmentedBar segments={configSegments} total={stats.total} loading={statsLoading} />
               <div className="mt-2 space-y-0.5">
                 {configSegments.map((s) => (
                   <StatusRow
                     key={s.key}
                     segment={s}
                     total={stats.total}
-                    loading={loading}
+                    loading={statsLoading}
                     active={configStatusFilter === s.key}
                     onClick={() => handleKpiClick(s.key)}
                   />
@@ -760,7 +820,6 @@ export default function Overview() {
               <p className="mt-3 border-t border-slate-100 pt-2 text-[11px] text-slate-500">
                 <span className="font-semibold text-slate-700">{stats.enterprise}</span> enterprise ·{" "}
                 <span className="font-semibold text-slate-700">{stats.standalone}</span> standalone ·{" "}
-                <span className="font-semibold text-slate-700">{stats.toolBilling}</span> tool billing ·{" "}
                 <span className="font-semibold text-slate-700">{stats.expenseBilling}</span> expense billing
               </p>
             </InsightCard>
@@ -777,16 +836,27 @@ export default function Overview() {
               <p className="mt-0.5 text-xs text-slate-500">
                 {loading
                   ? "Loading configurations…"
-                  : `Showing ${filteredConfigs.length} of ${stats.total} configuration${stats.total === 1 ? "" : "s"}`}
+                  : hasFilters
+                  ? `Showing ${configs.length} of ${pagination.totalElements} matching configuration${
+                      pagination.totalElements === 1 ? "" : "s"
+                    }`
+                  : `Showing ${configs.length} of ${pagination.totalElements} configuration${
+                      pagination.totalElements === 1 ? "" : "s"
+                    }`}
               </p>
             </div>
 
             <div className="flex w-full flex-wrap items-center justify-end gap-2 lg:w-auto lg:flex-nowrap">
-              <ARFilterSelect label="Client" value={clientFilter} onChange={setClientFilter} options={clientOptions} />
+              <ARFilterSelect
+                label="Client"
+                value={clientFilter}
+                onChange={handleClientFilterChange}
+                options={clientOptions}
+              />
               <ARFilterSelect
                 label="Billing type"
                 value={billingTypeFilter}
-                onChange={setBillingTypeFilter}
+                onChange={handleBillingTypeFilterChange}
                 options={billingTypeOptions}
               />
               <div className="min-w-[220px] flex-1 lg:w-[300px] lg:flex-none">
@@ -802,9 +872,9 @@ export default function Overview() {
             </div>
           </div>
 
-          <ARKPIStatusTabs label="Filter billing configurations by status" loading={loading} items={statusTabs} />
+          <ARKPIStatusTabs label="Filter billing configurations by status" loading={statsLoading} items={statusTabs} />
 
-          {!loading && filteredConfigs.length === 0 ? (
+          {!loading && configs.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 py-12 text-center">
               <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#0A0082]/[0.06]">
                 <FileText className="h-6 w-6 text-[#0A0082]" />
@@ -843,7 +913,7 @@ export default function Overview() {
                   rows={tableRows}
                   alignments={TABLE_ALIGNMENTS}
                   headerAlignments={TABLE_HEADER_ALIGNMENTS}
-                  sortableColumns={sortableColumns}
+                  sortableColumns={SORTABLE_COLUMNS}
                   sortConfig={sortConfig}
                   onSort={requestSort}
                   loading={loading}

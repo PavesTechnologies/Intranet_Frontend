@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "../../contexts/AuthContext";
-import { EO_SUBMENU, XMS_SUBMENU, AP_SUBMENU, ROLES } from "../../config/sidebarConfig";
+import { EO_SUBMENU, XMS_SUBMENU, AP_SUBMENU, TS_SUBMENU, ROLES } from "../../config/sidebarConfig";
 import {
   userManagementSubmenu,
   getArSubmenu,
@@ -30,6 +30,7 @@ import {
   findActiveArCategory,
 } from "../../config/navigationMenus";
 import { filterMenuByRole } from "../../utils/sidebarPermissions";
+import useXmsSidebarAlerts from "../../pages/expense-management/hooks/useXmsSidebarAlerts";
 import ArModuleIcon from "../icons/ArModuleIcon";
 import ApModuleIcon from "../icons/ApModuleIcon";
 import { AP_ALL_ROLES } from "../../pages/accounts-payable/constants/apRoles";
@@ -47,7 +48,7 @@ const navigation = [
     allowedRoles: ["Project_Manager", "General", "Tester"],
   },
   { name: "Leave Management", href: "/leave-management", icon: PlaneTakeoff, tourId: "nav-leave" },
-  { name: "Timesheets", href: "/timesheets", icon: Clock, tourId: "nav-timesheets" },
+  // Timesheets is rendered separately as a flyout (TS_SUBMENU), like Expense Management.
   // { name: "Calendar", href: "/calendar", icon: Calendar },
   // { name: "Employee Exit", href: "/employee-exit", icon: AlertCircle },
 ];
@@ -91,6 +92,16 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
 
   // Role-filtered Expense Management (XMS) submenu
   const filteredXmsSubmenu = filterMenuByRole(XMS_SUBMENU, hasRole);
+  // Warnings beside XMS menu items (e.g. an overdue advance blocking new requests); each links to the record itself.
+  // Re-checked on every Expense Management page, so settling the advance clears it on the next page.
+  const xmsAlerts = useXmsSidebarAlerts(
+    isFinance && filteredXmsSubmenu.length > 0,
+    location.pathname.startsWith("/expense-management") ? location.pathname : "outside"
+  );
+  const xmsAlertCount = Math.max(0, ...Object.values(xmsAlerts).map((a) => a.count || 0));
+
+  // Timesheets submenu: team rows need APPROVE_TIMESHEET / VIEW_FINANCE_REPORT.
+  const filteredTsSubmenu = filterMenuByRole(TS_SUBMENU, hasRole, hasAnyPermission);
 
   // Role- and permission-filtered Accounts Payable (AP) submenu — Invoice Management/Payments
   // additionally require INVOICE_VIEW (see sidebarConfig.js), the rest are role-only.
@@ -137,6 +148,9 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
   const [xmsHovered, setXmsHovered] = useState(false);
   const xmsRef = useRef(null);
 
+  const [tsHovered, setTsHovered] = useState(false);
+  const tsRef = useRef(null);
+
   // State for Resource Management Hover (NEW)
   const [rmHovered, setRmHovered] = useState(false);
   const rmRef = useRef(null);
@@ -175,6 +189,7 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
     setAirsHovered(false);
     setArHovered(false);
     setXmsHovered(false);
+    setTsHovered(false);
     setApHovered(false);
     setChildMenu(null);
     setChildMenuOwner(null);
@@ -183,20 +198,39 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
 
   // Keeps a hover flyout on-screen: anchors to the trigger's top when there's
   // room below, otherwise anchors its bottom to the viewport (flips upward).
-  const MENU_ITEM_HEIGHT = 40;
+  const MENU_ITEM_HEIGHT = 32; // py-2 + text-xs row
   const MENU_VERTICAL_PADDING = 20;
   const VIEWPORT_MARGIN = 8;
 
+  // The sticky top header paints over the sidebar, so a flyout must start below it
+  // or its first items are hidden behind the header.
+  const getFlyoutMinTop = () => {
+    const header = document.querySelector("[data-app-header]");
+    const headerBottom = header ? header.getBoundingClientRect().bottom : 0;
+    return Math.max(VIEWPORT_MARGIN, headerBottom + 4);
+  };
+
   const computeSubmenuTop = (triggerRect, itemCount) => {
-    const menuHeight = itemCount * MENU_ITEM_HEIGHT + MENU_VERTICAL_PADDING;
+    const minTop = getFlyoutMinTop();
+    // A menu taller than the visible area is capped (max-height + scroll on the flyout), so it starts at minTop.
+    const menuHeight = Math.min(
+      itemCount * MENU_ITEM_HEIGHT + MENU_VERTICAL_PADDING,
+      window.innerHeight - minTop - VIEWPORT_MARGIN
+    );
     const spaceBelow = window.innerHeight - triggerRect.top;
 
-    if (spaceBelow >= menuHeight + VIEWPORT_MARGIN) {
+    if (triggerRect.top >= minTop && spaceBelow >= menuHeight + VIEWPORT_MARGIN) {
       return triggerRect.top;
     }
 
-    return Math.max(VIEWPORT_MARGIN, window.innerHeight - menuHeight - VIEWPORT_MARGIN);
+    return Math.max(minTop, window.innerHeight - menuHeight - VIEWPORT_MARGIN);
   };
+
+  // Position + height cap: the flyout never runs past the bottom of the screen; extra items scroll.
+  const flyoutStyle = (top) => ({
+    top: `${top}px`,
+    maxHeight: `calc(100vh - ${Math.max(0, top)}px - ${VIEWPORT_MARGIN}px)`,
+  });
 
   // --- Handlers for User Management ---
   const handleUserMouseEnter = () => {
@@ -267,6 +301,7 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
         setEoHovered(false);
         setArHovered(false);
         setXmsHovered(false);
+        setTsHovered(false);
         setApHovered(false);
       }
     }, 260); // slightly higher = smoother
@@ -318,6 +353,27 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
     parentHoverRef.current = false;
     scheduleClose();
   };
+
+  const tsRowCount = filteredTsSubmenu.length;
+
+  const handleTsMouseEnter = () => {
+    if (hoverTimeout.current) clearTimeout(hoverTimeout.current);
+    closeAllSubmenus();
+    if (tsRef.current) {
+      const rect = tsRef.current.getBoundingClientRect();
+      setSubmenuTop(computeSubmenuTop(rect, tsRowCount));
+    }
+    parentHoverRef.current = true;
+    setTsHovered(true);
+  };
+
+  const handleTsMouseLeave = () => {
+    parentHoverRef.current = false;
+    scheduleClose();
+  };
+
+  const isTimesheetPath =
+    location.pathname.startsWith("/timesheet") || location.pathname === "/managerapproval";
 
   // --- Handlers for AI Screening ---
   const handleAirsMouseEnter = () => {
@@ -482,6 +538,7 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
     setAirsHovered(false);
     setArHovered(false);
     setXmsHovered(false);
+    setTsHovered(false);
     setApHovered(false);
     // a second-level menu must close with its parent, or it is left floating over the new page
     setChildMenu(null);
@@ -589,9 +646,9 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
 
               {airsHovered && (
                 <ul
-                  className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
+                  className={`fixed w-fit min-w-[220px] max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
                     }`}
-                  style={{ top: `${submenuTop}px` }}
+                  style={flyoutStyle(submenuTop)}
                   onMouseEnter={handleAirsMouseEnter}
                   onMouseLeave={handleAirsMouseLeave}
                 >
@@ -647,9 +704,9 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
               {/* SAME POPUP STYLE AS RESOURCE MANAGEMENT */}
               {eoHovered && (
                 <ul
-                  className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
+                  className={`fixed w-fit min-w-[220px] max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
                     }`}
-                  style={{ top: `${submenuTop}px` }}
+                  style={flyoutStyle(submenuTop)}
                   onMouseEnter={() => {
                     parentHoverRef.current = true;
                     cancelClose();
@@ -722,9 +779,9 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
               {/* User Management Submenu */}
               {userHovered && (
                 <ul
-                  className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
+                  className={`fixed w-fit min-w-[220px] max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
                     }`}
-                  style={{ top: `${submenuTop}px` }}
+                  style={flyoutStyle(submenuTop)}
                   onMouseEnter={handleUserMouseEnter}
                   onMouseLeave={handleUserMouseLeave}
                 >
@@ -799,9 +856,9 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                   {/* Show submenu only for Resource Manager or Delivery Manager */}
                   {rmHovered && (
                     <ul
-                      className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
+                      className={`fixed w-fit min-w-[220px] max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
                         }`}
-                      style={{ top: `${submenuTop}px` }}
+                      style={flyoutStyle(submenuTop)}
                       onMouseEnter={handleRmMouseEnter}
                       onMouseLeave={handleRmMouseLeave}
                     >
@@ -853,6 +910,73 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
             );
           })}
 
+          {/* Timesheets flyout: My time + Team pages (TS_SUBMENU). Clicking the row opens My timesheets. */}
+          {isIntranet && (
+            <li
+              data-tour="nav-timesheets"
+              ref={tsRef}
+              className="relative"
+              onMouseEnter={handleTsMouseEnter}
+              onMouseLeave={handleTsMouseLeave}
+            >
+              <Link
+                to="/timesheets"
+                onFocus={handleTsMouseEnter}
+                aria-haspopup="menu"
+                aria-expanded={tsHovered}
+                className={`flex items-center gap-3 px-4 py-3 rounded-md text-xs font-medium transition-all duration-200 ${isTimesheetPath
+                  ? "bg-[#263383] text-white border-l-4 border-[#ff3d72]"
+                  : "text-gray-300 hover:bg-[#0f1536] hover:text-white"
+                  }`}
+                title={isCollapsed ? "Timesheets" : ""}
+              >
+                <Clock className="h-5 w-5 shrink-0" />
+                {!isCollapsed && (
+                  <>
+                    <span className="flex-1">Timesheets</span>
+                    <ChevronRight
+                      className={`h-4 w-4 transition-all duration-300 ${tsHovered ? "translate-x-1" : ""}`}
+                    />
+                  </>
+                )}
+              </Link>
+
+              {tsHovered && (
+                <ul
+                  role="menu"
+                  aria-label="Timesheets"
+                  className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
+                    }`}
+                  style={flyoutStyle(submenuTop)}
+                  onMouseEnter={() => {
+                    parentHoverRef.current = true;
+                    cancelClose();
+                  }}
+                  onMouseLeave={handleTsMouseLeave}
+                >
+                  {filteredTsSubmenu.map((item) => (
+                    <li key={item.to} role="none">
+                      <NavLink
+                        role="menuitem"
+                        to={item.to}
+                        end={Boolean(item.end)}
+                        onClick={() => setTsHovered(false)}
+                        className={({ isActive }) =>
+                          `flex items-center justify-between px-4 py-2 text-xs transition-colors ${isActive
+                            ? "bg-blue-100 text-[#0a174e] font-semibold"
+                            : "hover:bg-[#263383] hover:text-white"
+                          }`
+                        }
+                      >
+                        <span>{item.label}</span>
+                      </NavLink>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          )}
+
           {isFinance && (
             <>
               {/* Expense Management (XMS) */}
@@ -870,11 +994,25 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                     }`}
                   title={isCollapsed ? "Expense Management" : ""}
                 >
-                  <Receipt className="h-5 w-5 shrink-0" />
+                  <span className="relative shrink-0">
+                    <Receipt className="h-5 w-5" />
+                    {isCollapsed && xmsAlertCount > 0 && (
+                      <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-[#0a174e]" aria-label="Needs your attention" />
+                    )}
+                  </span>
 
                   {!isCollapsed && (
                     <>
                       <span className="flex-1">Expense Management</span>
+                      {xmsAlertCount > 0 && (
+                        <span
+                          className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white"
+                          title="Needs your attention"
+                          data-xms-alert-badge
+                        >
+                          !
+                        </span>
+                      )}
                       <ChevronRight
                         className={`h-4 w-4 transition-all duration-300 ${xmsHovered ? "translate-x-1" : ""
                           }`}
@@ -885,9 +1023,9 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
 
                 {xmsHovered && (
                   <ul
-                    className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
+                    className={`fixed w-fit min-w-[220px] max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
                       }`}
-                    style={{ top: `${submenuTop}px` }}
+                    style={flyoutStyle(submenuTop)}
                     onMouseEnter={() => {
                       parentHoverRef.current = true;
                       cancelClose();
@@ -905,7 +1043,9 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                         className="relative group"
                       >
                         <NavLink
-                          to={item.to}
+                          // With a warning (e.g. an overdue advance), the item opens the record that needs attention.
+                          to={xmsAlerts[item.to]?.to || item.to}
+                          title={xmsAlerts[item.to] ? `${xmsAlerts[item.to].label}: click to open it` : undefined}
                           end={Boolean(item.end)}
                           onClick={(e) => { if (item.children) e.preventDefault(); }}
                           className={({ isActive }) =>
@@ -915,7 +1055,12 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                             }`
                           }
                         >
-                          <span>{item.label}</span>
+                          <span className="flex items-center gap-1.5">
+                            {item.label}
+                            {xmsAlerts[item.to] && (
+                              <AlertCircle className="h-3.5 w-3.5 text-rose-500" aria-label={xmsAlerts[item.to].label} data-xms-alert />
+                            )}
+                          </span>
                           {item.children && (
                             <ChevronRight className="h-3 w-3 transition-transform duration-200 group-hover:translate-x-1" />
                           )}
@@ -957,9 +1102,9 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
 
                   {apHovered && (
                     <ul
-                      className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
+                      className={`fixed w-fit min-w-[220px] max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
                         }`}
-                      style={{ top: `${submenuTop}px` }}
+                      style={flyoutStyle(submenuTop)}
                       onMouseEnter={() => {
                         parentHoverRef.current = true;
                         cancelClose();
@@ -1007,14 +1152,13 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                   <div
                     role="button"
                     tabIndex={0}
+                    data-ar-trigger
                     onClick={() => navigate(arLandingPath)}
-                    onKeyDown={(event) => {
-                      // A div is not a button, so Enter/Space have to be wired by hand.
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        navigate(arLandingPath);
-                      }
-                    }}
+                    // A div is not a button, so the keyboard has to be wired by hand. Enter / Space /
+                    // ArrowRight open the flyout and move focus into it — the only way a keyboard user
+                    // reaches the categories a mouse user gets on hover; every page below, the landing
+                    // page included, is reachable from there. Escape closes it again.
+                    onKeyDown={handleArTriggerKeyDown}
                     className={`flex items-center gap-3 px-4 py-3 rounded-md text-xs font-medium cursor-pointer transition-all duration-200 ${location.pathname.startsWith("/account-receivable")
                       ? "bg-[#263383] text-white border-l-4 border-[#ff3d72]"
                       : "text-gray-300 hover:bg-[#0f1536] hover:text-white"
@@ -1040,9 +1184,9 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
                       ref={arFlyoutRef}
                       role="menu"
                       aria-label="Account Receivable"
-                      className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
+                      className={`fixed w-fit min-w-[220px] max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${isCollapsed ? "left-20" : "left-64"
                         }`}
-                      style={{ top: `${submenuTop}px` }}
+                      style={flyoutStyle(submenuTop)}
                       onMouseEnter={() => {
                         parentHoverRef.current = true;
                         cancelClose();
@@ -1119,9 +1263,9 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
             role={childMenuOwner === "ar" ? "menu" : undefined}
             aria-label={childMenuOwner === "ar" ? childMenuLabel : undefined}
             onKeyDown={handleArChildKeyDown}
-            className={`fixed w-fit min-w-[220px] whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${childLeft != null ? "" : isCollapsed ? "left-[305px]" : "left-[480px]"
+            className={`fixed w-fit min-w-[220px] max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain whitespace-nowrap bg-white text-[#0a174e] rounded-lg shadow-2xl z-[9999] py-2 border ${childLeft != null ? "" : isCollapsed ? "left-[305px]" : "left-[480px]"
               }`}
-            style={{ top: `${childTop - 4}px`, ...(childLeft != null ? { left: `${childLeft}px` } : {}) }}
+            style={{ ...flyoutStyle(childTop - 4), ...(childLeft != null ? { left: `${childLeft}px` } : {}) }}
             onMouseEnter={() => {
               childHoverRef.current = true;
               cancelClose();

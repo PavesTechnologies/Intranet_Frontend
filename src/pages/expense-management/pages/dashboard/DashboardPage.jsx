@@ -17,6 +17,8 @@ import ApDashboard from "@/pages/expense-management/components/dashboard/ApDashb
 import AdminDashboard from "@/pages/expense-management/components/dashboard/AdminDashboard";
 import TeamDashboard from "@/pages/expense-management/components/dashboard/TeamDashboard";
 import SegmentedControl from "@/components/ui/SegmentedControl";
+import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
+import DashboardGuide from "@/pages/expense-management/pages/dashboard/DashboardGuide";
 
 // Managers can switch "My money" between their own figures and their whole team's.
 const SCOPES = [
@@ -46,7 +48,7 @@ const VIEWS = [
       direct: {
         title: "Direct expense ledger",
         caption: "Out-of-pocket expenses reimbursed to your bank account",
-        checks: [{ label: "Approved payable = Awaiting payment release + In payment process + Paid", total: "drPayable", parts: ["drToSendAp", "drPendingAp", "drPaid"] }],
+        checks: [{ label: "Payable = Awaiting + Processing + Paid", total: "drPayable", parts: ["drToSendAp", "drPendingAp", "drPaid"] }],
       },
       advance: {
         title: "Cash advance ledger",
@@ -54,7 +56,7 @@ const VIEWS = [
         checks: [
           // An approver approves the full amount or less, never more, so approval only takes away from what was asked.
           {
-            label: "Sanctioned amount = Requested amount − Under review − Sanction reduction",
+            label: "Sanctioned = Requested − Reviewing − Reduced",
             total: "caApproved",
             parts: ["caRequested"],
             minus: ["caAwaitingApproval", "caCut"],
@@ -62,7 +64,7 @@ const VIEWS = [
           // Carried forward is the net carry: a carry between two paid-out advances leaves one and arrives in the
           // other, so it is not counted twice.
           {
-            label: "Amount disbursed = Set off against expenses + Repaid / recovered + Carried forward + Outstanding balance",
+            label: "Disbursed = Utilised + Recovered + Carried + Outstanding",
             total: "caDisbursed",
             parts: ["caUsedOnBills", "caReturned", "caCarriedForward", "caOutstanding"],
           },
@@ -72,8 +74,8 @@ const VIEWS = [
         title: "Consolidated",
         caption: "Direct reimbursements and cash advances combined",
         checks: [
-          { label: "Total approved = Direct + Advance-linked", total: "erApproved", parts: ["drApproved", "avApproved"] },
-          { label: "Amount reimbursed = Direct + Excess over advance", total: "erPaid", parts: ["drPaid", "avPaid"] },
+          { label: "Approved = Direct + Advance-linked", total: "erApproved", parts: ["drApproved", "avApproved"] },
+          { label: "Reimbursed = Direct + Excess", total: "erPaid", parts: ["drPaid", "avPaid"] },
         ],
       },
     },
@@ -220,6 +222,16 @@ export default function DashboardPage() {
   const available = useMemo(() => VIEWS.filter((v) => !v.embedded && hasRole(v.roles)), [hasRole]);
   const approvalsConfig = VIEWS.find((v) => v.view === "manager");
   const canApprove = hasRole(approvalsConfig.roles);
+  // The dashboard itself (the default) or "How it works" (?view=guide). Not to be confused with `view`, the role tab.
+  const [pageView, setPageView] = usePageView(PAGE_VIEWS.DATA);
+  const showGuide = pageView === PAGE_VIEWS.GUIDE;
+  // The quick actions of every dashboard this user has, each page once, for the guide's buttons and links.
+  const guideActions = useMemo(() => {
+    const seen = new Set();
+    return [...available, ...(canApprove ? [approvalsConfig] : [])]
+      .flatMap((v) => v.quickActions || [])
+      .filter((a) => (!a.roles || hasRole(a.roles)) && !seen.has(a.to) && seen.add(a.to));
+  }, [available, canApprove, approvalsConfig, hasRole]);
   const defaultView = useMemo(() => {
     const priority = ["ap", "finance", "admin", "employee"];
     return priority.find((p) => available.some((v) => v.view === p)) || "employee";
@@ -272,18 +284,28 @@ export default function DashboardPage() {
   const currency = data?.baseCurrencyCode || "INR";
 
   return (
-    <div className="space-y-2 p-3 sm:p-4">
+    <div className="space-y-3">
       <Breadcrumb items={[{ label: "Expense Management", to: "/expense-management/dashboard" }, { label: "Dashboard" }]} />
 
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0 flex items-baseline gap-3">
-          <h1 className="text-xl font-semibold text-[#0a174e]">Expense Management</h1>
-          <p className="truncate text-sm text-slate-500">
-            {showTeam ? "What your team has claimed, who spent how much, and where it stands." : active.subtitle}
+      {/* Page header: the same frame as My Expenses. */}
+      <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold text-[#0a174e]">Expense Management</h1>
+          <p className="mt-0.5 text-xs text-gray-500">
+            {showGuide
+              ? "How Expense Management works, and what your dashboard shows."
+              : showTeam
+                ? "What your team has claimed, who spent how much, and where it stands."
+                : active.subtitle}
           </p>
         </div>
+        <PageViewToggle view={pageView} onChange={setPageView} dataLabel="Dashboard" defaultView={PAGE_VIEWS.DATA} />
       </div>
 
+      {showGuide ? (
+        <DashboardGuide views={available} approvals={canApprove ? approvalsConfig : null} actions={guideActions} />
+      ) : (
+      <>
       {available.length > 1 && (
         <Tabs value={active.view} onValueChange={setView}>
           <TabsList className="h-auto flex-wrap">
@@ -327,6 +349,8 @@ export default function DashboardPage() {
           />
         </>
       ) : null}
+      </>
+      )}
     </div>
   );
 }

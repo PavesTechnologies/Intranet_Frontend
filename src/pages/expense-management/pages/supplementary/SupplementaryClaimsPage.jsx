@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { AlertTriangle, ArrowLeft, Eye, FilePlus2, Inbox, Pencil, Search, XCircle } from "lucide-react";
+import { AlertTriangle, Eye, FilePlus2, Inbox, Pencil, Search, XCircle } from "lucide-react";
 import { showStatusToast } from "@/components/toastfy/toast";
 import Button from "@/components/Button/Button";
+import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import FormSelect from "@/components/forms/FormSelect";
 import ConfirmationModal from "@/components/confirmation_modal/ConfirmationModal";
 import Modal from "@/components/Modal/modal";
@@ -25,6 +26,8 @@ import {
   filterAndSortClaims,
   summarizeClaims,
 } from "@/pages/expense-management/pages/supplementary/supplementaryClaimList";
+import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
+import SupplementaryClaimsGuide from "@/pages/expense-management/pages/supplementary/SupplementaryClaimsGuide";
 
 // The report list comes back either as an array or as an object holding the rows under one of these keys.
 const reportRows = (res) => {
@@ -45,6 +48,12 @@ const formatMoney = (amount, currency) => {
     return `${currency || ""} ${value.toFixed(2)}`.trim();
   }
 };
+const BREADCRUMBS = [
+  { label: "Expense Management", to: "/expense-management/dashboard" },
+  { label: "Expenses", to: "/expense-management/expenses/my" },
+  { label: "Supplementary Claims" },
+];
+
 const detailPath = (claimId) => `/expense-management/expenses/supplementary/${claimId}`;
 
 // Reports that might be eligible. The backend decides the final eligibility (payment and cash advance settlement).
@@ -201,6 +210,9 @@ export default function SupplementaryClaimsPage() {
   // Opened from a report's "Create supplementary claim" button: preselect that report and check it.
   const [searchParams] = useSearchParams();
   const presetReport = searchParams.get("reportId");
+  // "How it works" (the default) or "My claims" (the data). A link that names a report to claim against opens the data.
+  const [view, setView] = usePageView(presetReport ? PAGE_VIEWS.DATA : PAGE_VIEWS.GUIDE);
+  const showGuide = view === PAGE_VIEWS.GUIDE;
   useEffect(() => {
     if (presetReport && reportId !== presetReport && settledReports.some((r) => r.reportId === presetReport)) {
       setRaiseOpen(true);
@@ -235,36 +247,26 @@ export default function SupplementaryClaimsPage() {
     }
   };
 
-  const goBack = () => {
-    if (window.history.length > 1) window.history.back();
-    else window.location.assign("/expense-management/dashboard");
-  };
-
   const raiseClaim = () => setRaiseOpen(true);
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-5 p-4 sm:p-6">
-      <button type="button" onClick={goBack} className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-700 hover:underline">
-        <ArrowLeft size={16} aria-hidden="true" /> Back
-      </button>
+    <div className="space-y-3">
+      <Breadcrumb items={BREADCRUMBS} />
 
-      {/* Page header */}
-      <header className="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-5">
-        <div className="flex min-w-0 items-start gap-3">
-          <div className="shrink-0 rounded-xl bg-indigo-50 p-2.5 text-[#0A0082]">
-            <FilePlus2 size={20} aria-hidden="true" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-xl font-bold text-[#0a174e]">My Supplementary Claims</h1>
-            <p className="mt-0.5 text-sm text-gray-500">
-              Claim an expense you missed on a report that is already paid. It goes to your manager, then Finance, then is
-              paid to you. Your original report is not changed.
-            </p>
-          </div>
+      {/* Page header: the same frame as My Expenses and My Advances. */}
+      <header className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold text-[#0a174e]">My Supplementary Claims</h1>
+          <p className="mt-0.5 text-xs text-gray-500">
+            Claim an expense you missed on a report that is already paid. Your original report is not changed.
+          </p>
         </div>
-        <Button variant="primary" size="small" onClick={raiseClaim} className="shrink-0">
-          <FilePlus2 size={14} aria-hidden="true" /> Raise a claim
-        </Button>
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          <PageViewToggle view={showGuide ? PAGE_VIEWS.GUIDE : PAGE_VIEWS.DATA} onChange={setView} dataLabel="My claims" />
+          <Button variant="primary" size="small" onClick={raiseClaim} className="w-full whitespace-nowrap shadow-sm !py-1.5 !text-xs sm:w-auto">
+            <FilePlus2 size={14} aria-hidden="true" /> Raise a claim
+          </Button>
+        </div>
       </header>
 
       {/* Raise a new claim against a settled report, in a dialog opened from the page. */}
@@ -356,6 +358,10 @@ export default function SupplementaryClaimsPage() {
         </div>
       </Modal>
 
+      {showGuide ? (
+        <SupplementaryClaimsGuide onRaiseClaim={raiseClaim} />
+      ) : (
+      <>
       {/* KPI cards. Every claim is in exactly one stage, so the stages add up to Total. Clicking a card filters the table. */}
       <section role="group" aria-label="Claim summary" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {[{ key: "ALL", label: "Total claims", tone: "total", count: summary.total }, ...STAGES.map((s) => ({ ...s, count: summary.byStage[s.key].count }))].map((card) => {
@@ -472,6 +478,8 @@ export default function SupplementaryClaimsPage() {
           </>
         )}
       </section>
+      </>
+      )}
 
       <ConfirmationModal
         isOpen={!!cancelTarget}

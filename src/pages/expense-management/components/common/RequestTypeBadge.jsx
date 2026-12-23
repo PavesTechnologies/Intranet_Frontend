@@ -29,6 +29,11 @@ export const REQUEST_TYPES = {
     description: "Supplementary claim - expenses missed from a report that is already settled",
     className: "bg-violet-100 text-violet-800",
   },
+  CARD_REQUEST: {
+    label: "Card request",
+    description: "Company card request - approved by the manager; Finance assigns a card or declines it",
+    className: "bg-amber-100 text-amber-800",
+  },
 };
 
 /** Type of an expense report: a settlement when it is linked to a cash advance, otherwise a plain expense. */

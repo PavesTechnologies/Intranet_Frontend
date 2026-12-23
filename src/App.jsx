@@ -251,9 +251,11 @@ const XmsExpenseReportsPage = lazy(() => import("./pages/expense-management/page
 const XmsExpenseReportDetailPage = lazy(() => import("./pages/expense-management/pages/expenses/ExpenseReportDetailPage.jsx"));
 const XmsRequestAdvancePage = lazy(() => import("./pages/expense-management/pages/cash-advance/RequestAdvancePage.jsx"));
 const XmsMyAdvancesPage = lazy(() => import("./pages/expense-management/pages/cash-advance/MyAdvancesPage.jsx"));
+const XmsMyLedgerPage = lazy(() => import("./pages/expense-management/pages/ledger/MyLedgerPage.jsx"));
 const XmsSettlementPage = lazy(() => import("./pages/expense-management/pages/cash-advance/SettlementPage.jsx"));
 const XmsCashAdvanceApprovalsPage = lazy(() => import("./pages/expense-management/pages/cash-advance/CashAdvanceApprovalsPage.jsx"));
 const XmsCashAdvanceDetailPage = lazy(() => import("./pages/expense-management/pages/cash-advance/CashAdvanceDetailPage.jsx"));
+const XmsCardRequestDetailPage = lazy(() => import("./pages/expense-management/pages/corporate-card/CardRequestDetailPage.jsx"));
 const XmsApprovalsPage = lazy(() => import("./pages/expense-management/approval-engine/pages/ApprovalsPage.jsx"));
 const XmsApprovalFlowsPage = lazy(() => import("./pages/expense-management/approval-engine/pages/ApprovalFlowsPage.jsx"));
 const XmsApprovalFlowBuilderPage = lazy(() => import("./pages/expense-management/approval-engine/pages/ApprovalFlowBuilderPage.jsx"));
@@ -270,6 +272,8 @@ const XmsGlAccountsPage = lazy(() => import("./pages/expense-management/pages/ma
 const XmsCostCenterManagementPage = lazy(() => import("./pages/expense-management/pages/masters/CostCenterManagementPage.jsx"));
 const XmsCurrencyManagementPage = lazy(() => import("./pages/expense-management/pages/masters/CurrencyManagementPage.jsx"));
 const XmsTaxConfigurationPage = lazy(() => import("./pages/expense-management/pages/masters/TaxConfigurationPage.jsx"));
+const XmsCardConfigurationPage = lazy(() => import("./pages/expense-management/pages/masters/CardConfigurationPage.jsx"));
+const XmsBudgetAllocationPage = lazy(() => import("./pages/expense-management/pages/masters/BudgetAllocationPage.jsx"));
 const XmsCorporateCardsPage = lazy(() => import("./pages/expense-management/pages/masters/CorporateCardsPage.jsx"));
 const XmsPolicyDashboardPage = lazy(() => import("./pages/expense-management/pages/PolicyDashboard.jsx"));
 const XmsPolicyBundlesPage = lazy(() => import("./pages/expense-management/pages/PolicyBundles.jsx"));
@@ -339,6 +343,7 @@ const ExitDetailsPage = lazy(() => import("./pages/employee-exit/ExitDetailsPage
 const AccountReceivableLayout = lazy(() => import("./pages/account_receivable/pages/AccountReceivableLayout.jsx"));
 const AccountReceivableDashboard = lazy(() => import("./pages/account_receivable/dashboard/pages/ARDashboardPage.jsx"));
 const Overview = lazy(() => import("./pages/account_receivable/pages/Overview.jsx"));
+const BillingInvoiceGuide = lazy(() => import("./pages/account_receivable/pages/BillingInvoiceGuide.jsx"));
 const BillingConfigurations = lazy(() => import("./pages/account_receivable/pages/BillingConfigurations.jsx"));
 const NewConfigurationWizard = lazy(() => import("./pages/account_receivable/pages/NewConfigurationWizard.jsx"));
 const BillingApprovals = lazy(() => import("./pages/account_receivable/pages/BillingApprovals.jsx"));
@@ -1032,6 +1037,14 @@ const AppRoutes = () => {
           <Route path="/account-receivable" element={<AccountReceivableLayout />}>
             <Route index element={<Navigate to="dashboard" replace />} />
             <Route path="dashboard" element={<ProtectedRoute allowedRoles={AR_MAKER_ROLES}><AccountReceivableDashboard /></ProtectedRoute>} />
+            {/* "How it works" for the whole Billing & Invoicing chain — Maker only. The Finance
+                Manager's part of this category is just Billing Approvals and Invoice Approval, so
+                the guide is hidden from their menu (navigationMenus.js) and from the URL alike. */}
+            <Route path="billing-invoicing" element={<Navigate to="how-it-works" replace />} />
+            <Route
+              path="billing-invoicing/how-it-works"
+              element={<ProtectedRoute allowedRoles={AR_MAKER_ROLES}><BillingInvoiceGuide /></ProtectedRoute>}
+            />
             <Route
               path="project-billing-setup"
               element={<Navigate to="overview" replace />}
@@ -2151,6 +2164,8 @@ const AppRoutes = () => {
 
           <Route path="/expense-management/cash-advance/request" element={<ProtectedRoute allowedRoles={["General"]}><XmsRequestAdvancePage /></ProtectedRoute>} />
           <Route path="/expense-management/cash-advance/my" element={<ProtectedRoute allowedRoles={["General"]}><XmsMyAdvancesPage /></ProtectedRoute>} />
+          <Route path="/expense-management/ledger/team" element={<ProtectedRoute allowedRoles={["Finance", "Finance_Executive", "Admin", "Super_Admin"]}><XmsMyLedgerPage mode="team" /></ProtectedRoute>} />
+          <Route path="/expense-management/ledger/my" element={<ProtectedRoute allowedRoles={["General", "Manager", "Reporting_Manager", "Finance", "Finance_Executive", "Admin", "Super_Admin"]}><XmsMyLedgerPage /></ProtectedRoute>} />
           <Route path="/expense-management/cash-advance/settlement" element={<ProtectedRoute allowedRoles={["General", "Finance", "FINANCE_EXECUTIVE", "Admin"]}><XmsSettlementPage /></ProtectedRoute>} />
           <Route path="/expense-management/cash-advance/settlement/:advanceId" element={<ProtectedRoute allowedRoles={["General", "Finance", "FINANCE_EXECUTIVE", "Admin"]}><XmsCashAdvanceDetailPage /></ProtectedRoute>} />
           <Route path="/expense-management/cash-advance/approvals" element={<ProtectedRoute allowedRoles={["Manager"]}><XmsCashAdvanceApprovalsPage /></ProtectedRoute>} />
@@ -2164,6 +2179,7 @@ const AppRoutes = () => {
           <Route path="/expense-management/approvals/rejected" element={<Navigate to="/expense-management/approvals" replace />} />
           <Route path="/expense-management/approvals" element={<ProtectedRoute allowedRoles={XMS_APPROVALS_PAGE_ROLES}><XmsApprovalsPage /></ProtectedRoute>} />
           <Route path="/expense-management/approvals/cash-advance/:advanceId" element={<ProtectedRoute><XmsCashAdvanceDetailPage /></ProtectedRoute>} />
+          <Route path="/expense-management/approvals/corporate-card/:requestId" element={<ProtectedRoute><XmsCardRequestDetailPage /></ProtectedRoute>} />
 
           {/* Approval Rules (Admin config) - ADMIN-only, matching the Masters section's own role gate. */}
           <Route path="/expense-management/approval-rules/flows" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin"]}><XmsApprovalFlowsPage /></ProtectedRoute>} />
@@ -2202,6 +2218,9 @@ const AppRoutes = () => {
           <Route path="/expense-management/masters/cost-center-management" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin"]}><XmsCostCenterManagementPage /></ProtectedRoute>} />
           <Route path="/expense-management/masters/currency-management" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin"]}><XmsCurrencyManagementPage /></ProtectedRoute>} />
           <Route path="/expense-management/masters/tax-configuration" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin"]}><XmsTaxConfigurationPage /></ProtectedRoute>} />
+          <Route path="/expense-management/masters/card-configuration" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin"]}><XmsCardConfigurationPage /></ProtectedRoute>} />
+          {/* Budget split into company cards / liquid cash / reserve; Finance reaches it from the dashboard card. */}
+          <Route path="/expense-management/masters/budget-allocation" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin", "Finance", "Finance_Executive"]}><XmsBudgetAllocationPage /></ProtectedRoute>} />
           {/* Corporate cards: the page adapts to the role (manage / view / team / my cards); the backend enforces each action. */}
           <Route path="/expense-management/corporate-cards" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin", "Finance", "Finance_Executive", "Manager", "General"]}><XmsCorporateCardsPage /></ProtectedRoute>} />
 

@@ -5,6 +5,7 @@ import React, { useState } from "react";
 export const ADVANCE_TYPE = {
   COMPLETE_NEW: "COMPLETE_NEW",
   ADVANCE_PLUS_CARRY_FORWARD: "ADVANCE_PLUS_CARRY_FORWARD",
+  CORPORATE_CARD: "CORPORATE_CARD",
 };
 
 /** True for the request types where the amount entered is only the new cash, with a balance added on top. */
@@ -22,10 +23,15 @@ const OPTIONS = [
     help: "Enter only the new cash you need. The balance Finance carried forward is credited to this advance when it is approved.",
     needsCarryForward: true,
   },
+  {
+    value: ADVANCE_TYPE.CORPORATE_CARD,
+    title: "Corporate Card",
+    help: "Finance issues a company card for this trip instead of paying you cash. What you enter becomes the card's spending limit.",
+  },
 ];
 
 /**
- * Both options are always shown. "Cash Advance + Carry Forward" needs a balance Finance has carried forward for the
+ * All options are always shown. "Cash Advance + Carry Forward" needs a balance Finance has carried forward for the
  * employee: without one it is greyed out, and choosing it says why instead of selecting it. `noCarryForwardReason`
  * replaces the default message (e.g. when the balance is already taken by another request awaiting approval).
  */
@@ -37,7 +43,7 @@ export default function AdvanceTypeSelector({ value, onChange, disabled = false,
   return (
     <fieldset className="space-y-2">
       <legend className="mb-1 text-sm font-medium text-gray-700">Type of Advance</legend>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid gap-2 sm:grid-cols-3">
         {OPTIONS.map((option) => {
           const selected = value === option.value;
           const unavailable = option.needsCarryForward && !hasCarryForward;
