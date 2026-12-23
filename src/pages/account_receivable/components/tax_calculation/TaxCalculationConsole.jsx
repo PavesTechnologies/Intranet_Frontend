@@ -150,7 +150,8 @@ export default function TaxCalculationConsole() {
   };
 
   const changeFilter = (key, value) => {
-    setFilters((prev) => ({ ...prev, [key]: value }));
+    // Same value: keep the same object, so nothing refetches.
+    setFilters((prev) => (prev[key] === value ? prev : { ...prev, [key]: value }));
     setCurrentPage(1);
   };
 
