@@ -77,7 +77,9 @@ const STATUS_OPTIONS = [
 
 const AGING_OPTIONS = [{ value: "", label: "All aging" }, ...[...AGING_BUCKETS, NO_DUE_DATE_BUCKET].map((b) => ({ value: b.key, label: b.label }))];
 
-const TABLE_HEADERS_TAIL = ["Invoice No", "Client", "Project", "Invoice Date", "Due Date", "Amount", "Received", "Outstanding", "Status", "Aging"];
+// "Settled" = invoice amount - outstanding: bank receipts, customer TDS and approved adjustments together
+// (the list API carries no split; the invoice's Settlement tab shows it from /tds/invoices/{id}/settlement).
+const TABLE_HEADERS_TAIL = ["Invoice No", "Client", "Project", "Invoice Date", "Due Date", "Amount", "Settled", "Outstanding", "Status", "Aging"];
 const TABLE_COLUMNS = ["select", "invoiceNumber", "client", "project", "invoiceDate", "dueDate", "amount", "received", "outstanding", "status", "aging"];
 
 const compactNumber = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
@@ -96,7 +98,7 @@ const monthLabel = (key) => {
 
 // CSV export of the visible / selected invoices.
 const downloadCsv = (rows, filename) => {
-  const head = ["Invoice No", "Client", "Project", "Invoice Date", "Due Date", "Currency", "Amount", "Received", "Outstanding", "Status", "Days Overdue"];
+  const head = ["Invoice No", "Client", "Project", "Invoice Date", "Due Date", "Currency", "Amount", "Settled", "Outstanding", "Status", "Days Overdue"];
   const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const lines = rows.map((r) =>
     [
@@ -438,9 +440,9 @@ export default function Receivables() {
           value={show(`${kpi.collectionRate}%`)}
           icon={TrendingUp}
           iconClass="bg-emerald-50 text-emerald-700"
-          hint="Received vs billed, open invoices"
+          hint="Settled (bank + TDS + adjustments) vs billed"
           hintClass="text-emerald-600"
-          footerLabel="Received to date"
+          footerLabel="Settled to date"
           footerValue={show(money(kpi.received))}
         />
         <StatTile

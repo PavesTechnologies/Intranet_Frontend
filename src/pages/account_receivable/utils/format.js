@@ -55,6 +55,33 @@ export function formatCurrency(amount, currency = "INR") {
   }
 }
 
+/**
+ * Money in the currency's own precision (ISO 4217 minor units: JPY 0, INR / USD 2, KWD 3) — e.g. ₹8,325.00,
+ * $100.00, ¥100, KWD 10.500. Display only: a value carrying more decimals than the currency's minor unit (up to 2,
+ * the precision AR stores) is shown as is, never rounded away. formatCurrency (always 2 decimals) is unchanged.
+ */
+export function formatCurrencyPrecise(amount, currency = "INR") {
+  if (amount === null || amount === undefined || amount === "") return "—";
+  const value = Number(amount);
+  if (!Number.isFinite(value)) return "—";
+  const code = String(currency || "INR").trim().toUpperCase();
+  try {
+    const digits = new Intl.NumberFormat("en-US", { style: "currency", currency: code }).resolvedOptions().maximumFractionDigits;
+    const locale = code === "INR" ? "en-IN" : "en-US";
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: Math.max(digits, 2),
+    }).format(value);
+  } catch {
+    return formatCurrency(value, code);
+  }
+}
+
+/** An exchange rate exactly as the backend sent it (no rounding or truncation). */
+export const formatExchangeRate = (rate) => (rate === null || rate === undefined || rate === "" ? "—" : String(rate));
+
 const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /**

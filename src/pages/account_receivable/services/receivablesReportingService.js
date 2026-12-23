@@ -53,6 +53,13 @@ export const LEDGER_TRANSACTION_TYPES = {
   PAYMENT_ALLOCATED: "Payment Allocated",
   PAYMENT_UNALLOCATED: "Payment Unallocated",
   PAYMENT_REVERSED: "Payment Reversed",
+  // GST / TDS compliance: customer TDS and receivable adjustments, each its own ledger line.
+  TDS_DEDUCTED: "TDS Deducted",
+  TDS_REVERSED: "TDS Reversed",
+  CREDIT_NOTE: "Credit Note",
+  DEBIT_NOTE: "Debit Note",
+  WRITE_OFF: "Write-off",
+  ADJUSTMENT_CANCELLED: "Adjustment Cancelled",
 };
 export const ledgerTypeLabel = (t) => LEDGER_TRANSACTION_TYPES[t] || (t ? String(t) : "—");
 
@@ -220,6 +227,12 @@ export const normalizeAgingInvoice = (r = {}) => ({
   paymentStatus: r.paymentStatus || null,
   // Phase 7: latest customer payment date among the allocations in effect; null when nothing is applied.
   lastPaymentDate: toIsoDate(r.lastPaymentDate),
+  // Customer TDS and approved adjustments in effect on the reporting date (allocatedAmount is bank/cash only).
+  tdsSettledAmount: money(r.tdsSettledAmount),
+  adjustmentAmount: money(r.adjustmentAmount),
+  // Accepted TDS split by tax-evidence state (additive; null when absent). Never part of outstandingAmount.
+  tdsPendingVerificationAmount: money(r.tdsPendingVerificationAmount),
+  tdsReconciledAmount: money(r.tdsReconciledAmount),
 });
 
 /** CustomerAging. */
@@ -271,6 +284,12 @@ export const normalizeLedgerCurrencySummary = (c = {}) => ({
   fullyPaidInvoices: count(c.fullyPaidInvoices),
   overdueInvoices: count(c.overdueInvoices),
   lastTransactionDate: c.lastTransactionDate || null,
+  totalTdsSettled: money(c.totalTdsSettled),
+  totalAdjustments: money(c.totalAdjustments),
+  // Additive TDS split: accepted = pending verification + reconciled; pending acceptance is still inside totalOutstanding.
+  totalTdsPendingVerification: money(c.totalTdsPendingVerification),
+  totalTdsReconciled: money(c.totalTdsReconciled),
+  totalTdsPendingAcceptance: money(c.totalTdsPendingAcceptance),
 });
 
 /* ------------------------------------------------------------------ */
