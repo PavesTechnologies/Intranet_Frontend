@@ -120,8 +120,19 @@ function InvoiceFacts({ invoice }) {
       <Field label="Customer">{invoice.customerName}</Field>
       <Field label="Recipient">{invoice.recipient || "— (no registered email)"}</Field>
       <Field label="Reminder stage">{reminderLabel(invoice.stage)}</Field>
-      <Field label="Outstanding">{moneyText(invoice.outstandingAmount, invoice.currency)}</Field>
+      <Field label="Accounting outstanding">{moneyText(invoice.outstandingAmount, invoice.currency)}</Field>
       <Field label="Due date">{formatDisplayDate(invoice.dueDate)}</Field>
+      {invoice.tdsClaimUnderReview > 0 && (
+        <>
+          <Field label="TDS claim under Finance review">{moneyText(invoice.tdsClaimUnderReview, invoice.currency)}</Field>
+          <Field label="Amount the reminder asks for">
+            <strong data-testid="remindable-amount">{moneyText(invoice.remindableAmount, invoice.currency)}</strong>
+          </Field>
+          <p className="col-span-2 text-[11px] text-slate-500">
+            The email asks for the remindable amount and names the excluded TDS claim (backend template: {"{{outstandingAmount}}"} and {"{{tdsClaimUnderReview}}"}).
+          </p>
+        </>
+      )}
       <Field label="Payment commitment">{invoice.commitmentStatus ? <PromiseStatusPill value={invoice.commitmentStatus} /> : "None"}</Field>
       <Field label="Eligibility">
         <EligibilityNote invoice={invoice} />
@@ -618,7 +629,9 @@ export function InvoiceReminderPanel({ invoiceId, compact = false }) {
               </div>
 
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <StatTile label="Outstanding" value={moneyText(cur.outstandingAmount, cur.currency)} strong />
+                <StatTile label="Accounting outstanding" value={moneyText(cur.outstandingAmount, cur.currency)} strong />
+                {cur.tdsClaimUnderReview > 0 && <StatTile label="TDS under review" value={moneyText(cur.tdsClaimUnderReview, cur.currency)} />}
+                {cur.remindableAmount != null && <StatTile label="Remindable" value={moneyText(cur.remindableAmount, cur.currency)} />}
                 <StatTile label="Stage" value={reminderLabel(cur.stage)} />
                 <StatTile label="Days overdue" value={cur.daysOverdue ?? "—"} alert={Number(cur.daysOverdue) > 0} />
                 <StatTile label="Reminders sent" value={cur.remindersSent ?? 0} />
