@@ -135,7 +135,7 @@ import { useClientPagination } from "@/pages/expense-management/components/commo
 import Pagination from "@/components/Pagination/pagination";
 import { XMS_BASE_URL } from "@/pages/expense-management/api/xmsBaseUrl";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
-import PaymentMethodField, { companyCardChip, companyCardLabel, paymentMethodText } from "@/pages/expense-management/components/expense-reports/CorporateCardField";
+import PaymentMethodField, { companyCardChip, companyCardLabel, paymentMethodText, splitCardSkipReason, withCardSkipReason, companyCardMissingError } from "@/pages/expense-management/components/expense-reports/CorporateCardField";
 import CardLimitBanner from "@/pages/expense-management/components/expense-reports/CardLimitBanner";
 import { RECEIPT_ACCEPT, RECEIPT_EXTENSIONS, RECEIPT_TYPES_LABEL } from "@/pages/expense-management/components/common/receiptFileTypes";
 
@@ -1915,6 +1915,7 @@ const emptyForm = (defaultCostCenterId, defaultClientId, defaultProjectId) => ({
   expenseDate: "",
   merchantName: "",
   description: "",
+  cardSkipReason: "",
   amount: "",
   currencyId: "",
   tax: emptyTaxValue,
@@ -1977,6 +1978,9 @@ export function LineItemDrawer({
 
   // Live policy check while the form is filled in (saves nothing; the same rules run again on save).
   const [descriptionTouched, setDescriptionTouched] = useState(false);
+  // True while a company card was usable on the expense date but another payment method is chosen.
+  const [needsCardSkipReason, setNeedsCardSkipReason] = useState(false);
+  const [usableCardCount, setUsableCardCount] = useState(null);
   useEffect(() => {
     if (isOpen) setDescriptionTouched(!!lineItem?.lineItemId);
   }, [isOpen, lineItem?.lineItemId]);
@@ -2051,7 +2055,9 @@ export function LineItemDrawer({
           categoryId: lineItem.categoryId || "",
           expenseDate: lineItem.expenseDate || toIsoDate(new Date()),
           merchantName: lineItem.merchantName || "",
-          description: lineItem.description || "",
+          // A saved "Company card not used: ..." first line is shown in its own box again.
+          description: splitCardSkipReason(lineItem.description).description,
+          cardSkipReason: splitCardSkipReason(lineItem.description).reason,
           amount: lineItem.amount ?? "",
           currencyId: lineItem.currencyId || "",
           // Saved line: its snapshot. OCR draft: the receipt's GST as the entered side.
@@ -2324,7 +2330,10 @@ export function LineItemDrawer({
     }
     // A company-card expense must name a card the employee held on the expense date (the server checks the same).
     if (formData.employeePaymentMethod === "COMPANY_CARD" && !formData.corporateCardId) {
-      errors.corporateCardId = "Choose the company card you used. Only cards assigned to you on the expense date can be used.";
+      errors.corporateCardId = companyCardMissingError(usableCardCount);
+    }
+    if (needsCardSkipReason && !(formData.cardSkipReason || "").trim()) {
+      errors.cardSkipReason = "A company card was issued to you for this date. Say why you paid another way.";
     }
 
     setFormErrors(errors);
@@ -2374,7 +2383,8 @@ export function LineItemDrawer({
       categoryId: formData.categoryId,
       expenseDate: formData.expenseDate,
       merchantName: formData.merchantName.trim(),
-      description: formData.description ? formData.description.trim() : "",
+      // The reason for not using the company card has no column of its own: it leads the description.
+      description: withCardSkipReason(formData.description, needsCardSkipReason ? formData.cardSkipReason : ""),
       amount: Number(formData.amount),
       currencyId: formData.currencyId,
       // An OCR draft is saved through /receipts/{id}/confirm, where a null tax would fall back to raw OCR.
@@ -2645,6 +2655,14 @@ export function LineItemDrawer({
           savedAmount={Number((savedLineItem || lineItem)?.baseAmount ?? (savedLineItem || lineItem)?.amount ?? 0)}
           methodError={formErrors.employeePaymentMethod}
           cardError={formErrors.corporateCardId}
+          skipReason={formData.cardSkipReason}
+          onSkipReasonChange={(value) => {
+            setFormData((prev) => ({ ...prev, cardSkipReason: value }));
+            setFormErrors((prev) => ({ ...prev, cardSkipReason: "" }));
+          }}
+          skipReasonError={formErrors.cardSkipReason}
+          onNeedsSkipReasonChange={setNeedsCardSkipReason}
+          onUsableCountChange={setUsableCardCount}
           disabled={submitting}
           selectClassName="sm:text-sm sm:py-2"
           onChange={({ method, cardId, card }) => {

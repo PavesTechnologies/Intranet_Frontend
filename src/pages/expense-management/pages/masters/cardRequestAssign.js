@@ -114,13 +114,46 @@ export function defaultCardId(choices, preferCardId = null) {
 }
 
 /**
- * Hand-over on the trip start (never before today); due back at the trip end. A card the requester already holds moves
- * today, so it never sits unissued between the two holdings.
+ * Hand-over on the trip start (never before today). A card the requester already holds moves today, so it never sits
+ * unissued between the two holdings. The return-by date is never prefilled: Finance chooses it within the return window.
  */
 export function defaultDates(request, today, movingOwnCard = false) {
   const assignedFrom = !movingOwnCard && request.startDate && request.startDate > today ? request.startDate : today;
-  const expectedReturnDate = request.endDate && request.endDate >= assignedFrom ? request.endDate : "";
-  return { assignedFrom, expectedReturnDate };
+  return { assignedFrom, expectedReturnDate: "" };
+}
+
+/** A pooled card must be returned within this many days after the trip ends. */
+export const RETURN_WINDOW_DAYS = 30;
+
+/** "2026-12-19" plus {@code days}, as an ISO date. */
+export function addDays(iso, days) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d + days));
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * The dates the return-by date may take: from the trip end (or the issue date, if later) to {@link RETURN_WINDOW_DAYS}
+ * days after the trip end, and never after the settlement date. Without a trip end only the issue date bounds it.
+ */
+export function returnByRange({ issueDate = null, tripEnd = null, settlementDueDate = null } = {}) {
+  const min = [issueDate, tripEnd].filter(Boolean).sort().pop() || null;
+  const max = [tripEnd ? addDays(tripEnd, RETURN_WINDOW_DAYS) : null, settlementDueDate].filter(Boolean).sort()[0] || null;
+  return { min, max };
+}
+
+/** Why a return-by date is not allowed, or "" when it is. */
+export function returnByError(date, { issueDate = null, tripEnd = null, settlementDueDate = null } = {}) {
+  if (!date) return "Choose the date the card must be returned to Finance by.";
+  if (issueDate && date < issueDate) return "The return-by date can't be before the issue date.";
+  if (tripEnd && date < tripEnd) return "The return-by date can't be before the trip ends.";
+  if (settlementDueDate && date > settlementDueDate) {
+    return "The card must be back before the expenses are due. Choose a date on or before the settlement date.";
+  }
+  if (tripEnd && date > addDays(tripEnd, RETURN_WINDOW_DAYS)) {
+    return `The card must be returned within ${RETURN_WINDOW_DAYS} days after the trip ends.`;
+  }
+  return "";
 }
 
 /**
@@ -148,8 +181,9 @@ export function assignPayload(request, { assignedFrom, expectedReturnDate, notes
  * Client checks before anything is sent; empty when the form can be submitted.
  * The card return date and the settlement date track different things (card back to Finance at the trip end, expenses
  * settled later), but the card must never be due back after the request's settlement date ({@code settlementDueDate}).
+ * It must also be returned between the trip end ({@code tripEnd}) and 30 days after it.
  */
-export function validate(choice, { assignedFrom, expectedReturnDate, spendLimit }, today, settlementDueDate = null) {
+export function validate(choice, { assignedFrom, expectedReturnDate, spendLimit }, today, settlementDueDate = null, tripEnd = null) {
   const errors = {};
   if (!choice) errors.card = "Choose a card.";
   else if (choice.kind === CHOICE.BUSY) errors.card = "This card is still issued to someone who needs it. Choose another card.";
@@ -158,17 +192,37 @@ export function validate(choice, { assignedFrom, expectedReturnDate, spendLimit 
     // The card is recorded as returned today, so the new holding cannot start earlier.
     errors.assignedFrom = "A card recalled today can only be issued from today.";
   }
-  if (!expectedReturnDate) {
-    errors.expectedReturnDate = "Choose when the card is due back to Finance.";
-  } else if (assignedFrom && expectedReturnDate < assignedFrom) {
-    errors.expectedReturnDate = "The return due date can't be before the issue date.";
-  } else if (settlementDueDate && expectedReturnDate > settlementDueDate) {
-    errors.expectedReturnDate = "The card must be back before the expenses are due. Choose a date on or before the settlement date.";
-  }
+  const returnError = returnByError(expectedReturnDate, { issueDate: assignedFrom, tripEnd, settlementDueDate });
+  if (returnError) errors.expectedReturnDate = returnError;
   if (Number.isNaN(parseCardAmount(spendLimit))) {
     errors.spendLimit = "Enter a valid amount above zero with at most 2 decimals, or leave it empty for no limit.";
   }
   return errors;
+}
+
+/**
+ * Links the requester's current, unlinked holding to the request's trip (and sets the requested spending limit).
+ * Returns false when the server refuses the link (e.g. the card was already charged on a report outside this trip), so
+ * the caller can fall back to returning the card and issuing it again for this trip.
+ */
+async function linkHeldCard({ card, request, form, api }) {
+  const payload = assignPayload(request, form);
+  try {
+    await api.linkTrip(card.cardId, {
+      tripReportId: payload.tripReportId,
+      tripCashAdvanceId: payload.tripCashAdvanceId,
+      expectedReturnDate: payload.expectedReturnDate,
+    });
+  } catch {
+    return false;
+  }
+  const before = card.currentHolder?.spendLimit;
+  const same = before == null ? payload.spendLimit == null : payload.spendLimit != null && Number(before) === payload.spendLimit;
+  if (!same) {
+    await api.changeSpendLimit(card.cardId, payload.spendLimit,
+      `Card request: ${request.title || "trip"}`.slice(0, 500));
+  }
+  return true;
 }
 
 /** Thrown when a card was taken back but the assignment that followed failed: the card is now with Finance. */
@@ -185,6 +239,11 @@ export class TakenBackNotAssignedError extends Error {
  */
 export async function assignForRequest({ choice, request, form, today, api = corporateCardApi }) {
   const { card } = choice;
+  // The requester holds this card without a trip (e.g. issued for an upcoming trip): link that same holding to the
+  // requested trip instead of returning it and issuing it again, so the history shows one issue, not two.
+  if (isRequestersOwnCard(choice, request) && !card.currentHolder?.trip && await linkHeldCard({ card, request, form, api })) {
+    return;
+  }
   let tookBackFrom = null;
   if (choice.kind === CHOICE.TAKE_BACK) {
     const holder = card.currentHolder;

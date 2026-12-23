@@ -10,6 +10,8 @@ import { getInvoiceDeliveries } from "../../services/invoiceService";
 import { getPayments, PAYMENT_METHOD_LABELS } from "../../services/paymentService";
 import { getReminders, REMINDER_TYPE_LABELS, REMINDER_CHANNEL_LABELS } from "../../services/collectionsService";
 import { isEndpointUnavailable } from "../../utils/apiAvailability";
+import useInboxRoles from "../inbox/useInboxRoles";
+import { InvoiceSettlementPanel } from "../tax/InvoiceTaxPanels";
 
 /**
  * Side panel for one open invoice (Outstanding Receivables). Overview and
@@ -99,6 +101,7 @@ function MoreMenu({ items }) {
 }
 
 export default function InvoiceDetailPanel({ receivable: r, onClose, actions }) {
+  const { isFinance } = useInboxRoles();
   const [tab, setTab] = useState("overview");
   useEffect(() => setTab("overview"), [r.receivableId]);
 
@@ -118,6 +121,8 @@ export default function InvoiceDetailPanel({ receivable: r, onClose, actions }) 
     { key: "payments", label: `Payments${count(payments)}` },
     { key: "followups", label: `Follow-ups${count(followUps)}` },
     { key: "history", label: `History${count(history)}` },
+    // Bank / TDS / adjustments split from GET /api/v1/tds/invoices/{id}/settlement (Finance roles).
+    ...(isFinance && r.invoiceId ? [{ key: "settlement", label: "Settlement" }] : []),
   ];
 
   return (
@@ -152,6 +157,7 @@ export default function InvoiceDetailPanel({ receivable: r, onClose, actions }) 
       </div>
 
       <div className="space-y-4 p-4">
+        {tab === "settlement" && <InvoiceSettlementPanel invoiceId={r.invoiceId} />}
         {tab === "overview" && (
           <>
             <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
@@ -164,7 +170,7 @@ export default function InvoiceDetailPanel({ receivable: r, onClose, actions }) 
               </dl>
               <dl>
                 <Field label="Invoice Amount"><span className="tabular-nums">{money(r.invoiceAmount)}</span></Field>
-                <Field label="Total Received"><span className="tabular-nums">{money(r.amountReceived)}</span></Field>
+                <Field label="Total Settled (bank + TDS + adjustments)"><span className="tabular-nums">{money(r.amountReceived)}</span></Field>
                 <Field label="Outstanding" valueClass="text-rose-600 font-bold">
                   <span className="tabular-nums">{money(r.outstandingBalance)}</span>
                 </Field>

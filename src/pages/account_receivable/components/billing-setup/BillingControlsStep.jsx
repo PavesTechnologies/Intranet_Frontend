@@ -6,6 +6,7 @@ import { Fonts } from "../../../../components/Fonts/Fonts";
 import { showStatusToast } from "../../../../components/toastfy/toast";
 import { getActivePaymentTerms, getActiveTaxRegions, getApiErrorMessage } from "../../services/billingConfigurationService";
 import RadioCardGroup from "../common/RadioCardGroup";
+import ProjectSacPanel from "./ProjectSacPanel";
 // eslint-disable-next-line no-unused-vars -- used by the commented-out Expense Billing Eligible toggle
 import ToggleSwitch from "../common/ToggleSwitch";
 import { useEffect, useState } from "react";
@@ -59,7 +60,7 @@ function getDuePreviewText(genDayStr, term) {
   return `${baseFormat} ➔ ${dueFormat}`;
 }
 
-export default function BillingControlsStep({ value = {}, onChange }) {
+export default function BillingControlsStep({ value = {}, onChange, clientId = "", currencyCode = "" }) {
   const update = (patch) => onChange({ ...value, ...patch });
 
   const [paymentTermOptions, setPaymentTermOptions] = useState([]);
@@ -280,6 +281,8 @@ export default function BillingControlsStep({ value = {}, onChange }) {
               />
             </div>
             */}
+
+            <ProjectSacPanel sacCode={value.sacCode || ""} clientId={clientId} currencyCode={currencyCode} onChange={(sacCode) => update({ sacCode })} />
 
             {/* Payment preview summary block */}
             {previewText && (

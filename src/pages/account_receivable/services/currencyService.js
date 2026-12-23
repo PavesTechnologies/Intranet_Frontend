@@ -61,6 +61,16 @@ export const DEFAULT_SUPPORTED_CURRENCIES = [
 ].map(normalizeCurrency).filter(Boolean);
 
 /**
+ * GET /api/currency — the stored currency master only. Unlike getCurrencies it
+ * never substitutes DEFAULT_SUPPORTED_CURRENCIES, and it rejects when the
+ * request fails, so counts built from it reflect the database.
+ */
+export const getCurrencyMasterRecords = async () => {
+  const response = await api.get(CURRENCY_URL);
+  return asArray(unwrapData(response)).map(normalizeCurrency).filter(Boolean);
+};
+
+/**
  * GET /api/currency
  */
 export const getCurrencies = async () => {
@@ -84,4 +94,67 @@ export const getActiveCurrencies = async () => {
   } catch {
     return DEFAULT_SUPPORTED_CURRENCIES;
   }
+};
+
+/* ------------------------------- Writes --------------------------------- */
+// Every write is Finance Executive only (backend @ExecutiveOnly).
+// Request body (CurrencyRequestDto): currencyCode (required, ≤10),
+// currencyName (required, ≤100), currencySymbol (≤10), description (≤500).
+// isActive is not part of the request: it changes only through
+// DELETE (deactivate) and POST /{id}/reactivate.
+
+export const CURRENCY_LIMITS = { code: 10, name: 100, symbol: 10, description: 500 };
+
+export const currencyRequestBody = (form = {}) => ({
+  currencyCode: String(form.currencyCode || "").trim().toUpperCase(),
+  currencyName: String(form.currencyName || "").trim(),
+  currencySymbol: String(form.currencySymbol || "").trim(),
+  description: String(form.description || "").trim(),
+});
+
+/** POST /api/currency — responds 201 with ApiResponse<CurrencyResponseDto>. */
+export const createCurrency = async (form) => {
+  const response = await api.post(CURRENCY_URL, currencyRequestBody(form));
+  return normalizeCurrency(unwrapData(response));
+};
+
+/** PUT /api/currency/{currencyId} — responds with a bare CurrencyResponseDto. */
+export const updateCurrency = async (currencyId, form) => {
+  const response = await api.put(`${CURRENCY_URL}/${currencyId}`, currencyRequestBody(form));
+  return normalizeCurrency(unwrapData(response));
+};
+
+/** DELETE /api/currency/{currencyId} — deactivates; the record is kept and can be reactivated. */
+export const deactivateCurrency = async (currencyId) => {
+  await api.delete(`${CURRENCY_URL}/${currencyId}`);
+};
+
+/** POST /api/currency/{currencyId}/reactivate — 400 if already active, 404 if unknown. */
+export const reactivateCurrency = async (currencyId) => {
+  const response = await api.post(`${CURRENCY_URL}/${currencyId}/reactivate`);
+  return normalizeCurrency(unwrapData(response));
+};
+
+/** The backend's own message for a refused currency request. */
+export const getCurrencyApiErrorMessage = (error, fallback = "Something went wrong. Please try again.") => {
+  const status = error?.response?.status;
+  if (status === 403) return "Only a Finance Executive can manage currencies.";
+  const data = error?.response?.data;
+  if (Array.isArray(data?.errors) && data.errors.length > 0) {
+    const first = data.errors[0];
+    if (typeof first === "string") return first;
+    if (first?.defaultMessage) return first.defaultMessage;
+    if (first?.message) return first.message;
+  }
+  if (data?.fieldErrors && typeof data.fieldErrors === "object") {
+    const first = Object.values(data.fieldErrors)[0];
+    if (typeof first === "string") return first;
+  }
+  const raw = data?.message || data?.detail || data?.error;
+  if (typeof raw === "string" && raw.includes("default message [")) {
+    const matches = [...raw.matchAll(/default message \[([^\]]+)\]/g)];
+    const last = matches.length ? matches[matches.length - 1][1] : null;
+    if (last && !/requestdto/i.test(last)) return last;
+  }
+  return (typeof raw === "string" && raw) || error?.message || fallback;
 };

@@ -1,949 +1,798 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import {
-  Plus,
-  Eye,
-  Trash2,
-  ShieldAlert,
-  AlertCircle,
-  Info,
-} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Plus, Layers, RefreshCw, Send, CheckCircle2, XCircle, Ban, RotateCcw, Pencil, Search, ShieldAlert, Trash2, Info } from "lucide-react";
 
-import PageHeader from "../../../../components/ui/PageHeader";
-import { PageCard, PageCardContent } from "../../../../components/Cards/PageCard";
 import Button from "../../../../components/Button/Button";
-import FormInput from "../../../../components/forms/FormInput";
-import Modal from "../../../../components/Modal/modal";
-import StatusBadge from "../../../../components/status/statusbadge";
 import { showStatusToast } from "../../../../components/toastfy/toast";
-import SearchInput from "../../../../components/filter/Searchbar";
-import ARClearFiltersButton from "../../components/common/ARClearFiltersButton";
-import Pagination from "../../../../components/Pagination/pagination";
 import ARTable from "../../components/common/ARTable";
-import BackIconButton from "../../components/common/BackIconButton";
-import DetailsDrawer from "../../components/common/DetailsDrawer";
+import ARClearFiltersButton from "../../components/common/ARClearFiltersButton";
+import { ConsoleHeader, RegisterCard, SectionCard, StatTile, StatTileGrid, Segmented } from "../../components/receivables/ConsoleUI";
+import { FilterSelect, NumberedPagination } from "../../components/receivables/ReceivablesWidgets";
+import { ErrorBanner, SidePanel, StatusPill } from "../../components/inbox/InboxUI";
+import useInboxRoles from "../../components/inbox/useInboxRoles";
+import { DateFilter } from "../../components/reporting/ReportingUI";
+import { Dialog, ReasonDialog, FieldError, inputClass } from "../../components/payments/PaymentUI";
+import { DetailList, HistoryList } from "../../components/tax/TaxUI";
+import { formatDisplayDate, formatDisplayDateTime } from "../../utils/format";
+import { todayIso } from "../../services/receivablesReportingService";
+import { getConfiguredCurrencyCodes } from "../../services/paymentTrackingService";
 import {
+  RATE_STATUSES,
+  RATE_STATUS_LABELS,
+  RATE_STATUS_TONE,
+  RATE_SOURCE_TYPES,
+  RATE_SOURCE_TYPE_LABELS,
   getExchangeRates,
-  createDailyRatesBatch,
+  getExchangeRateHistory,
   createExchangeRate,
+  createDailyRatesBatch,
+  updateExchangeRate,
+  submitExchangeRate,
+  approveExchangeRate,
+  rejectExchangeRate,
+  deactivateExchangeRate,
+  reopenExchangeRate,
+  lookupExchangeRate,
   getApiErrorMessage,
-  isMissingEndpointError,
+  validateRateForm,
+  validateRatePeriod,
+  ratePeriodText,
+  singleRatePayload,
+  updateRatePayload,
+  rateActions,
 } from "../../services/currencyExchangeRateService";
-import { getActiveCurrencies, DEFAULT_SUPPORTED_CURRENCIES } from "../../services/currencyService";
 
-const PAGE_SIZE = 8;
+const PAGE_SIZE = 15;
+const EMPTY_FILTERS = { baseCurrency: "", targetCurrency: "", fromDate: "", toDate: "", status: "", createdBy: "" };
 
-const RATE_SOURCES = [
-  "MANUAL",
-  "RBI Official",
-  "European Central Bank (ECB)",
-  "Federal Reserve",
-  "Bank of England",
-  "Reuters / Bloomberg",
-];
+/** The rate exactly as the backend holds it (up to 8 decimals), never re-rounded. */
+const rateText = (r) => r?.exchangeRateText ?? (r?.exchangeRate != null ? String(r.exchangeRate) : "—");
+/** "01 Dec 2026 – 31 Dec 2026"; a one-day rate shows one date. */
+const periodText = (r) => ratePeriodText(r, formatDisplayDate);
 
-const INITIAL_BATCH_TARGETS = ["USD", "EUR", "GBP", "AUD", "CAD", "SGD"];
+export function RateStatus({ status }) {
+  if (!status) return <span className="text-slate-400">—</span>;
+  return <StatusPill value={status} text={RATE_STATUS_LABELS[status] || status} tone={RATE_STATUS_TONE[status] || "neutral"} />;
+}
 
-const getTodayDateString = () => {
-  const today = new Date();
-  const year = today.getFullYear();
-  const month = String(today.getMonth() + 1).padStart(2, "0");
-  const day = String(today.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
-
-const formatDateValue = (val) => {
-  if (!val) return "—";
-  try {
-    const date = new Date(val);
-    if (isNaN(date.getTime())) return String(val);
-    const day = String(date.getDate()).padStart(2, "0");
-    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    return `${day}-${months[date.getMonth()]}-${date.getFullYear()}`;
-  } catch {
-    return String(val);
-  }
-};
-
-const formatRate = (rate) => {
-  if (rate === null || rate === undefined || isNaN(Number(rate))) return "—";
-  const num = Number(rate);
-  return num.toLocaleString("en-US", {
-    minimumFractionDigits: 4,
-    maximumFractionDigits: 6,
-  });
-};
-
-const InlineActionButton = ({ icon, label, onClick, disabled = false }) => (
-  <Button
-    type="button"
-    variant="ghost"
-    size="icon"
-    onClick={onClick}
-    disabled={disabled}
-    aria-label={label}
-    title={label}
-  >
-    {icon}
-  </Button>
-);
-
-export default function CurrencyExchangeRateMasterPage() {
-  const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
-
-  const [exchangeRates, setExchangeRates] = useState([]);
-  const [currencies, setCurrencies] = useState(DEFAULT_SUPPORTED_CURRENCIES);
-  const [loading, setLoading] = useState(false);
-  const [permissionError, setPermissionError] = useState(false);
-
-  const [searchQuery, setSearchQuery] = useState("");
-  const [sourceCurrencyFilter, setSourceCurrencyFilter] = useState("");
-  const [targetCurrencyFilter, setTargetCurrencyFilter] = useState("");
-  const [currentPage, setCurrentPage] = useState(1);
-
-  // Maintain Daily Currency Rates Modal State
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [baseCurrency, setBaseCurrency] = useState("INR");
-  const [effectiveDate, setEffectiveDate] = useState(getTodayDateString());
-  const [rateSource, setRateSource] = useState("MANUAL");
-  const [rateRows, setRateRows] = useState([]);
-  const [formErrors, setFormErrors] = useState({});
-  const [submitting, setSubmitting] = useState(false);
-
-  // View Details Drawer State
-  const [isViewOpen, setIsViewOpen] = useState(false);
-  const [viewingItem, setViewingItem] = useState(null);
-
-  const loadCurrencies = async () => {
-    try {
-      const list = await getActiveCurrencies();
-      if (list && list.length > 0) {
-        setCurrencies(list);
-      }
-    } catch {
-      // fallback to default supported currencies
-    }
-  };
-
-  const loadExchangeRates = async () => {
-    setLoading(true);
-    setPermissionError(false);
-    try {
-      const result = await getExchangeRates();
-      if (result.success) {
-        setExchangeRates(result.data || []);
-      }
-    } catch (error) {
-      if (error?.response?.status === 403) {
-        setPermissionError(true);
-      } else if (!isMissingEndpointError(error)) {
-        showStatusToast(getApiErrorMessage(error, "Failed to load exchange rates."), "error");
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
+function useCurrencies() {
+  const [state, setState] = useState({ codes: [], error: null, loaded: false });
   useEffect(() => {
-    loadCurrencies();
-    loadExchangeRates();
+    let alive = true;
+    // Configured currencies only (currency master) — no fallback list.
+    getConfiguredCurrencyCodes()
+      .then((codes) => alive && setState({ codes, error: null, loaded: true }))
+      .catch((err) => alive && setState({ codes: [], error: getApiErrorMessage(err, "Currencies could not be loaded."), loaded: true }));
+    return () => {
+      alive = false;
+    };
   }, []);
+  return state;
+}
 
-  const buildInitialRows = (base, currencyList) => {
-    const supportedCodes = new Set(
-      (currencyList || []).map((c) => (c.currencyCode || c.value || "").toUpperCase()).filter(Boolean)
-    );
-    const initialTargets = INITIAL_BATCH_TARGETS.filter(
-      (code) => code !== base && supportedCodes.has(code)
-    );
+/* ------------------------------ Create / edit ------------------------------ */
 
-    return initialTargets.map((code, idx) => ({
-      id: `row-${code}-${idx}-${Date.now()}`,
-      targetCurrency: code,
-      exchangeRate: "",
-    }));
-  };
+function Field({ id, label, required, error, hint, children }) {
+  return (
+    <div>
+      <label htmlFor={id} className="block text-xs font-semibold text-slate-600">
+        {label}
+        {required && <span className="text-red-600"> *</span>}
+      </label>
+      {children}
+      {hint && !error && <p className="mt-1 text-[11px] text-slate-400">{hint}</p>}
+      <FieldError message={error} />
+    </div>
+  );
+}
 
-  const handleOpenMaintainDailyModal = () => {
-    const defaultBase = "INR";
-    const today = getTodayDateString();
-    setBaseCurrency(defaultBase);
-    setEffectiveDate(today);
-    setRateSource("MANUAL");
-    setRateRows(buildInitialRows(defaultBase, currencies));
-    setFormErrors({});
-    setIsModalOpen(true);
-  };
+/**
+ * Create (POST, saved as DRAFT) or correct (PUT, back to DRAFT) one rate.
+ * "Save and submit" saves, then submits; a failed submit leaves the saved draft.
+ */
+function RateFormDialog({ open, record, codes, onClose, onSaved }) {
+  const editing = Boolean(record);
+  const [form, setForm] = useState({});
+  const [errors, setErrors] = useState({});
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const busyRef = useRef(false);
 
   useEffect(() => {
-    if (searchParams.get("new") === "1") {
-      handleOpenMaintainDailyModal();
-      searchParams.delete("new");
-      setSearchParams(searchParams, { replace: true });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currencies]);
-
-  const handleBaseCurrencyChange = (newBase) => {
-    setBaseCurrency(newBase);
-    // Remove rows where target matches new base currency
-    setRateRows((prev) => prev.filter((r) => r.targetCurrency !== newBase));
-    setFormErrors((prev) => {
-      const updated = { ...prev };
-      delete updated.baseCurrency;
-      return updated;
-    });
-  };
-
-  const handleAddRow = () => {
-    const usedTargets = new Set(rateRows.map((r) => r.targetCurrency));
-    const available = (currencies || []).find(
-      (c) => {
-        const code = (c.currencyCode || c.value || "").toUpperCase();
-        return code && code !== baseCurrency && !usedTargets.has(code);
-      }
+    if (!open) return;
+    setForm(
+      editing
+        ? {
+            sourceCurrency: record.sourceCurrency,
+            targetCurrency: record.targetCurrency,
+            exchangeRate: record.exchangeRateText ?? "",
+            effectiveFrom: record.effectiveFrom || "",
+            effectiveTo: record.effectiveTo || "",
+            rateSource: record.rateSource || "",
+            rateSourceType: record.rateSourceType || "MANUAL",
+            sourceReference: record.sourceReference || "",
+            remarks: record.remarks || "",
+          }
+        : {
+            sourceCurrency: "",
+            targetCurrency: codes.includes("INR") ? "INR" : "",
+            exchangeRate: "",
+            effectiveFrom: todayIso(),
+            effectiveTo: "",
+            rateSource: "",
+            rateSourceType: "MANUAL",
+            sourceReference: "",
+            remarks: "",
+          }
     );
-    const newTarget = available ? (available.currencyCode || available.value).toUpperCase() : "";
+    setErrors({});
+    setError(null);
+  }, [open, editing, record, codes]);
 
-    setRateRows((prev) => [
-      ...prev,
-      {
-        id: `row-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-        targetCurrency: newTarget,
-        exchangeRate: "",
-      },
-    ]);
-  };
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
-  const handleRemoveRow = (rowId) => {
-    setRateRows((prev) => prev.filter((r) => r.id !== rowId));
-    setFormErrors((prev) => {
-      const updated = { ...prev };
-      delete updated[rowId];
-      return updated;
-    });
-  };
-
-  const handleRowChange = (rowId, field, value) => {
-    setRateRows((prev) =>
-      prev.map((r) => (r.id === rowId ? { ...r, [field]: value } : r))
-    );
-    setFormErrors((prev) => {
-      const updated = { ...prev };
-      if (updated[rowId]?.[field]) {
-        delete updated[rowId][field];
-      }
-      delete updated.duplicate;
-      delete updated.general;
-      return updated;
-    });
-  };
-
-  const validateBatchForm = () => {
-    const errors = {};
-    if (!baseCurrency) {
-      errors.baseCurrency = "Base currency is required";
-    }
-    if (!effectiveDate) {
-      errors.effectiveDate = "Effective date is required";
-    }
-    if (!rateSource) {
-      errors.rateSource = "Rate source is required";
-    }
-
-    if (!rateRows || rateRows.length === 0) {
-      errors.general = "Please add at least one currency rate.";
-      setFormErrors(errors);
-      return false;
-    }
-
-    const seenTargets = new Set();
-    rateRows.forEach((row, index) => {
-      const rowErr = {};
-      const target = (row.targetCurrency || "").trim().toUpperCase();
-      const rawRate = row.exchangeRate;
-      const rateNum = parseFloat(rawRate);
-
-      if (!target) {
-        rowErr.targetCurrency = "Target currency is required";
-      } else if (target === baseCurrency) {
-        rowErr.targetCurrency = "Target currency must differ from base currency";
-      } else if (seenTargets.has(target)) {
-        rowErr.targetCurrency = `Duplicate target currency: ${target}`;
-        errors.duplicate = `Duplicate target currency found: ${target}. Each target currency within the batch must be unique.`;
-      } else {
-        seenTargets.add(target);
-      }
-
-      if (rawRate === "" || rawRate === null || rawRate === undefined) {
-        rowErr.exchangeRate = "Rate is required";
-      } else if (isNaN(rateNum) || rateNum <= 0) {
-        rowErr.exchangeRate = "Rate must be greater than zero";
-      }
-
-      // Check if this (base, target, effectiveDate) already exists in persisted register
-      if (target && target !== baseCurrency) {
-        const isDuplicateDate = exchangeRates.some((item) => {
-          const itemDate = item.effectiveDate ? String(item.effectiveDate).substring(0, 10) : "";
-          return (
-            item.sourceCurrency?.toUpperCase() === baseCurrency &&
-            item.targetCurrency?.toUpperCase() === target &&
-            itemDate === effectiveDate
-          );
-        });
-
-        if (isDuplicateDate) {
-          const dupMsg = `An exchange rate for ${baseCurrency} → ${target} on ${effectiveDate} already exists. To preserve historical billing integrity, duplicate effective-dated rates cannot be created.`;
-          errors.duplicate = dupMsg;
-          rowErr.exchangeRate = "Rate already exists for this date";
+  const save = async (andSubmit) => {
+    if (busyRef.current) return;
+    const e = validateRateForm(form);
+    setErrors(e);
+    if (Object.keys(e).length) return;
+    busyRef.current = true;
+    setBusy(andSubmit ? "submit" : "save");
+    setError(null);
+    let saved = null;
+    try {
+      saved = editing ? await updateExchangeRate(record.id, updateRatePayload(form, record)) : await createExchangeRate(singleRatePayload(form));
+      if (andSubmit) {
+        try {
+          saved = await submitExchangeRate(saved.id);
+        } catch (err) {
+          onSaved(saved, `Saved as draft (revision ${saved.revision ?? "—"}), but it could not be submitted: ${getApiErrorMessage(err, "submit failed")}`, "warning");
+          return;
         }
       }
-
-      if (Object.keys(rowErr).length > 0) {
-        errors[row.id] = rowErr;
-      }
-    });
-
-    setFormErrors(errors);
-    return Object.keys(errors).length === 0;
-  };
-
-  const handleSaveDailyRates = async (e) => {
-    if (e && e.preventDefault) e.preventDefault();
-    if (!validateBatchForm()) return;
-
-    const payload = {
-      sourceCurrency: baseCurrency.trim().toUpperCase(),
-      effectiveDate,
-      rateSource: rateSource.trim(),
-      rates: rateRows.map((r) => ({
-        targetCurrency: r.targetCurrency.trim().toUpperCase(),
-        exchangeRate: parseFloat(r.exchangeRate),
-      })),
-    };
-
-    setSubmitting(true);
-    try {
-      const savedRates = await createDailyRatesBatch(payload);
-      showStatusToast("Daily exchange rates saved successfully.", "success");
-      setIsModalOpen(false);
-      // Immediately refresh the authoritative register
-      await loadExchangeRates();
-    } catch (error) {
-      if (
-        error?.response?.status === 409 ||
-        String(error?.response?.data?.message || "").toLowerCase().includes("duplicate") ||
-        String(error?.response?.data?.message || "").toLowerCase().includes("already exists")
-      ) {
-        const dupMsg = error?.response?.data?.message ||
-          `An exchange rate for one or more currency pairs on ${payload.effectiveDate} already exists. Historical rate records cannot be overwritten.`;
-        setFormErrors((prev) => ({ ...prev, duplicate: dupMsg }));
-        showStatusToast(dupMsg, "error");
-      } else {
-        showStatusToast(getApiErrorMessage(error, "Failed to save daily exchange rates."), "error");
-      }
+      onSaved(saved, andSubmit ? "Rate submitted for Finance Manager approval." : `Rate saved as draft (revision ${saved.revision ?? "—"}). It is used only after approval.`);
+    } catch (err) {
+      setError(getApiErrorMessage(err, "The exchange rate could not be saved."));
     } finally {
-      setSubmitting(false);
+      busyRef.current = false;
+      setBusy(null);
     }
   };
 
-  const filteredItems = useMemo(() => {
-    return exchangeRates.filter((item) => {
-      if (sourceCurrencyFilter && item.sourceCurrency !== sourceCurrencyFilter) {
-        return false;
-      }
-      if (targetCurrencyFilter && item.targetCurrency !== targetCurrencyFilter) {
-        return false;
-      }
-
-      const query = searchQuery.trim().toLowerCase();
-      if (query) {
-        const haystack = `${item.sourceCurrency} ${item.targetCurrency} ${item.rateSource || ""} ${item.notes || ""}`.toLowerCase();
-        if (!haystack.includes(query)) return false;
-      }
-
-      return true;
-    });
-  }, [exchangeRates, searchQuery, sourceCurrencyFilter, targetCurrencyFilter]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
-
-  useEffect(() => {
-    if (currentPage > totalPages) setCurrentPage(totalPages);
-  }, [currentPage, totalPages]);
-
-  const paginatedItems = useMemo(() => {
-    const startIndex = (currentPage - 1) * PAGE_SIZE;
-    return filteredItems.slice(startIndex, startIndex + PAGE_SIZE);
-  }, [filteredItems, currentPage]);
-
-  const hasActiveFilters = Boolean(
-    searchQuery || sourceCurrencyFilter || targetCurrencyFilter
-  );
-
-  const handleResetFilters = () => {
-    setSearchQuery("");
-    setSourceCurrencyFilter("");
-    setTargetCurrencyFilter("");
-    setCurrentPage(1);
-  };
-
-  const handleOpenViewModal = (item) => {
-    setViewingItem(item);
-    setIsViewOpen(true);
-  };
-
-  const currencyOptions = useMemo(() => {
-    const seen = new Set();
-    const opts = [];
-    (currencies || []).forEach((c) => {
-      const val = (c?.currencyCode || c?.value || "").toUpperCase();
-      if (val && !seen.has(val)) {
-        seen.add(val);
-        opts.push({
-          value: val,
-          label: `${val} - ${c.currencyName || val}`,
-          name: c.currencyName || val,
-        });
-      }
-    });
-    return opts;
-  }, [currencies]);
-
-  const getCurrencyName = (code) => {
-    if (!code) return "—";
-    const found = currencyOptions.find((c) => c.value === code);
-    return found?.name || code;
-  };
-
-  const tableHeaders = [
-    "Source Currency",
-    "Target Currency",
-    "Exchange Rate",
-    "Effective Date",
-    "Rate Source",
-    "Status",
-    "Last Updated",
-    "Actions",
-  ];
-
-  const tableColumns = [
-    "sourceCurrency",
-    "targetCurrency",
-    "exchangeRate",
-    "effectiveDate",
-    "rateSource",
-    "status",
-    "lastUpdated",
-    "actions",
-  ];
-
-  const tableRows = useMemo(() => {
-    return paginatedItems.map((item) => ({
-      sourceCurrency: (
-        <span className="inline-flex items-center rounded bg-slate-100 px-2.5 py-0.5 font-mono text-xs font-semibold text-slate-800">
-          {item.sourceCurrency}
-        </span>
-      ),
-      targetCurrency: (
-        <span className="inline-flex items-center rounded bg-indigo-50 px-2.5 py-0.5 font-mono text-xs font-semibold text-indigo-700">
-          {item.targetCurrency}
-        </span>
-      ),
-      exchangeRate: (
-        <span className="font-mono text-xs font-semibold tabular-nums text-slate-900">
-          {formatRate(item.exchangeRate)}
-        </span>
-      ),
-      effectiveDate: (
-        <span className="text-xs font-medium text-slate-700">
-          {formatDateValue(item.effectiveDate)}
-        </span>
-      ),
-      rateSource: (
-        <span className="inline-flex items-center rounded-md bg-slate-50 px-2 py-0.5 text-xs text-slate-700 border border-slate-200">
-          {item.rateSource || "MANUAL"}
-        </span>
-      ),
-      status: <StatusBadge label={item.status || "ACTIVE"} size="sm" />,
-      lastUpdated: (
-        <span className="text-xs text-slate-500">
-          {formatDateValue(item.updatedAt || item.createdAt)}
-        </span>
-      ),
-      actions: (
-        <div className="flex items-center justify-center">
-          <InlineActionButton
-            icon={<Eye className="h-4 w-4" />}
-            label="View Details"
-            onClick={() => handleOpenViewModal(item)}
-          />
-        </div>
-      ),
-    }));
-  }, [paginatedItems]);
+  const options = codes.map((c) => (
+    <option key={c} value={c}>
+      {c}
+    </option>
+  ));
 
   return (
-    <div className="w-full space-y-6" data-testid="currency-exchange-rates-page">
-      <div className="flex items-center gap-3">
-        <BackIconButton
-          onClick={() => navigate("/account-receivable/master-data")}
-          label="Back to Configurations"
-        />
-        <div className="flex-1">
-          <PageHeader
-            title="Currency Exchange Rates"
-            subtitle="Manage authoritative exchange rates for cross-currency Expense Management (XMS) and AR billing"
-            actions={
-              <Button
-                onClick={handleOpenMaintainDailyModal}
-                disabled={loading}
-                className="flex items-center gap-1.5"
-                data-testid="maintain-daily-rates-btn"
-                aria-label="Maintain Daily Rates"
-              >
-                <Plus className="h-4 w-4" />
-                Maintain Daily Rates
-              </Button>
-            }
-          />
+    <Dialog
+      open={open}
+      title={editing ? `Edit rate ${record.sourceCurrency} → ${record.targetCurrency}` : "Create exchange rate"}
+      onClose={onClose}
+      busy={Boolean(busy)}
+      size="lg"
+      footer={
+        <>
+          <Button variant="outline" size="small" onClick={onClose} disabled={Boolean(busy)}>
+            Cancel
+          </Button>
+          <Button variant="outline" size="small" onClick={() => save(false)} loading={busy === "save"} loadingText="Saving…" disabled={Boolean(busy)}>
+            Save draft
+          </Button>
+          <Button variant="primary" size="small" onClick={() => save(true)} loading={busy === "submit"} loadingText="Submitting…" disabled={Boolean(busy)}>
+            Save and submit for approval
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-3 text-xs text-slate-500">
+        1 {form.sourceCurrency || "base"} = rate × {form.targetCurrency || "target"}. A new or corrected rate is a draft until a Finance Manager other than
+        its creator and submitter approves it; only approved rates are ever used.
+        {editing && " Currencies are fixed once created."}
+      </p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field id="fx-base" label="Base currency" required error={errors.sourceCurrency}>
+          <select id="fx-base" className={inputClass(errors.sourceCurrency)} value={form.sourceCurrency || ""} onChange={set("sourceCurrency")} disabled={editing}>
+            <option value="">Select…</option>
+            {options}
+          </select>
+        </Field>
+        <Field id="fx-target" label="Target currency" required error={errors.targetCurrency}>
+          <select id="fx-target" className={inputClass(errors.targetCurrency)} value={form.targetCurrency || ""} onChange={set("targetCurrency")} disabled={editing}>
+            <option value="">Select…</option>
+            {options}
+          </select>
+        </Field>
+        <Field id="fx-rate" label="Exchange rate" required error={errors.exchangeRate} hint="Greater than zero, up to 8 decimals">
+          <input id="fx-rate" inputMode="decimal" className={inputClass(errors.exchangeRate)} value={form.exchangeRate ?? ""} onChange={set("exchangeRate")} />
+        </Field>
+        {/* Validity period, both days inclusive; same day = a one-day rate. */}
+        <div className="grid grid-cols-2 gap-3">
+          <Field id="fx-from" label="Effective From" required error={errors.effectiveFrom}>
+            <input id="fx-from" type="date" className={inputClass(errors.effectiveFrom)} value={form.effectiveFrom || ""} max={form.effectiveTo || undefined} onChange={set("effectiveFrom")} />
+          </Field>
+          <Field id="fx-to" label="Effective To" required error={errors.effectiveTo}>
+            <input id="fx-to" type="date" className={inputClass(errors.effectiveTo)} value={form.effectiveTo || ""} min={form.effectiveFrom || undefined} onChange={set("effectiveTo")} />
+          </Field>
+        </div>
+        <Field id="fx-source" label="Rate source" required error={errors.rateSource} hint="The authority, e.g. the bank or treasury circular">
+          <input id="fx-source" maxLength={255} className={inputClass(errors.rateSource)} value={form.rateSource || ""} onChange={set("rateSource")} />
+        </Field>
+        <Field id="fx-source-type" label="Source type" required>
+          <select id="fx-source-type" className={inputClass(false)} value={form.rateSourceType || "MANUAL"} onChange={set("rateSourceType")}>
+            {RATE_SOURCE_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {RATE_SOURCE_TYPE_LABELS[t]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field id="fx-ref" label="Source reference" required={form.rateSourceType === "AUTHORIZED_EXTERNAL_SOURCE"} error={errors.sourceReference}>
+          <input id="fx-ref" maxLength={500} className={inputClass(errors.sourceReference)} value={form.sourceReference || ""} onChange={set("sourceReference")} />
+        </Field>
+        <div className="sm:col-span-2">
+          <Field id="fx-remarks" label="Description / remarks">
+            <textarea id="fx-remarks" rows={2} maxLength={1000} className={inputClass(false)} value={form.remarks || ""} onChange={set("remarks")} />
+          </Field>
         </div>
       </div>
-
-      {permissionError && (
-        <div
-          data-testid="permission-error-alert"
-          className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
-        >
-          <ShieldAlert className="h-4 w-4 shrink-0" />
-          You do not have permission to manage currency exchange rates.
+      {error && (
+        <div className="mt-3">
+          <ErrorBanner message={error} />
         </div>
       )}
+    </Dialog>
+  );
+}
 
-      {/* Exchange Rate Register Card */}
-      <PageCard className="overflow-hidden">
-        <PageCardContent className="space-y-4 p-4 sm:p-5">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">Exchange Rate Register</h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Authoritative currency conversions for cross-currency expense billing snapshots
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-2">
-              <div className="w-full sm:w-56">
-                <SearchInput
-                  value={searchQuery}
-                  onChange={(event) => {
-                    setSearchQuery(event.target.value);
-                    setCurrentPage(1);
-                  }}
-                  placeholder="Search currency, source..."
-                />
-              </div>
+/** One base currency, several targets, one date — POST /batch (all-or-nothing, every row a DRAFT). */
+function BatchDialog({ open, codes, onClose, onSaved }) {
+  const [head, setHead] = useState({});
+  const [rows, setRows] = useState([]);
+  const [errors, setErrors] = useState({});
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
 
-              {/* Source Currency Filter */}
-              <div className="w-36">
-                <select
-                  value={sourceCurrencyFilter}
-                  onChange={(e) => {
-                    setSourceCurrencyFilter(e.target.value);
-                    setCurrentPage(1);
-                  }}
-                  className="w-full h-9 rounded-lg border border-gray-300 bg-white px-2.5 text-xs text-slate-700 shadow-xs outline-none transition focus:border-blue-500"
-                  aria-label="Filter by Source Currency"
-                >
-                  <option value="">From: All</option>
-                  {currencyOptions.map((c) => (
-                    <option key={c.value} value={c.value}>{c.value}</option>
-                  ))}
-                </select>
-              </div>
+  useEffect(() => {
+    if (!open) return;
+    setHead({ sourceCurrency: "", effectiveFrom: todayIso(), effectiveTo: "", rateSource: "", rateSourceType: "MANUAL", sourceReference: "", remarks: "" });
+    setRows([{ key: 1, targetCurrency: "", exchangeRate: "" }]);
+    setErrors({});
+    setError(null);
+  }, [open]);
 
-              {/* Target Currency Filter */}
-              <div className="w-36">
-                <select
-                  value={targetCurrencyFilter}
-                  onChange={(e) => {
-                    setTargetCurrencyFilter(e.target.value);
-                    setCurrentPage(1);
-                  }}
-                  className="w-full h-9 rounded-lg border border-gray-300 bg-white px-2.5 text-xs text-slate-700 shadow-xs outline-none transition focus:border-blue-500"
-                  aria-label="Filter by Target Currency"
-                >
-                  <option value="">To: All</option>
-                  {currencyOptions.map((c) => (
-                    <option key={c.value} value={c.value}>{c.value}</option>
-                  ))}
-                </select>
-              </div>
+  const save = async () => {
+    const e = {};
+    const seen = new Set();
+    rows.forEach((r) => {
+      const re = validateRateForm({ ...head, ...r });
+      const target = String(r.targetCurrency || "").toUpperCase();
+      if (target && seen.has(target)) re.targetCurrency = `Duplicate target currency ${target}.`;
+      seen.add(target);
+      const own = {};
+      if (re.targetCurrency) own.targetCurrency = re.targetCurrency;
+      if (re.exchangeRate) own.exchangeRate = re.exchangeRate;
+      if (Object.keys(own).length) e[r.key] = own;
+      for (const k of ["sourceCurrency", "rateSource", "sourceReference"]) if (re[k]) e[k] = re[k];
+    });
+    // One period for every row.
+    Object.assign(e, validateRatePeriod(head));
+    setErrors(e);
+    if (Object.keys(e).length) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const saved = await createDailyRatesBatch({
+        sourceCurrency: head.sourceCurrency,
+        effectiveFrom: head.effectiveFrom,
+        effectiveTo: head.effectiveTo,
+        rateSource: head.rateSource.trim(),
+        rateSourceType: head.rateSourceType,
+        sourceReference: head.sourceReference.trim() || null,
+        remarks: head.remarks.trim() || null,
+        rates: rows.map((r) => ({ targetCurrency: r.targetCurrency, exchangeRate: Number(r.exchangeRate) })),
+      });
+      onSaved(saved, `${saved.length} rate${saved.length === 1 ? "" : "s"} saved as drafts. Submit each for approval.`);
+    } catch (err) {
+      setError(getApiErrorMessage(err, "The rates could not be saved."));
+    } finally {
+      setBusy(false);
+    }
+  };
 
-              {hasActiveFilters && (
-                <ARClearFiltersButton onClick={handleResetFilters} />
-              )}
-            </div>
-          </div>
-
-          <ARTable
-            headers={tableHeaders}
-            columns={tableColumns}
-            rows={tableRows}
-            alignments={{
-              sourceCurrency: "left",
-              targetCurrency: "left",
-              exchangeRate: "left",
-              effectiveDate: "left",
-              rateSource: "left",
-              status: "center",
-              lastUpdated: "left",
-              actions: "center",
-            }}
-            loading={loading}
-            emptyMessage={
-              hasActiveFilters
-                ? "No exchange rates match the selected filters."
-                : "No exchange rates registered. Click 'Maintain Daily Rates' to enter daily currency exchange rates."
-            }
-          />
-
-          {!loading && filteredItems.length > 0 && (
-            <div className="flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-slate-500">
-                Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filteredItems.length)} of {filteredItems.length} exchange rates
-              </p>
-              <Pagination
-                currentPage={currentPage}
-                totalPages={totalPages}
-                onPrevious={() => setCurrentPage((page) => Math.max(page - 1, 1))}
-                onNext={() => setCurrentPage((page) => Math.min(page + 1, totalPages))}
-              />
-            </div>
-          )}
-        </PageCardContent>
-      </PageCard>
-
-      {/* Maintain Daily Currency Rates Modal */}
-      <Modal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        title="Maintain Daily Currency Rates"
-        subtitle="Enter daily exchange rates for multiple target currencies against a single base currency in one operation."
-        size="lg"
-        footer={
-          <div className="flex items-center justify-between w-full">
-            <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
-              <Info className="h-3.5 w-3.5 text-blue-500 shrink-0" />
-              <span>Rates are effective-dated and historical records are preserved.</span>
-            </p>
-            <div className="flex items-center gap-3">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIsModalOpen(false)}
-                disabled={submitting}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                onClick={handleSaveDailyRates}
-                loading={submitting}
-                loadingText="Saving Daily Rates..."
-                data-testid="save-daily-rates-btn"
-              >
-                Save Daily Rates
-              </Button>
-            </div>
-          </div>
-        }
-      >
-        <div className="space-y-5" data-testid="maintain-daily-rates-modal">
-          {formErrors.duplicate && (
-            <div
-              data-testid="duplicate-rate-alert"
-              className="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-              <span>{formErrors.duplicate}</span>
-            </div>
-          )}
-
-          {formErrors.general && (
-            <div
-              data-testid="general-error-alert"
-              className="flex items-start gap-2.5 rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-              <span>{formErrors.general}</span>
-            </div>
-          )}
-
-          {/* Header Controls */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Base Currency (From) *
-              </label>
-              <select
-                aria-label="Base Currency"
-                value={baseCurrency}
-                onChange={(e) => handleBaseCurrencyChange(e.target.value)}
-                className="w-full h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-slate-800 shadow-xs outline-none transition focus:border-blue-500"
-              >
-                {currencyOptions.map((c) => (
-                  <option key={c.value} value={c.value}>{c.label}</option>
-                ))}
-              </select>
-              {formErrors.baseCurrency && (
-                <p className="mt-1 text-xs text-rose-500">{formErrors.baseCurrency}</p>
-              )}
-            </div>
-
-            <div>
-              <FormInput
-                label="Effective Date *"
-                name="effectiveDate"
-                type="date"
-                value={effectiveDate}
-                onChange={(e) => {
-                  setEffectiveDate(e.target.value);
-                  setFormErrors((prev) => {
-                    const u = { ...prev };
-                    delete u.effectiveDate;
-                    delete u.duplicate;
-                    return u;
-                  });
-                }}
-                error={formErrors.effectiveDate}
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Rate Source *
-              </label>
-              <select
-                aria-label="Rate Source"
-                value={rateSource}
-                onChange={(e) => setRateSource(e.target.value)}
-                className="w-full h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm text-slate-700 shadow-xs outline-none transition focus:border-blue-500"
-              >
-                {RATE_SOURCES.map((s) => (
-                  <option key={s} value={s}>{s}</option>
-                ))}
-              </select>
-              {formErrors.rateSource && (
-                <p className="mt-1 text-xs text-rose-500">{formErrors.rateSource}</p>
-              )}
-            </div>
-          </div>
-
-          {/* Rate Entry Table */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                  Target Currencies & Conversion Rates
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  Enter the value of 1 {baseCurrency} in each target currency
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleAddRow}
-                className="flex items-center gap-1.5 text-xs text-indigo-700 border-indigo-200 hover:bg-indigo-50"
-                data-testid="add-currency-row-btn"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add Currency
-              </Button>
-            </div>
-
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full text-left text-xs text-slate-700">
-                <thead className="bg-slate-50 text-[11px] font-semibold uppercase text-slate-500 border-b border-slate-200">
-                  <tr>
-                    <th className="py-2.5 px-3 w-10 text-center">#</th>
-                    <th className="py-2.5 px-3 w-44">Target Currency</th>
-                    <th className="py-2.5 px-3 w-48">Currency Name</th>
-                    <th className="py-2.5 px-3 min-w-[180px]">Value for 1 {baseCurrency}</th>
-                    <th className="py-2.5 px-3 min-w-[200px]">Direction of Conversion</th>
-                    <th className="py-2.5 px-3 w-16 text-center">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 bg-white">
-                  {rateRows.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-6 text-center text-slate-400">
-                        No target currencies added. Click &quot;Add Currency&quot; to add target rates.
-                      </td>
-                    </tr>
-                  ) : (
-                    rateRows.map((row, idx) => {
-                      const rowErr = formErrors[row.id] || {};
-                      const rowPreviewValue =
-                        row.exchangeRate && !isNaN(Number(row.exchangeRate)) && Number(row.exchangeRate) > 0
-                          ? row.exchangeRate
-                          : "[entered rate]";
-                      return (
-                        <tr key={row.id} className="hover:bg-slate-50/50 transition">
-                          <td className="py-2.5 px-3 text-center text-slate-400 font-mono">
-                            {idx + 1}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <select
-                              aria-label={`Target Currency Row ${idx + 1}`}
-                              value={row.targetCurrency}
-                              onChange={(e) => handleRowChange(row.id, "targetCurrency", e.target.value)}
-                              className="w-full h-8 rounded-md border border-gray-300 bg-white px-2 text-xs font-mono font-semibold text-slate-800 outline-none transition focus:border-blue-500"
-                            >
-                              <option value="">Select Target...</option>
-                              {currencyOptions
-                                .filter((c) => c.value !== baseCurrency)
-                                .map((c) => (
-                                  <option key={c.value} value={c.value}>
-                                    {c.value}
-                                  </option>
-                                ))}
-                            </select>
-                            {rowErr.targetCurrency && (
-                              <p className="mt-0.5 text-[10px] text-rose-500">{rowErr.targetCurrency}</p>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 text-slate-600 font-medium">
-                            {getCurrencyName(row.targetCurrency)}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <input
-                              type="number"
-                              step="0.000001"
-                              min="0.000001"
-                              aria-label={`Exchange Rate Row ${idx + 1}`}
-                              placeholder="e.g. 0.012500"
-                              value={row.exchangeRate}
-                              onChange={(e) => handleRowChange(row.id, "exchangeRate", e.target.value)}
-                              className="w-full h-8 rounded-md border border-gray-300 bg-white px-2.5 font-mono text-xs text-slate-900 outline-none transition focus:border-blue-500"
-                            />
-                            {rowErr.exchangeRate && (
-                              <p className="mt-0.5 text-[10px] text-rose-500">{rowErr.exchangeRate}</p>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <span
-                              className="inline-flex items-center font-mono text-xs font-bold text-slate-800 bg-slate-100 rounded px-2 py-1"
-                              data-testid={`row-direction-${idx}`}
-                            >
-                              1 {baseCurrency} = {rowPreviewValue} {row.targetCurrency || "TGT"}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-center">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => handleRemoveRow(row.id)}
-                              aria-label={`Remove row ${idx + 1}`}
-                              title="Remove currency row"
-                              className="text-slate-400 hover:text-rose-600"
-                              data-testid={`remove-row-btn-${idx}`}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+  const setH = (k) => (ev) => setHead((h) => ({ ...h, [k]: ev.target.value }));
+  return (
+    <Dialog
+      open={open}
+      title="Maintain daily rates (batch)"
+      onClose={onClose}
+      busy={busy}
+      size="lg"
+      footer={
+        <>
+          <Button variant="outline" size="small" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button variant="primary" size="small" onClick={save} loading={busy} loadingText="Saving…">
+            Save drafts
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-3 text-xs text-slate-500">Several target currencies against one base currency for one validity period. The batch is saved all-or-nothing, as drafts.</p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Field id="b-base" label="Base currency" required error={errors.sourceCurrency}>
+          <select id="b-base" className={inputClass(errors.sourceCurrency)} value={head.sourceCurrency || ""} onChange={setH("sourceCurrency")}>
+            <option value="">Select…</option>
+            {codes.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {/* One period for the whole batch; spans two columns so both pickers have room. */}
+        <div className="grid grid-cols-2 gap-3 sm:col-span-2">
+          <Field id="b-from" label="Effective From" required error={errors.effectiveFrom}>
+            <input id="b-from" type="date" className={inputClass(errors.effectiveFrom)} value={head.effectiveFrom || ""} max={head.effectiveTo || undefined} onChange={setH("effectiveFrom")} />
+          </Field>
+          <Field id="b-to" label="Effective To" required error={errors.effectiveTo}>
+            <input id="b-to" type="date" className={inputClass(errors.effectiveTo)} value={head.effectiveTo || ""} min={head.effectiveFrom || undefined} onChange={setH("effectiveTo")} />
+          </Field>
         </div>
-      </Modal>
-
-      {/* View Details Drawer */}
-      <DetailsDrawer
-        isOpen={isViewOpen}
-        onClose={() => setIsViewOpen(false)}
-        title="Exchange Rate Details"
-        subtitle={
-          viewingItem
-            ? `${viewingItem.sourceCurrency} → ${viewingItem.targetCurrency} conversion specification`
-            : ""
-        }
-      >
-        {viewingItem && (
-          <div className="space-y-4 text-xs">
-            <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-2">
-              <div className="flex justify-between items-center">
-                <span className="text-slate-500">Currency Pair:</span>
-                <span className="font-semibold text-slate-900 font-mono">
-                  {viewingItem.sourceCurrency} → {viewingItem.targetCurrency}
-                </span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-slate-500">Exchange Rate:</span>
-                <span className="font-bold text-indigo-900 font-mono">
-                  1 {viewingItem.sourceCurrency} = {formatRate(viewingItem.exchangeRate)} {viewingItem.targetCurrency}
-                </span>
-              </div>
-              {viewingItem.exchangeRate > 0 && (
-                <div className="flex justify-between items-center text-[11px] text-slate-400">
-                  <span>Inverse Basis:</span>
-                  <span className="font-mono">
-                    1 {viewingItem.targetCurrency} ≈ {(1 / viewingItem.exchangeRate).toFixed(4)} {viewingItem.sourceCurrency}
-                  </span>
-                </div>
-              )}
+        <Field id="b-source" label="Rate source" required error={errors.rateSource}>
+          <input id="b-source" maxLength={255} className={inputClass(errors.rateSource)} value={head.rateSource || ""} onChange={setH("rateSource")} />
+        </Field>
+        <Field id="b-type" label="Source type">
+          <select id="b-type" className={inputClass(false)} value={head.rateSourceType || "MANUAL"} onChange={setH("rateSourceType")}>
+            {RATE_SOURCE_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {RATE_SOURCE_TYPE_LABELS[t]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field id="b-ref" label="Source reference" required={head.rateSourceType === "AUTHORIZED_EXTERNAL_SOURCE"} error={errors.sourceReference}>
+          <input id="b-ref" maxLength={500} className={inputClass(errors.sourceReference)} value={head.sourceReference || ""} onChange={setH("sourceReference")} />
+        </Field>
+        <Field id="b-remarks" label="Remarks">
+          <input id="b-remarks" maxLength={1000} className={inputClass(false)} value={head.remarks || ""} onChange={setH("remarks")} />
+        </Field>
+      </div>
+      <div className="mt-4 space-y-2">
+        {rows.map((r) => (
+          <div key={r.key} className="grid grid-cols-[1fr_1fr_auto] items-start gap-2">
+            <div>
+              <select
+                aria-label="Target currency"
+                className={`${inputClass(errors[r.key]?.targetCurrency)} !mt-0`}
+                value={r.targetCurrency}
+                onChange={(ev) => setRows((rs) => rs.map((x) => (x.key === r.key ? { ...x, targetCurrency: ev.target.value } : x)))}
+              >
+                <option value="">Target…</option>
+                {codes.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <FieldError message={errors[r.key]?.targetCurrency} />
             </div>
-
-            <div className="rounded-lg bg-blue-50 border border-blue-200 p-2.5 text-[11px] text-blue-800">
-              <span className="font-semibold">Historical Integrity:</span> Effective-dated exchange rates are preserved immutably for auditability and snapshot repeatability.
+            <div>
+              <input
+                aria-label="Rate"
+                inputMode="decimal"
+                placeholder={`1 ${head.sourceCurrency || "base"} = ?`}
+                className={`${inputClass(errors[r.key]?.exchangeRate)} !mt-0`}
+                value={r.exchangeRate}
+                onChange={(ev) => setRows((rs) => rs.map((x) => (x.key === r.key ? { ...x, exchangeRate: ev.target.value } : x)))}
+              />
+              <FieldError message={errors[r.key]?.exchangeRate} />
             </div>
-
-            <div className="space-y-2">
-              <div className="flex justify-between py-1 border-b border-slate-100">
-                <span className="text-slate-500">Effective Date:</span>
-                <span className="font-medium text-slate-800">{formatDateValue(viewingItem.effectiveDate)}</span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-slate-100">
-                <span className="text-slate-500">Rate Source / Authority:</span>
-                <span className="font-medium text-slate-800">{viewingItem.rateSource || "MANUAL"}</span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-slate-100">
-                <span className="text-slate-500">Status:</span>
-                <StatusBadge label={viewingItem.status || "ACTIVE"} size="sm" />
-              </div>
-              {viewingItem.approvedBy && (
-                <div className="flex justify-between py-1 border-b border-slate-100">
-                  <span className="text-slate-500">Approved By:</span>
-                  <span className="font-medium text-slate-800">{viewingItem.approvedBy}</span>
-                </div>
-              )}
-              <div className="flex justify-between py-1 border-b border-slate-100">
-                <span className="text-slate-500">Created:</span>
-                <span className="text-slate-700">{formatDateValue(viewingItem.createdAt)}</span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-slate-100">
-                <span className="text-slate-500">Last Updated:</span>
-                <span className="text-slate-700">{formatDateValue(viewingItem.updatedAt || viewingItem.createdAt)}</span>
-              </div>
-              {viewingItem.notes && (
-                <div className="pt-2">
-                  <span className="text-slate-500 block mb-1">Notes:</span>
-                  <p className="rounded bg-slate-50 p-2 text-slate-700 border border-slate-100">
-                    {viewingItem.notes}
-                  </p>
-                </div>
-              )}
-            </div>
+            <Button variant="ghost" size="small" aria-label="Remove currency row" disabled={rows.length === 1} onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}>
+              <Trash2 className="h-4 w-4" />
+            </Button>
           </div>
+        ))}
+        <Button variant="outline" size="small" onClick={() => setRows((rs) => [...rs, { key: Math.max(...rs.map((x) => x.key)) + 1, targetCurrency: "", exchangeRate: "" }])}>
+          <Plus className="h-3.5 w-3.5" /> Add currency
+        </Button>
+      </div>
+      {error && (
+        <div className="mt-3">
+          <ErrorBanner message={error} />
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+/* ------------------------------ Lookup ------------------------------ */
+
+/** The approved rate whose validity period contains a date (GET /lookup) — never chosen here. */
+function LookupCard({ codes }) {
+  const [q, setQ] = useState({ base: "", target: "", date: todayIso() });
+  const [result, setResult] = useState({ data: null, error: null, loading: false });
+  const run = async () => {
+    setResult({ data: null, error: null, loading: true });
+    try {
+      setResult({ data: await lookupExchangeRate({ baseCurrency: q.base, targetCurrency: q.target, effectiveDate: q.date }), error: null, loading: false });
+    } catch (err) {
+      setResult({ data: null, error: getApiErrorMessage(err, "No approved rate is available."), loading: false });
+    }
+  };
+  return (
+    <SectionCard icon={Search} title="Applicable rate for a date" subtitle="The approved rate of the pair whose validity period contains the document date.">
+      <div className="flex flex-wrap items-end gap-3">
+        <FilterSelect label="Base" value={q.base} onChange={(v) => setQ((x) => ({ ...x, base: v }))} options={[{ value: "", label: "Select…" }, ...codes.map((c) => ({ value: c, label: c }))]} />
+        <FilterSelect label="Target" value={q.target} onChange={(v) => setQ((x) => ({ ...x, target: v }))} options={[{ value: "", label: "Select…" }, ...codes.map((c) => ({ value: c, label: c }))]} />
+        <DateFilter label="Document date" value={q.date} onChange={(v) => setQ((x) => ({ ...x, date: v }))} />
+        <Button variant="outline" size="small" onClick={run} disabled={!q.base || !q.target || !q.date} loading={result.loading} loadingText="Checking…">
+          Check
+        </Button>
+      </div>
+      {result.error && (
+        <p role="alert" className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="lookup-error">
+          {result.error}
+        </p>
+      )}
+      {result.data && (
+        <p className="mt-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900" data-testid="lookup-result">
+          1 {result.data.sourceCurrency} = <strong>{rateText(result.data)}</strong> {result.data.targetCurrency} · valid {periodText(result.data)} · {result.data.rateSource || "—"} ·
+          revision {result.data.revision ?? "—"}
+        </p>
+      )}
+    </SectionCard>
+  );
+}
+
+/* ------------------------------ Details ------------------------------ */
+
+function RatePanel({ rate: r, roles, onClose, onChanged, onEdit }) {
+  const [history, setHistory] = useState({ items: null, error: null });
+  const [dialog, setDialog] = useState(null);
+  const id = r?.id;
+
+  const loadHistory = useCallback(async () => {
+    if (!id) return;
+    setHistory({ items: null, error: null });
+    try {
+      setHistory({ items: await getExchangeRateHistory(id), error: null });
+    } catch (err) {
+      setHistory({ items: null, error: getApiErrorMessage(err, "The history could not be loaded.") });
+    }
+  }, [id]);
+  useEffect(() => {
+    loadHistory();
+  }, [loadHistory]);
+
+  if (!r) return null;
+  const a = rateActions(r, roles);
+  const run = async (fn, ok) => {
+    let next;
+    try {
+      next = await fn();
+    } catch (err) {
+      throw new Error(getApiErrorMessage(err, "The action could not be completed."));
+    }
+    showStatusToast(ok, "success");
+    setDialog(null);
+    onChanged(next);
+    loadHistory();
+  };
+
+  return (
+    <SidePanel
+      open
+      onClose={onClose}
+      title={`${r.sourceCurrency} → ${r.targetCurrency} · ${periodText(r)}`}
+      subtitle={`Revision ${r.revision ?? "—"} · ${r.id}`}
+      badge={<RateStatus status={r.status} />}
+      footer={
+        <div className="flex flex-wrap items-center gap-2">
+          {a.edit && (
+            <Button variant="outline" size="small" onClick={() => onEdit(r)}>
+              <Pencil className="h-3.5 w-3.5" /> Edit
+            </Button>
+          )}
+          {a.submit && (
+            <Button variant="primary" size="small" onClick={() => setDialog("submit")}>
+              <Send className="h-3.5 w-3.5" /> Submit for approval
+            </Button>
+          )}
+          {a.reopen && (
+            <Button variant="outline" size="small" onClick={() => setDialog("reopen")}>
+              <RotateCcw className="h-3.5 w-3.5" /> Reopen as new revision
+            </Button>
+          )}
+          {a.approve && (
+            <Button variant="primary" size="small" onClick={() => setDialog("approve")} disabled={a.checkerBlocked} title={a.checkerBlocked ? "You created or submitted this rate; another Finance Manager must approve it." : undefined}>
+              <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+            </Button>
+          )}
+          {a.reject && (
+            <Button variant="outline" size="small" onClick={() => setDialog("reject")}>
+              <XCircle className="h-3.5 w-3.5" /> Reject
+            </Button>
+          )}
+          {a.deactivate && (
+            <Button variant="outline" size="small" onClick={() => setDialog("deactivate")}>
+              <Ban className="h-3.5 w-3.5" /> Deactivate
+            </Button>
+          )}
+          {a.approve && a.checkerBlocked && <span className="text-xs text-slate-500">Maker-checker: the approver must differ from the creator and submitter.</span>}
+        </div>
+      }
+    >
+      <div className="space-y-5">
+        <DetailList
+          items={[
+            ["Currency pair", `${r.sourceCurrency} → ${r.targetCurrency}`],
+            ["Rate", `1 ${r.sourceCurrency} = ${rateText(r)} ${r.targetCurrency}`],
+            ["Effective period", periodText(r)],
+            ["Status", <RateStatus key="s" status={r.status} />],
+            ["Revision", r.revision],
+            ["Rate source", r.rateSource],
+            ["Source type", RATE_SOURCE_TYPE_LABELS[r.rateSourceType]],
+            ["Source reference", r.sourceReference],
+            ["Remarks", r.remarks],
+            ["Created by", r.createdBy ? `${r.createdBy}${r.createdAt ? ` · ${formatDisplayDateTime(r.createdAt)}` : ""}` : null],
+            ["Submitted by", r.submittedBy ? `${r.submittedBy}${r.submittedAt ? ` · ${formatDisplayDateTime(r.submittedAt)}` : ""}` : null],
+            ["Approved by", r.approvedBy ? `${r.approvedBy}${r.approvedAt ? ` · ${formatDisplayDateTime(r.approvedAt)}` : ""}` : null],
+            r.rejectedBy ? ["Rejected", `${r.rejectedBy} · ${formatDisplayDateTime(r.rejectedAt)} — ${r.rejectionReason || ""}`] : null,
+            r.deactivatedBy ? ["Deactivated", `${r.deactivatedBy} · ${formatDisplayDateTime(r.deactivatedAt)} — ${r.deactivationReason || ""}`] : null,
+            r.frozenDocumentCount != null ? ["Frozen GST documents using this rate", r.frozenDocumentCount] : null,
+          ]}
+        />
+        {r.frozenDocumentCount > 0 && (
+          <p className="flex items-start gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {r.frozenDocumentCount} approved document{r.frozenDocumentCount === 1 ? "" : "s"} froze this rate.
+            Deactivating or revising it never changes them.
+          </p>
         )}
-      </DetailsDrawer>
+        <section>
+          <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">History</h4>
+          {history.error ? <ErrorBanner message={history.error} onRetry={loadHistory} /> : history.items ? <HistoryList history={history.items} /> : <p className="text-sm text-slate-500">Loading…</p>}
+        </section>
+      </div>
+
+      <ReasonDialog
+        open={dialog === "submit"}
+        title="Submit for approval"
+        message="The rate goes to a Finance Manager other than you. It is not used until approved."
+        fieldLabel="Note"
+        required={false}
+        confirmText="Submit"
+        variant="primary"
+        onClose={() => setDialog(null)}
+        onConfirm={() => run(() => submitExchangeRate(id), "Submitted for approval.")}
+      />
+      <ReasonDialog
+        open={dialog === "approve"}
+        title="Approve exchange rate"
+        message={`1 ${r.sourceCurrency} = ${rateText(r)} ${r.targetCurrency}, valid ${periodText(r)}. Once approved it can be selected for invoices dated within this period.`}
+        fieldLabel="Comment"
+        required={false}
+        confirmText="Approve"
+        variant="primary"
+        onClose={() => setDialog(null)}
+        onConfirm={(comment) => run(() => approveExchangeRate(id, comment), "Rate approved.")}
+      />
+      <ReasonDialog open={dialog === "reject"} title="Reject exchange rate" confirmText="Reject" onClose={() => setDialog(null)} onConfirm={(reason) => run(() => rejectExchangeRate(id, reason), "Rate rejected.")} />
+      <ReasonDialog
+        open={dialog === "deactivate"}
+        title="Deactivate exchange rate"
+        message="The rate is no longer selected for new documents. Documents already approved keep their frozen rate."
+        confirmText="Deactivate"
+        onClose={() => setDialog(null)}
+        onConfirm={(reason) => run(() => deactivateExchangeRate(id, reason), "Rate deactivated.")}
+      />
+      <ReasonDialog
+        open={dialog === "reopen"}
+        title="Reopen as a new revision"
+        message="Creates a draft with the next revision number; it needs a new approval. Approved documents are not affected."
+        confirmText="Reopen"
+        variant="primary"
+        onClose={() => setDialog(null)}
+        onConfirm={(reason) => run(() => reopenExchangeRate(id, reason), "Reopened as a draft revision.")}
+      />
+    </SidePanel>
+  );
+}
+
+/* ------------------------------ Page ------------------------------ */
+
+/** Exchange Rate Management — maker-checker rate master (/api/v1/exchange-rates). */
+export default function CurrencyExchangeRateMasterPage() {
+  const roles = useInboxRoles();
+  const [params, setParams] = useSearchParams();
+  const { codes, error: currencyError, loaded: currenciesLoaded } = useCurrencies();
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [page, setPage] = useState(1);
+  const [all, setAll] = useState({ rows: [], loading: true, error: null, forbidden: false });
+  const [list, setList] = useState({ rows: [], loading: true, error: null });
+  const [reloadKey, setReloadKey] = useState(0);
+  const [selected, setSelected] = useState(null);
+  const [form, setForm] = useState({ open: false, record: null });
+  const [batchOpen, setBatchOpen] = useState(false);
+
+  // Summary counts: every rate the backend returns (no filters).
+  useEffect(() => {
+    let alive = true;
+    setAll((s) => ({ ...s, loading: true, error: null }));
+    getExchangeRates()
+      .then((r) => alive && setAll({ rows: r.data || [], loading: false, error: r.success ? null : r.error, forbidden: false }))
+      .catch((err) => alive && setAll({ rows: [], loading: false, error: getApiErrorMessage(err, "Exchange rates could not be loaded."), forbidden: err?.response?.status === 403 }));
+    return () => {
+      alive = false;
+    };
+  }, [reloadKey]);
+
+  // Register: backend filters (currencies, date range, status); "created by" has no API parameter.
+  const serverKey = JSON.stringify([filters.baseCurrency, filters.targetCurrency, filters.fromDate, filters.toDate, filters.status, reloadKey]);
+  useEffect(() => {
+    let alive = true;
+    setList((s) => ({ ...s, loading: true, error: null }));
+    getExchangeRates({ baseCurrency: filters.baseCurrency, targetCurrency: filters.targetCurrency, fromDate: filters.fromDate, toDate: filters.toDate, status: filters.status })
+      .then((r) => alive && setList({ rows: r.data || [], loading: false, error: r.success ? null : r.error }))
+      .catch((err) => alive && setList({ rows: [], loading: false, error: getApiErrorMessage(err, "Exchange rates could not be loaded.") }));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverKey]);
+
+  useEffect(() => {
+    if (params.get("new") === "1" && roles.isExecutive) {
+      setForm({ open: true, record: null });
+      params.delete("new");
+      setParams(params, { replace: true });
+    }
+  }, [params, setParams, roles.isExecutive]);
+
+  const refresh = () => setReloadKey((k) => k + 1);
+  const set = (patch) => {
+    setFilters((f) => ({ ...f, ...patch }));
+    setPage(1);
+  };
+
+  const counts = useMemo(() => {
+    const c = { total: all.rows.length };
+    for (const s of RATE_STATUSES) c[s] = all.rows.filter((r) => r.status === s).length;
+    return c;
+  }, [all.rows]);
+  const creators = useMemo(() => Array.from(new Set(all.rows.map((r) => r.createdBy).filter(Boolean))).sort(), [all.rows]);
+  const rows = list.rows.filter((r) => !filters.createdBy || r.createdBy === filters.createdBy);
+  const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const tile = (v) => (all.loading ? "…" : all.error ? "—" : v);
+
+  const onSaved = (saved, message, tone = "success") => {
+    showStatusToast(message, tone);
+    setForm({ open: false, record: null });
+    setBatchOpen(false);
+    if (saved && !Array.isArray(saved)) setSelected(saved);
+    refresh();
+  };
+
+  if (all.forbidden) {
+    return (
+      <div className="space-y-5" data-testid="currency-exchange-rates-page">
+        <ConsoleHeader eyebrow="Tax Management" tagline="Foreign currency" title="Exchange Rate Management" />
+        <div role="alert" data-testid="permission-error-alert" className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <ShieldAlert className="h-4 w-4 shrink-0" /> You do not have permission to view exchange rates.
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5" data-testid="currency-exchange-rates-page">
+      <ConsoleHeader
+        eyebrow="Tax Management"
+        tagline="Foreign currency"
+        title="Exchange Rate Management"
+        subtitle="Maker-checker exchange rates for foreign-currency GST. Only approved rates are used, selected by the backend's lookup policy; approved invoices keep their frozen rate."
+        actions={
+          roles.isExecutive && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="small" onClick={() => setBatchOpen(true)} data-testid="maintain-daily-rates-btn">
+                <Layers className="h-3.5 w-3.5" /> Maintain daily rates
+              </Button>
+              <Button variant="primary" size="small" onClick={() => setForm({ open: true, record: null })}>
+                <Plus className="h-3.5 w-3.5" /> Create exchange rate
+              </Button>
+            </div>
+          )
+        }
+      />
+
+      {currencyError && <p className="text-xs text-amber-700">{currencyError} No currency can be selected until the currency master loads.</p>}
+      {currenciesLoaded && !currencyError && codes.length === 0 && (
+        <p className="text-xs text-amber-700">
+          The backend currency master has no active currencies, so there is nothing to pick from. Add the currencies in the backend currency master first.
+        </p>
+      )}
+      {all.error && <ErrorBanner message={all.error} onRetry={refresh} />}
+
+      <StatTileGrid columns={5}>
+        <StatTile label="Total rates" value={tile(counts.total)} />
+        <StatTile label="Pending approval" value={tile(counts.PENDING_APPROVAL)} variant={counts.PENDING_APPROVAL ? "warning" : "default"} />
+        <StatTile label="Approved" value={tile(counts.APPROVED)} />
+        <StatTile label="Rejected" value={tile(counts.REJECTED)} variant={counts.REJECTED ? "danger" : "default"} />
+        <StatTile label="Inactive" value={tile(counts.INACTIVE)} hint={counts.DRAFT ? `${counts.DRAFT} draft${counts.DRAFT === 1 ? "" : "s"}` : undefined} />
+      </StatTileGrid>
+
+      <RegisterCard
+        title="Exchange rates"
+        subtitle="1 base currency = rate × target currency. Select a rate for its details, history and actions."
+        wideToolbar
+        toolbar={
+          <>
+            <FilterSelect label="Base currency" value={filters.baseCurrency} onChange={(v) => set({ baseCurrency: v })} options={[{ value: "", label: "All" }, ...codes.map((c) => ({ value: c, label: c }))]} />
+            <FilterSelect label="Target currency" value={filters.targetCurrency} onChange={(v) => set({ targetCurrency: v })} options={[{ value: "", label: "All" }, ...codes.map((c) => ({ value: c, label: c }))]} />
+            <DateFilter label="Effective from" value={filters.fromDate} max={filters.toDate} onChange={(v) => set({ fromDate: v })} />
+            <DateFilter label="Effective to" value={filters.toDate} min={filters.fromDate} onChange={(v) => set({ toDate: v })} />
+            <FilterSelect label="Created by" value={filters.createdBy} onChange={(v) => set({ createdBy: v })} options={[{ value: "", label: "Anyone" }, ...creators.map((c) => ({ value: c, label: c }))]} />
+            {Object.values(filters).some(Boolean) && <ARClearFiltersButton onClick={() => set(EMPTY_FILTERS)} />}
+            <Button variant="outline" size="small" onClick={refresh} aria-label="Refresh exchange rates">
+              <RefreshCw className={`h-3.5 w-3.5 ${list.loading ? "animate-spin" : ""}`} />
+            </Button>
+          </>
+        }
+        footer={rows.length > PAGE_SIZE ? <NumberedPagination page={page} pageSize={PAGE_SIZE} total={rows.length} onPageChange={setPage} /> : null}
+      >
+        <Segmented
+          label="Status"
+          value={filters.status}
+          onChange={(v) => set({ status: v })}
+          options={[{ value: "", label: "All" }, ...RATE_STATUSES.map((s) => ({ value: s, label: s === "PENDING_APPROVAL" ? "Pending approvals" : RATE_STATUS_LABELS[s] }))]}
+        />
+        {list.error ? (
+          <ErrorBanner message={list.error} onRetry={refresh} />
+        ) : (
+          <ARTable
+            headers={["Rate ID", "Currency Pair", "Exchange Rate", "Effective Period", "Rate Source", "Revision", "Created By", "Approved By", "Status"]}
+            columns={["id", "pair", "rate", "date", "source", "revision", "createdBy", "approvedBy", "status"]}
+            loading={list.loading}
+            bare
+            emptyMessage={list.rows.length || Object.values(filters).some(Boolean) ? "No exchange rates match these filters." : "No exchange rates yet."}
+            rows={pageRows.map((r) => ({
+              onRowClick: () => setSelected(r),
+              id: <span className="font-mono text-[11px] text-slate-600" title={r.id}>{String(r.id).slice(0, 8)}</span>,
+              pair: (
+                <span className="font-mono text-xs font-semibold">
+                  {r.sourceCurrency} → {r.targetCurrency}
+                </span>
+              ),
+              rate: <span className="font-mono text-xs tabular-nums">{rateText(r)}</span>,
+              date: <span className="whitespace-nowrap">{periodText(r)}</span>,
+              source: <span className="text-xs">{r.rateSource || "—"}{r.rateSourceType === "AUTHORIZED_EXTERNAL_SOURCE" ? " (external)" : ""}</span>,
+              revision: r.revision ?? "—",
+              createdBy: <span className="text-xs">{r.createdBy || "—"}</span>,
+              approvedBy: <span className="text-xs">{r.approvedBy || "—"}</span>,
+              status: <RateStatus status={r.status} />,
+            }))}
+          />
+        )}
+      </RegisterCard>
+
+      <LookupCard codes={codes} />
+
+      <RateFormDialog open={form.open} record={form.record} codes={codes} onClose={() => setForm({ open: false, record: null })} onSaved={onSaved} />
+      <BatchDialog open={batchOpen} codes={codes} onClose={() => setBatchOpen(false)} onSaved={onSaved} />
+      {selected && (
+        <RatePanel
+          rate={selected}
+          roles={roles}
+          onClose={() => setSelected(null)}
+          onChanged={(next) => {
+            setSelected(next);
+            refresh();
+          }}
+          onEdit={(r) => setForm({ open: true, record: r })}
+        />
+      )}
     </div>
   );
 }
