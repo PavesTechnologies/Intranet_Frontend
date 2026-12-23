@@ -307,31 +307,11 @@ export default function MyAdvancesPage() {
   const [advances, setAdvances] = useState([]);
   const [loading, setLoading] = useState(true);
   // Column filters. Status starts at "Open", so closed and cancelled advances are hidden until asked for.
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const focusAdvanceId = searchParams.get("advance");
   // "How it works" (the default) or "My advances" (the data). A link that opens one advance shows the data.
-<<<<<<< HEAD
-  const [view, setView] = usePageView();
-  const showGuide = view === PAGE_VIEWS.GUIDE && !focusAdvanceId;
-  // Choosing "How it works" while the page is focused on one advance (?advance=<id>) must drop that focus, otherwise
-  // the guide stays hidden and the tab appears not to work.
-  const handleViewChange = (next) => {
-    if (next === PAGE_VIEWS.GUIDE && focusAdvanceId) {
-      setFilterValues(initialAdvanceFilters());
-      setSearchParams((prev) => {
-        const nextParams = new URLSearchParams(prev);
-        nextParams.delete("advance");
-        nextParams.delete("view");
-        return nextParams;
-      });
-      return;
-    }
-    setView(next);
-  };
-=======
   const [view, setView] = usePageView(focusAdvanceId ? PAGE_VIEWS.DATA : PAGE_VIEWS.GUIDE);
   const showGuide = view === PAGE_VIEWS.GUIDE;
->>>>>>> e6145213246b7eed10279e3763d104300909d501
   const [filterValues, setFilterValues] = useState(() =>
     focusAdvanceId
       // Opened for one advance (from My Expenses): show just that one, whatever its status.
@@ -601,7 +581,7 @@ export default function MyAdvancesPage() {
         </div>
 
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-          <PageViewToggle view={showGuide ? PAGE_VIEWS.GUIDE : PAGE_VIEWS.DATA} onChange={handleViewChange} dataLabel="My advances" />
+          <PageViewToggle view={showGuide ? PAGE_VIEWS.GUIDE : PAGE_VIEWS.DATA} onChange={setView} dataLabel="My advances" />
           {!showGuide && (
             <SelectControl
               ariaLabel="Sort advances"

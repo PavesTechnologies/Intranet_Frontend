@@ -41,7 +41,7 @@ const request = {
   startDate: "2026-12-19", endDate: "2026-12-20", requestedAt: "2026-12-15T09:00:00",
 };
 
-const renderPage = () => render(<MemoryRouter initialEntries={["/expense-management/corporate-cards?view=data"]}><CorporateCardsPage /></MemoryRouter>);
+const renderPage = () => render(<MemoryRouter><CorporateCardsPage /></MemoryRouter>);
 
 beforeEach(() => {
   corporateCardApi.list.mockResolvedValue([held]);
@@ -65,18 +65,8 @@ beforeEach(() => {
 
 afterEach(() => vi.clearAllMocks());
 
-<<<<<<< HEAD
-const openFilters = async (user) => {
-  const b = screen.getByRole("button", { name: /Filters/ });
-  if (b.getAttribute("aria-expanded") !== "true") await user.click(b);
-};
-
-describe("Corporate Cards: Finance card requests tab", () => {
-  it("lists pending requests by trip title, cards in use, and returned cards, with a transactions view", async () => {
-=======
 describe("Corporate Cards: Finance tabs", () => {
   it("has two views, card requests in a dialog, and cards in use with a transactions view", async () => {
->>>>>>> e6145213246b7eed10279e3763d104300909d501
     const user = userEvent.setup();
     renderPage();
     const tablist = await screen.findByRole("tablist", { name: "Corporate cards" });
@@ -93,20 +83,12 @@ describe("Corporate Cards: Finance tabs", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("region", { name: "Waiting for a card" })).toBeNull());
 
-<<<<<<< HEAD
-    await openFilters(user);
-    await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "active");
-    panel = screen.getByRole("region", { name: "Card in use" });
-    expect(within(panel).getByText("visit to hyderabad")).toBeTruthy();
-    expect(within(panel).getByRole("button", { name: /Record return/ })).toBeTruthy();
-=======
     await user.click(within(tablist).getByRole("tab", { name: /Assigned & returned/ }));
     const body = await screen.findByLabelText("Assigned and returned cards");
     await waitFor(() => expect(within(body).getAllByRole("row")).toHaveLength(2)); // held now + the returned issue
     const now = within(body).getAllByRole("row")[0];
     expect(now.textContent).toMatch(/Sindhu Yanala.*visit to hyderabad.*Assigned/);
     expect(within(now).getByRole("button", { name: /Record return/ })).toBeTruthy();
->>>>>>> e6145213246b7eed10279e3763d104300909d501
 
     await user.click(within(now).getByRole("button", { name: "View transactions" }));
     expect(await screen.findByText("Card transactions")).toBeTruthy();
@@ -139,17 +121,12 @@ describe("Corporate Cards: Finance tabs", () => {
     await user.click(within(dialog).getByRole("button", { name: /Decline request/ }));
     await waitFor(() => expect(corporateCardApi.declineRequest).toHaveBeenCalledWith("r1", "No pooled card free"));
 
-<<<<<<< HEAD
-    await openFilters(user);
-    await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "manager");
-=======
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await user.click(screen.getByRole("button", { name: /Card requests/ }));
     const requestsDialog = await screen.findByRole("dialog");
     await user.click(within(requestsDialog).getByRole("button", { name: "Filters" }));
     await user.click(within(requestsDialog).getByRole("button", { name: /Waiting for a card \(/ }));
     await user.click(await screen.findByRole("option", { name: "With manager (1)" }));
->>>>>>> e6145213246b7eed10279e3763d104300909d501
     const managerPanel = screen.getByRole("region", { name: "With manager" });
     expect(within(managerPanel).getByText("Kiran")).toBeTruthy();
     expect(within(managerPanel).getByText("Waiting for manager")).toBeTruthy();
@@ -165,14 +142,6 @@ describe("Corporate Cards: Finance tabs", () => {
     corporateCardApi.list.mockResolvedValue([held, other, third]);
     corporateCardApi.history.mockResolvedValue([]);
     renderPage();
-<<<<<<< HEAD
-    await screen.findByRole("region", { name: "Waiting for a card" });
-    await openFilters(user);
-    await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "returned");
-    const panel = screen.getByRole("region", { name: "Returned" });
-    await waitFor(() => expect(within(panel).getAllByRole("row")).toHaveLength(2)); // header + the one returned issue
-    expect(within(panel).getByRole("button", { name: "View transactions" })).toBeTruthy();
-=======
     await user.click(await screen.findByRole("tab", { name: /Assigned & returned/ }));
     const body = await screen.findByLabelText("Assigned and returned cards");
     await waitFor(() => expect(within(body).getAllByRole("row")).toHaveLength(3));
@@ -268,6 +237,5 @@ describe("Corporate Cards: card lists", () => {
     const issues = screen.getByRole("region", { name: "pool issues" });
     expect(within(issues).getAllByRole("row")).toHaveLength(4); // header + 2 issues + total
     expect(within(issues).getByText(/over limit/)).toBeTruthy(); // Sindhu: 3,500 of 3,000
->>>>>>> e6145213246b7eed10279e3763d104300909d501
   });
 });

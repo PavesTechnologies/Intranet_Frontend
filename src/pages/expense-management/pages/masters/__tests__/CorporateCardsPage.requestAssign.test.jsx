@@ -53,7 +53,7 @@ const ttk = {
   cardType: "SHARED_POOL", status: "ACTIVE", currentHolder: null,
 };
 
-function renderPage(path = "/expense-management/corporate-cards?view=data") {
+function renderPage(path = "/expense-management/corporate-cards") {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <CorporateCardsPage />
@@ -187,15 +187,9 @@ describe("Corporate Cards: assigning from a card request", () => {
   it("lists the free card under Active cards, and no request banner", async () => {
     const user = userEvent.setup();
     renderPage();
-<<<<<<< HEAD
-    await user.click(await screen.findByRole("tab", { name: /All cards/ }));
-    await user.click(await screen.findByRole("button", { name: /Filters/ }));
-    expect(await screen.findByRole("option", { name: "Available (1)" })).toBeInTheDocument();
-=======
     await user.click(await screen.findByRole("tab", { name: /Active cards/ }));
     const report = await screen.findByRole("table", { name: "Cards report" });
     expect(within(report).getByText("ttk")).toBeInTheDocument();
->>>>>>> e6145213246b7eed10279e3763d104300909d501
     expect(screen.queryByText(/Available to assign/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/requested a company card/i)).not.toBeInTheDocument();
   });

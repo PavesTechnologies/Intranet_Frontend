@@ -264,10 +264,10 @@ export function reportKpiCards(rows) {
   const mixed = currencies.length > 1 ? " · mixed currencies" : "";
 
   return [
-    { key: "claimed", label: "Gross Claims Submitted", value: amt(sum(submitted, (r) => Number(r.totalAmount) || 0)), hint: `${plural(submitted.length, "report")} · submitted for approval${mixed}`, icon: ReceiptText, tone: "bg-indigo-50 text-indigo-600" },
-    { key: "paid", label: "Reimbursement Credited", value: amt(sum(paid, (s) => s.paid)), hint: `${plural(paid.length, "report")} · credited to bank`, icon: BadgeCheck, tone: "bg-emerald-50 text-emerald-600" },
-    { key: "due", label: "Pending Disbursement", value: amt(sum(due, (s) => s.due)), hint: due.length ? `${plural(due.length, "report")} · awaiting AP release` : "0 reports · nil outstanding", icon: Clock3, tone: "bg-amber-50 text-amber-600" },
-    { key: "action", label: "Action Required", value: String(drafts + returned), hint: `${plural(drafts, "draft")} · ${returned} returned`, icon: Inbox, tone: "bg-rose-50 text-rose-600" },
+    { key: "claimed", label: "Total Claimed", value: amt(sum(submitted, (r) => Number(r.totalAmount) || 0)), hint: `${plural(submitted.length, "report")} · sent for approval${mixed}`, icon: ReceiptText, tone: "bg-indigo-50 text-indigo-600" },
+    { key: "paid", label: "Money Received", value: amt(sum(paid, (s) => s.paid)), hint: `${plural(paid.length, "report")} · paid to your bank`, icon: BadgeCheck, tone: "bg-emerald-50 text-emerald-600" },
+    { key: "due", label: "Payment Pending", value: amt(sum(due, (s) => s.due)), hint: due.length ? `${plural(due.length, "report")} · payment on the way` : "0 reports · nothing pending", icon: Clock3, tone: "bg-amber-50 text-amber-600" },
+    { key: "action", label: "Drafts & Returned", value: String(drafts + returned), hint: `${plural(drafts, "draft")} · ${returned} sent back`, icon: Inbox, tone: "bg-rose-50 text-rose-600" },
   ];
 }
 

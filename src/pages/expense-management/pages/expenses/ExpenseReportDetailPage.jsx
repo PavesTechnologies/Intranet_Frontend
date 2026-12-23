@@ -490,7 +490,7 @@ export default function ExpenseReportDetailPage() {
     [currencies]
   );
   const categoryOptions = useMemo(
-    () => categories.map((c) => ({ value: c.categoryId, label: `${c.categoryCode} - ${c.categoryName}` })),
+    () => categories.map((c) => ({ value: c.categoryId, label: c.categoryName })),
     [categories]
   );
 

@@ -7,17 +7,13 @@ import {
   Ban,
   CheckCircle2,
   ChevronDown,
-  ChevronUp,
   ChevronLeft,
   ChevronRight,
   Clock,
   Eye,
   CreditCard,
-<<<<<<< HEAD
-=======
   Download,
   FilterX,
->>>>>>> e6145213246b7eed10279e3763d104300909d501
   History,
   Gauge,
   Info,
@@ -31,7 +27,6 @@ import {
   Search,
   SlidersHorizontal,
   ShieldAlert,
-  SlidersHorizontal,
   Trash2,
   UserCheck,
   UserMinus,
@@ -99,14 +94,6 @@ import {
   validate,
 } from "./cardRequestAssign";
 import DeclineCardRequestModal from "./DeclineCardRequestModal";
-import CorporateCardsGuide from "./CorporateCardsGuide";
-import TableFilterBar, {
-  applyTableFilters,
-  distinctOptions,
-  emptyFilterValues,
-  inDateRange,
-} from "@/pages/expense-management/components/common/TableFilterBar";
-import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
 
 /**
  * Corporate Cards.
@@ -132,25 +119,6 @@ const FILTERS = [
   { key: "OVERDUE", label: "Overdue" },
   { key: "BLOCKED", label: "Hotlisted" },
   { key: "CLOSED", label: "Cancelled" },
-];
-
-/** "CC01 · Sales" for a card's cost center; "" when it has none. */
-const costCenterLabel = (c) => [c.costCenter?.costCenterCode, c.costCenter?.costCenterName].filter(Boolean).join(" · ");
-
-const CREATED_OPTIONS = [
-  { key: "ANY", label: "Any time" },
-  { key: "7", label: "Last 7 days" },
-  { key: "30", label: "Last 30 days" },
-  { key: "90", label: "Last 90 days" },
-  { key: "365", label: "Last 12 months" },
-];
-const SORT_OPTIONS = [
-  { key: "ATTENTION", label: "Needs attention first" },
-  { key: "NEWEST", label: "Newest created" },
-  { key: "OLDEST", label: "Oldest created" },
-  { key: "LIMIT_HIGH", label: "Credit limit: high to low" },
-  { key: "LIMIT_LOW", label: "Credit limit: low to high" },
-  { key: "NAME", label: "Name A to Z" },
 ];
 
 const emptyCardForm = {
@@ -330,63 +298,6 @@ const StatTile = ({ label, value, tone = "gray", onClick }) => {
 const matchesSearch = (q, values) =>
   !q || values.filter((v) => v != null && v !== "").some((v) => String(v).toLowerCase().includes(q));
 
-<<<<<<< HEAD
-/** A labelled dropdown filter: the label sits above a full-width select. Highlighted when not on its default value. */
-function FilterSelect({ label, value, onChange, options, defaultValue }) {
-  const active = defaultValue !== undefined && value !== defaultValue;
-  const id = React.useId();
-  return (
-    <div className="min-w-0">
-      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-gray-700">{label}</label>
-      <div className="relative">
-        <select
-          id={id}
-          aria-label={label}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          // Reset what @tailwindcss/forms puts on every <select>, so only one border and one chevron show.
-          className={`!m-0 h-11 w-full cursor-pointer appearance-none !rounded-lg !border !bg-white !bg-none !py-0 !pl-3 !pr-9 text-sm text-gray-900 !shadow-none !outline-none focus:!border-[#0A0082] focus:!ring-2 focus:!ring-[#0A0082]/20 ${active ? "!border-indigo-300 font-semibold" : "!border-gray-300"}`}
-        >
-          {options.map((o) => (
-            <option key={o.key} value={o.key}>
-              {o.label}{o.count != null ? ` (${o.count})` : ""}
-            </option>
-          ))}
-        </select>
-        <ChevronDown size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-500" aria-hidden="true" />
-      </div>
-    </div>
-  );
-}
-
-/** A labelled min / max number filter (e.g. total amount). */
-function FilterRange({ label, min, max, onMin, onMax }) {
-  const box = "h-11 w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 outline-none focus:border-[#0A0082] focus:ring-2 focus:ring-[#0A0082]/20";
-  return (
-    <div className="min-w-0">
-      <span className="mb-1.5 block text-sm font-medium text-gray-700">{label}</span>
-      <div className="flex items-center gap-2">
-        <input type="number" min="0" inputMode="decimal" value={min} onChange={(e) => onMin(e.target.value)} placeholder="Min" aria-label={`${label} minimum`} className={box} />
-        <span className="text-xs text-gray-400">to</span>
-        <input type="number" min="0" inputMode="decimal" value={max} onChange={(e) => onMax(e.target.value)} placeholder="Max" aria-label={`${label} maximum`} className={box} />
-      </div>
-    </div>
-  );
-}
-
-/**
- * Search box with a "Filters" button. The dropdown filters (and Clear) stay hidden until the button is clicked; the
- * button shows a dot while any filter is applied, so a hidden filter is never forgotten.
- */
-function FilterBar({ search, onSearch, placeholder, children, shown, total, onClear }) {
-  const [open, setOpen] = useState(false);
-  const panelId = React.useId();
-  return (
-    <div className="mb-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative min-w-[220px] flex-1 lg:max-w-xl">
-          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
-=======
 /**
  * The filter card used across Expense Management (same look as TableFilterBar): search, "Showing x of y" and a Filters
  * button on one line; the button opens a grid of labelled filters below; active filters show as removable chips.
@@ -401,53 +312,12 @@ function FilterBar({ search, onSearch, placeholder, shown, total, noun = "record
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[14rem] flex-1 sm:max-w-sm">
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
->>>>>>> e6145213246b7eed10279e3763d104300909d501
           <input
             type="search"
             value={search}
             onChange={(e) => onSearch(e.target.value)}
             placeholder={placeholder}
             aria-label={placeholder}
-<<<<<<< HEAD
-            className="h-10 w-full rounded-lg border border-gray-300 pl-9 pr-3 text-sm shadow-sm outline-none focus:border-[#0A0082] focus:ring-2 focus:ring-[#0A0082]/20"
-          />
-        </div>
-        {total != null && (
-          <p className="text-xs text-gray-500">
-            Showing <b className="tabular-nums text-gray-700">{shown}</b> of <span className="tabular-nums">{total}</span>
-          </p>
-        )}
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          aria-expanded={open}
-          aria-controls={panelId}
-          className={`relative ml-auto inline-flex h-10 items-center gap-2 rounded-lg border bg-white px-3.5 text-sm font-semibold shadow-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/40 ${
-            open ? "border-2 border-[#0a174e] text-[#0a174e]" : "border-gray-300 text-gray-700 hover:border-gray-400"
-          }`}
-        >
-          <SlidersHorizontal size={16} aria-hidden="true" />
-          Filters
-          {open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
-          {onClear && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-indigo-600 ring-2 ring-white" title="Filters applied" />}
-        </button>
-      </div>
-      {open && (
-        <div id={panelId} className="mt-3 border-t border-gray-100 pt-4">
-          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">{children}</div>
-          {onClear && (
-            <div className="mt-3 flex justify-end">
-              <button
-                type="button"
-                onClick={onClear}
-                className="inline-flex h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-gray-600 hover:bg-gray-100 hover:text-gray-900"
-              >
-                <X size={13} aria-hidden="true" /> Clear filters
-              </button>
-            </div>
-          )}
-        </div>
-=======
             className={`${filterInputClass} pl-9`}
           />
         </div>
@@ -496,7 +366,6 @@ function FilterBar({ search, onSearch, placeholder, shown, total, noun = "record
         <div className="mt-3 grid grid-cols-1 gap-3 border-t border-gray-100 pt-3 sm:grid-cols-2 lg:grid-cols-4" data-filter-panel>
           {panel}
         </div>
->>>>>>> e6145213246b7eed10279e3763d104300909d501
       )}
     </div>
   );
@@ -659,31 +528,6 @@ export default function CorporateCardsPage() {
     }, { replace: true });
   }, [setSearchParams]);
 
-  // "How it works" (the default) or the cards (?view=data). A link from a notification (a card request, or the overdue /
-  // hand-back filters) opens the data it points to.
-  const navigate = useNavigate();
-  const [pageView, setPageView] = usePageView();
-  const LINK_PARAMS = ["cardRequestFor", "cardRequestId", "tripType", "tripId", "filter"];
-  const openedByLink = LINK_PARAMS.some((k) => searchParams.get(k));
-  const showGuide = pageView === PAGE_VIEWS.GUIDE && !openedByLink;
-  // Choosing "How it works" while the page is focused on a link must drop that focus, or the guide stays hidden.
-  const handlePageViewChange = (next) => {
-    if (next === PAGE_VIEWS.GUIDE && openedByLink) {
-      setSearchParams((prev) => {
-        const nextParams = new URLSearchParams(prev);
-        [...LINK_PARAMS, "view"].forEach((k) => nextParams.delete(k));
-        return nextParams;
-      });
-      setFilter("ALL");
-      return;
-    }
-    setPageView(next);
-  };
-  const requestCardForTrip = () =>
-    navigate("/expense-management/cash-advance/request", {
-      state: { requestType: "CORPORATE_CARD", returnTo: "/expense-management/corporate-cards" },
-    });
-
   const [cards, setCards] = useState([]);
   const [loading, setLoading] = useState(canViewAll);
   // ?filter=OVERDUE (overdue notification) or ?filter=ASSIGNED (hand-back notification) opens Assigned & returned;
@@ -696,21 +540,9 @@ export default function CorporateCardsPage() {
   // Which view is open: "cards" (active cards) or "issues" (assigned & returned).
   const [view, setView] = useState(() => viewForLink(linkFilter));
   const [search, setSearch] = useState("");
-<<<<<<< HEAD
-  const [typeFilter, setTypeFilter] = useState("ALL");
-  const [costCenterFilter, setCostCenterFilter] = useState("ALL");
-  const [minLimit, setMinLimit] = useState("");
-  const [maxLimit, setMaxLimit] = useState("");
-  const [createdFilter, setCreatedFilter] = useState("ANY");
-  const [sortBy, setSortBy] = useState("ATTENTION");
-  // Status filter of the "Card requests" tab (pending / manager / active / returned); null = the panel picks.
-  const [requestStatus, setRequestStatus] = useState(null);
-  const showCards = useCallback((key) => { setFilter(key); setView("cards"); }, []);
-=======
   const [issueSearch, setIssueSearch] = useState("");
   // Card requests tab: "pending" (manager approved, waiting for a card) or "manager" (still with the manager).
   const [requestStatus, setRequestStatus] = useState("pending");
->>>>>>> e6145213246b7eed10279e3763d104300909d501
 
   const [myCards, setMyCards] = useState([]);
   const [teamCards, setTeamCards] = useState([]);
@@ -859,60 +691,6 @@ export default function CorporateCardsPage() {
     CLOSED: cards.filter((c) => c.status === "CLOSED").length,
   }), [cards]);
 
-<<<<<<< HEAD
-  const visibleCards = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return cards
-      .filter((c) => {
-        if (filter === "AVAILABLE") return c.status === "ACTIVE" && !c.currentHolder;
-        if (filter === "ASSIGNED") return !!c.currentHolder;
-        if (filter === "OVERDUE") return !!c.currentHolder?.overdue;
-        if (filter === "BLOCKED") return c.status === "BLOCKED";
-        if (filter === "CLOSED") return c.status === "CLOSED";
-        return true;
-      })
-      .filter((c) => typeFilter === "ALL" || c.cardType === typeFilter)
-      .filter((c) => costCenterFilter === "ALL" || costCenterLabel(c) === costCenterFilter)
-      .filter((c) => {
-        const limit = c.creditLimit != null ? Number(c.creditLimit) : null;
-        if (minLimit !== "" && (limit == null || limit < Number(minLimit))) return false;
-        if (maxLimit !== "" && (limit == null || limit > Number(maxLimit))) return false;
-        return true;
-      })
-      .filter((c) => {
-        if (createdFilter === "ANY") return true;
-        const t = c.createdAt ? new Date(c.createdAt).getTime() : NaN;
-        return !Number.isNaN(t) && t >= Date.now() - Number(createdFilter) * 86400000;
-      })
-      .filter((c) =>
-        matchesSearch(q, [c.nickname, c.issuingBank, c.network, c.lastFour, c.currentHolder?.employeeName, c.currentHolder?.employeeId])
-      )
-      // Cards the holder says they handed back go first (oldest report first), so Finance confirms them before anything else.
-      .map((c, i) => ({ c, i }))
-      .sort((a, b) => {
-        const created = (x) => (x.c.createdAt ? new Date(x.c.createdAt).getTime() : 0);
-        const limit = (x) => (x.c.creditLimit != null ? Number(x.c.creditLimit) : -1);
-        if (sortBy === "NEWEST") return created(b) - created(a) || a.i - b.i;
-        if (sortBy === "OLDEST") return created(a) - created(b) || a.i - b.i;
-        if (sortBy === "LIMIT_HIGH") return limit(b) - limit(a) || a.i - b.i;
-        if (sortBy === "LIMIT_LOW") return limit(a) - limit(b) || a.i - b.i;
-        if (sortBy === "NAME") return String(a.c.nickname || "").localeCompare(String(b.c.nickname || "")) || a.i - b.i;
-        const ra = a.c.currentHolder?.handBackReportedAt;
-        const rb = b.c.currentHolder?.handBackReportedAt;
-        if (ra && rb) return new Date(ra) - new Date(rb) || a.i - b.i;
-        if (ra) return -1;
-        if (rb) return 1;
-        return a.i - b.i;
-      })
-      .map(({ c }) => c);
-  }, [cards, filter, search, typeFilter, costCenterFilter, minLimit, maxLimit, createdFilter, sortBy]);
-  const costCenters = useMemo(() => [...new Set(cards.map(costCenterLabel).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [cards]);
-  const cardFiltersOn = filter !== "ALL" || typeFilter !== "ALL" || costCenterFilter !== "ALL" || minLimit !== "" || maxLimit !== "" || createdFilter !== "ANY" || sortBy !== "ATTENTION";
-  const clearCardFilters = () => {
-    setFilter("ALL"); setTypeFilter("ALL"); setCostCenterFilter("ALL"); setMinLimit(""); setMaxLimit(""); setCreatedFilter("ANY"); setSortBy("ATTENTION"); setSearch("");
-  };
-=======
->>>>>>> e6145213246b7eed10279e3763d104300909d501
 
   // Default view: Card requests when a request waits for a card, otherwise Assigned & returned.
   // Two views: "cards" (every active card) and "issues" (assigned & returned).
@@ -1063,27 +841,8 @@ export default function CorporateCardsPage() {
                     ? "Onboard, issue, return, hotlist and reactivate cards. Only Admin and Finance can cancel or delete them."
                     : canViewAll
                     ? "Every company card and its cardholder. Only Admin and Finance can change cards."
-                    : "Use company cards for work expenses only. No reimbursement is provided."}
+                    : "The company cards issued to you. Choose one under “How did you pay?” when you add a company-card expense."}
               </p>
-<<<<<<< HEAD
-            </div>
-          </div>
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-            <PageViewToggle view={showGuide ? PAGE_VIEWS.GUIDE : PAGE_VIEWS.DATA} onChange={handlePageViewChange} dataLabel="Corporate cards" />
-            {canAdd && (
-              <Button onClick={() => setCardModal({ card: null })} variant="primary" size="medium" className="w-full shrink-0 whitespace-nowrap shadow-sm sm:w-auto">
-                <Plus size={16} /> Onboard card
-              </Button>
-            )}
-          </div>
-        </div>
-        {canViewAll && !loading && !showGuide && (
-          <div className="grid grid-cols-2 divide-x divide-y divide-gray-100 border-t border-gray-100 bg-gray-50/50 sm:grid-cols-3 sm:divide-y-0 lg:grid-cols-5">
-            <StatTile label="Total cards" value={stats.ALL} icon={CreditCard} tone="indigo" onClick={() => showCards("ALL")} />
-            <StatTile label="Available" value={stats.AVAILABLE} icon={CheckCircle2} tone="emerald" onClick={() => showCards("AVAILABLE")} />
-            <StatTile label="With cardholders" value={stats.ASSIGNED} icon={UserCheck} tone="sky" onClick={() => showCards("ASSIGNED")} />
-            <StatTile label="Overdue" value={stats.OVERDUE} icon={Clock} tone={stats.OVERDUE > 0 ? "red" : "gray"} onClick={() => showCards("OVERDUE")} />
-=======
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {canAssign && (
@@ -1114,7 +873,6 @@ export default function CorporateCardsPage() {
             <StatTile label="Available" value={stats.AVAILABLE} icon={CheckCircle2} tone="emerald" onClick={() => setView("cards")} />
             <StatTile label="With cardholders" value={stats.ASSIGNED} icon={UserCheck} tone="sky" onClick={() => showIssues(ISSUE_HELD)} />
             <StatTile label="Overdue" value={stats.OVERDUE} icon={Clock} tone={stats.OVERDUE > 0 ? "red" : "gray"} onClick={() => showIssues(ISSUE_OVERDUE)} />
->>>>>>> e6145213246b7eed10279e3763d104300909d501
             {canAssign && (
               <StatTile label="Requests waiting" value={pendingRequests.length} icon={Users} tone={pendingRequests.length > 0 ? "amber" : "gray"}
                 onClick={() => { setRequestStatus("pending"); setRequestsOpen(true); }} />
@@ -1123,10 +881,6 @@ export default function CorporateCardsPage() {
         )}
       </div>
 
-      {showGuide ? (
-        <CorporateCardsGuide onRequestCard={requestCardForTrip} />
-      ) : (
-      <>
       {canViewAll && (
         <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm" data-cards-workspace>
           <div className="flex flex-col gap-2 border-b border-gray-200 bg-gray-50/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
@@ -1177,38 +931,6 @@ export default function CorporateCardsPage() {
           <FilterBar
             search={search}
             onSearch={setSearch}
-<<<<<<< HEAD
-            placeholder="Search card, bank, last 4 digits or cardholder"
-            shown={visibleCards.length}
-            total={cards.length}
-            onClear={cardFiltersOn || search ? clearCardFilters : null}
-          >
-            <FilterSelect
-              label="Status"
-              value={filter}
-              onChange={setFilter}
-              defaultValue="ALL"
-              options={FILTERS.map((f) => ({ key: f.key, label: f.key === "ALL" ? "All statuses" : f.label, count: stats[f.key] }))}
-            />
-            <FilterSelect
-              label="Type"
-              value={typeFilter}
-              onChange={setTypeFilter}
-              defaultValue="ALL"
-              options={[{ key: "ALL", label: "All types" }, ...CARD_TYPES.map((t) => ({ key: t.value, label: t.label }))]}
-            />
-            <FilterSelect
-              label="Cost center"
-              value={costCenterFilter}
-              onChange={setCostCenterFilter}
-              defaultValue="ALL"
-              options={[{ key: "ALL", label: "All cost centers" }, ...costCenters.map((b) => ({ key: b, label: b }))]}
-            />
-            <FilterRange label="Total amount" min={minLimit} max={maxLimit} onMin={setMinLimit} onMax={setMaxLimit} />
-            <FilterSelect label="Created" value={createdFilter} onChange={setCreatedFilter} defaultValue="ANY" options={CREATED_OPTIONS} />
-            <FilterSelect label="Sort by" value={sortBy} onChange={setSortBy} defaultValue="ATTENTION" options={SORT_OPTIONS} />
-          </FilterBar>
-=======
             placeholder="Search card, bank or last 4 digits"
             shown={reportCards.length}
             total={activeCards.length}
@@ -1217,7 +939,6 @@ export default function CorporateCardsPage() {
             chips={cardFilters.chips}
             onClear={() => { cardFilters.clearAll(); setSearch(""); }}
           />
->>>>>>> e6145213246b7eed10279e3763d104300909d501
 
           {loading ? (
             <div className="py-16"><LoadingSpinner text="Loading corporate cards..." /></div>
@@ -1266,8 +987,6 @@ export default function CorporateCardsPage() {
       )}
 
       <MyCardsSection cards={myCards} liveVersion={liveVersion} onChanged={loadMine} compact={canViewAll} />
-      </>
-      )}
 
       {cardModal && (
         <CardFormModal card={cardModal.card} onClose={() => setCardModal(null)} onSaved={() => { setCardModal(null); refreshAll(); }} />
@@ -1854,8 +1573,6 @@ function CardTransactionsModal({ issue, onClose }) {
   );
 }
 
-<<<<<<< HEAD
-=======
 // ---------------------------------------------------------------------------------------------- card lists
 
 /** Deactivated cards: one row per card with its limit, total spend and actions. */
@@ -2814,7 +2531,6 @@ function HowItWorks() {
   );
 }
 
->>>>>>> e6145213246b7eed10279e3763d104300909d501
 function EmptyState({ title, text }) {
   return (
     <div className="flex flex-col items-center justify-center py-14 text-center">
@@ -2858,7 +2574,7 @@ function MyCardLimit({ card: c }) {
  * Under a card the employee holds: "I've handed it back" tells Finance (who confirms by unassigning). Once told, shows
  * that Finance is confirming; a reminder can be sent again after 24 hours.
  */
-function HandBackAction({ card, onDone, compact = false, iconOnly = false }) {
+function HandBackAction({ card, onDone, compact = false }) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
@@ -2898,27 +2614,12 @@ function HandBackAction({ card, onDone, compact = false, iconOnly = false }) {
           </ul>
         </div>
       )}
-      {blocked && compact && !iconOnly && (
+      {blocked && compact && (
         <p className="mb-1 inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-medium text-amber-800" title={blockers.join("\n")}>
           <Clock size={12} /> Expenses awaiting approval
         </p>
       )}
-      {reportedAt && iconOnly ? (
-        <span
-          title={`Finance is confirming the return (you notified them on ${formatCardDate(String(card.handBackReportedAt).slice(0, 10))})${canRemind && !blocked ? ". Click to remind them." : "."}`}
-          className="inline-flex"
-        >
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            disabled={!canRemind || blocked}
-            aria-label="Remind Finance"
-            className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition ${!canRemind || blocked ? "cursor-default text-amber-500" : "text-amber-600 hover:bg-amber-50"}`}
-          >
-            <Clock size={14} aria-hidden="true" />
-          </button>
-        </span>
-      ) : reportedAt && compact ? (
+      {reportedAt && compact ? (
         <div className="inline-flex flex-col items-end gap-0.5 text-xs text-amber-800">
           <span className="inline-flex items-center gap-1 whitespace-nowrap font-medium">
             <Clock size={12} /> Finance confirming return
@@ -2945,18 +2646,6 @@ function HandBackAction({ card, onDone, compact = false, iconOnly = false }) {
             </button>
           )}
         </div>
-      ) : iconOnly ? (
-        <span title={blocked ? "Your card expenses must be approved by your manager and Finance first" : "I've returned the card"} className="inline-flex">
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            disabled={blocked}
-            aria-label="I've returned the card"
-            className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${blocked ? "cursor-not-allowed text-gray-300" : "text-emerald-600 hover:bg-emerald-50 hover:text-emerald-800"}`}
-          >
-            <CheckCircle2 size={14} aria-hidden="true" />
-          </button>
-        </span>
       ) : (
         <Button type="button" variant="outline" size="small" onClick={() => setOpen(true)} disabled={blocked}
           title={blocked ? "Your card expenses must be approved by your manager and Finance first" : undefined}
@@ -3005,12 +2694,11 @@ function HandBackAction({ card, onDone, compact = false, iconOnly = false }) {
 const MY_CARD_TABS = [
   { key: "pending", label: "Requests", icon: Clock },
   { key: "active", label: "Actively used", icon: CreditCard },
-  { key: "waiting", label: "Pending", icon: UserCheck },
   { key: "returned", label: "Returned", icon: History },
 ];
 
-const myTh = "py-3 px-3 whitespace-nowrap";
-const myTd = "py-3 px-3 align-middle";
+const myTh = "px-3 py-2.5 whitespace-nowrap";
+const myTd = "px-3 py-2.5 align-top";
 
 /** Where a card request stands: manager first, then Finance, then the card Finance gave for it. */
 function requestStage(r) {
@@ -3040,13 +2728,13 @@ function MyCardsTableShell({ children, empty, emptyText }) {
     );
   }
   return (
-    <div className="overflow-x-auto rounded-xl border border-gray-200 shadow-sm">
-      <table className="w-full min-w-[60rem] text-left text-xs text-gray-700">{children}</table>
+    <div className="overflow-x-auto rounded-lg border border-gray-200">
+      <table className="min-w-full divide-y divide-gray-100 text-sm">{children}</table>
     </div>
   );
 }
 
-const myThead = "bg-gradient-to-r from-blue-900 to-indigo-900 text-left text-[11px] font-semibold uppercase tracking-wider text-white";
+const myThead = "bg-gray-50 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500";
 
 function CardCell({ card: c }) {
   return (
@@ -3070,54 +2758,6 @@ function TripCell({ trip }) {
   );
 }
 
-/** The eye button in My cards: a read-only summary of one holding of a card. */
-function MyCardDetailsButton({ card: c }) {
-  const [open, setOpen] = useState(false);
-  const rows = [
-    ["Card", `${c.nickname} ${c.maskedNumber}`],
-    ["Type", c.cardType === "INDIVIDUAL" ? "Individual" : c.cardType === "SHARED_POOL" ? "Shared pool" : "—"],
-    ["Bank name", [c.issuingBank, c.network].filter(Boolean).join(" · ") || "—"],
-    ["Trip", c.trip ? tripTitle(c.trip) : "Not linked"],
-    ["Trip dates", c.trip && tripDates(c.trip) ? tripDates(c.trip) : "—"],
-    ["Issued", formatCardDate(c.assignedFrom)],
-    [c.current ? "Return by" : "Returned", c.current ? (c.expectedReturnDate ? formatCardDate(c.expectedReturnDate) : "—") : (c.assignedTo ? formatCardDate(c.assignedTo) : "—")],
-  ];
-  return (
-    <>
-      <span title="View details" className="inline-flex">
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label={`View card ${c.nickname}`}
-        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-600 transition hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
-      >
-        <Eye size={14} aria-hidden="true" />
-      </button>
-      </span>
-      {open && (
-        <Modal
-          isOpen
-          onClose={() => setOpen(false)}
-          title="Card details"
-          subtitle={`${c.nickname} ${c.maskedNumber}`}
-          size="sm"
-          footer={<div className="flex justify-end"><Button type="button" variant="outline" onClick={() => setOpen(false)}>Close</Button></div>}
-        >
-          <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-2 py-2 text-sm">
-            {rows.map(([k, v]) => (
-              <React.Fragment key={k}>
-                <dt className="text-gray-500">{k}</dt>
-                <dd className="font-medium text-gray-800">{v}</dd>
-              </React.Fragment>
-            ))}
-          </dl>
-          {c.current && <div className="mt-2 max-w-sm"><MyCardLimit card={c} /></div>}
-        </Modal>
-      )}
-    </>
-  );
-}
-
 /**
  * "My cards": the caller's own cards in three tabs - Pending (requests not yet given a card), Actively used (cards with
  * them now) and Returned (cards they held before). {@code compact} (Admin / Finance, who manage cards above) shrinks it to
@@ -3135,8 +2775,6 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
       state: { requestType: "CORPORATE_CARD", returnTo: "/expense-management/corporate-cards" },
     });
   const [tab, setTab] = useState(null);
-  // One set of filter values per tab, so switching tabs keeps what was typed in each.
-  const [filterValuesByTab, setFilterValuesByTab] = useState({});
 
   const loadRequests = useCallback(() => {
     corporateCardApi
@@ -3148,55 +2786,10 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
 
   // Every request stays listed: waiting ones first, then those given a card (shown with the card) or turned down.
   const pending = [...requests.filter((r) => !r.assignedCard), ...requests.filter((r) => r.assignedCard)];
-  // "Pending": the caller own requests still waiting for their manager (not decided, not given a card).
-  const waiting = requests.filter((r) => !r.assignedCard && !["MANAGER_REJECTED", "FINANCE_DECLINED", "PENDING_FINANCE"].includes(r.stage));
   const today = todayIso();
-  const counts = { pending: pending.length, active: current.length, waiting: waiting.length, returned: past.length };
+  const counts = { pending: pending.length, active: current.length, returned: past.length };
   // Opens on the first tab with something in it, active cards first.
-  const activeTab = tab ?? (current.length > 0 ? "active" : pending.length > 0 ? "pending" : waiting.length > 0 ? "waiting" : past.length > 0 ? "returned" : "active");
-
-  // Search + filters for the open tab, one per column (same bar as My Expenses and My Advances).
-  const isCardTab = activeTab === "active" || activeTab === "returned";
-  const cardAll = activeTab === "active" ? current : past;
-  const reqAll = activeTab === "waiting" ? waiting : pending;
-  const typeLabel = (c) => (c.cardType === "INDIVIDUAL" ? "Individual" : c.cardType === "SHARED_POOL" ? "Shared pool" : "");
-  const tripName = (c) => (c.trip ? tripTitle(c.trip) : "");
-  const filterDefs = isCardTab
-    ? [
-        {
-          key: "q", label: "Search", type: "search", placeholder: "Search card, bank, trip or last 4 digits",
-          match: (c, v) => matchesSearch(String(v).trim().toLowerCase(), [c.nickname, c.maskedNumber, c.issuingBank, c.network, tripName(c), typeLabel(c)]),
-        },
-        {
-          key: "type", label: "Type", type: "select",
-          options: [{ label: "All types", value: "" }, { label: "Individual", value: "INDIVIDUAL" }, { label: "Shared pool", value: "SHARED_POOL" }],
-          match: (c, v) => c.cardType === v,
-        },
-        { key: "bank", label: "Bank", type: "select", options: distinctOptions(cardAll, (c) => c.issuingBank, "All banks"), match: (c, v) => c.issuingBank === v },
-        { key: "trip", label: "Trip", type: "select", options: distinctOptions(cardAll, (c) => tripName(c), "All trips"), match: (c, v) => tripName(c) === v },
-        ...(activeTab === "active"
-          ? [{ key: "status", label: "Status", type: "select", options: distinctOptions(cardAll, (c) => activeCardStatus(c, today).label, "All statuses"), match: (c, v) => activeCardStatus(c, today).label === v }]
-          : []),
-        { key: "issued", label: "Issued date", type: "dateRange", match: (c, v) => inDateRange(c.assignedFrom, v) },
-        {
-          key: "returnDate", label: "Return date", type: "dateRange",
-          match: (c, v) => inDateRange(activeTab === "active" ? c.expectedReturnDate : c.assignedTo, v),
-        },
-      ]
-    : [
-        {
-          key: "q", label: "Search", type: "search", placeholder: "Search trip, status or remarks",
-          match: (r, v) => matchesSearch(String(v).trim().toLowerCase(), [withoutReference(r.purpose), requestStage(r).label, r.stageNote]),
-        },
-        { key: "status", label: "Status", type: "select", options: distinctOptions(reqAll, (r) => requestStage(r).label, "All statuses"), match: (r, v) => requestStage(r).label === v },
-        { key: "tripDates", label: "Trip dates", type: "dateRange", match: (r, v) => inDateRange(r.startDate, v) },
-        { key: "requested", label: "Requested on", type: "dateRange", match: (r, v) => inDateRange(r.requestedAt, v) },
-      ];
-  const filterValues = { ...emptyFilterValues(filterDefs), ...filterValuesByTab[activeTab] };
-  const cardRows = applyTableFilters(cardAll, filterDefs, filterValues);
-  const reqRows = applyTableFilters(reqAll, filterDefs, filterValues);
-  const tabRowsAll = isCardTab ? cardAll : reqAll;
-  const tabRowsShown = isCardTab ? cardRows : reqRows;
+  const activeTab = tab ?? (current.length > 0 ? "active" : pending.length > 0 ? "pending" : past.length > 0 ? "returned" : "active");
 
   if (compact && current.length === 0 && past.length === 0 && requests.length === 0) {
     return (
@@ -3233,6 +2826,15 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
         </Button>
       </div>
 
+      <div className="mt-4 flex gap-2.5 rounded-lg border border-indigo-100 bg-indigo-50/60 px-3 py-2.5 text-xs text-indigo-900">
+        <Info size={16} className="mt-0.5 shrink-0 text-indigo-600" />
+        <ul className="space-y-0.5">
+          <li>Use a company card for <b>business expenses only</b>.</li>
+          <li>When adding the expense, pick <b>How did you pay? → Company card →</b> the card. It is not added to your reimbursement.</li>
+          <li>A card given for a trip can only be used on that trip's expense report.</li>
+        </ul>
+      </div>
+
       <div className="mt-5 flex gap-1 border-b border-gray-200" role="tablist" aria-label="My cards">
         {MY_CARD_TABS.map(({ key, label, icon: Icon }) => {
           const selected = activeTab === key;
@@ -3258,23 +2860,10 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
       </div>
 
       <div className="mt-4" role="tabpanel" aria-label={MY_CARD_TABS.find((t) => t.key === activeTab).label}>
-        {tabRowsAll.length > 0 && (
-          <div className="mb-3">
-            <TableFilterBar
-              filters={filterDefs}
-              values={filterValues}
-              onChange={(next) => setFilterValuesByTab((p) => ({ ...p, [activeTab]: next }))}
-              onReset={() => setFilterValuesByTab((p) => ({ ...p, [activeTab]: emptyFilterValues(filterDefs) }))}
-              resultCount={tabRowsShown.length}
-              totalCount={tabRowsAll.length}
-              noun={isCardTab ? "cards" : "requests"}
-            />
-          </div>
-        )}
-        {(activeTab === "pending" || activeTab === "waiting") && (
+        {activeTab === "pending" && (
           <MyCardsTableShell
-            empty={reqRows.length === 0}
-            emptyText={reqAll.length > 0 ? "No requests match your filters. Try adjusting or clearing them." : activeTab === "waiting" ? "No card requests are waiting for manager approval." : <>No card requests in the last 60 days. Going on a trip? Click <b>Request card for a trip</b>, or use <b>Request company card</b> on the trip's cash advance.</>}
+            empty={pending.length === 0}
+            emptyText={<>No card requests in the last 60 days. Going on a trip? Click <b>Request card for a trip</b>, or use <b>Request company card</b> on the trip's cash advance.</>}
           >
             <thead className={myThead}>
               <tr>
@@ -3286,7 +2875,7 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 bg-white">
-              {reqRows.map((r) => {
+              {pending.map((r) => {
                 const stage = requestStage(r);
                 // A request made on a cash advance or report opens that trip; an upcoming-trip request has none.
                 const tripPath = r.tripType === "CASH_ADVANCE"
@@ -3322,76 +2911,43 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
           </MyCardsTableShell>
         )}
 
-        {(activeTab === "active" || activeTab === "returned") && (
+        {activeTab === "active" && (
           <MyCardsTableShell
-            empty={cardRows.length === 0}
-            emptyText={cardAll.length > 0 ? "No cards match your filters. Try adjusting or clearing them." : activeTab === "active"
-              ? "No company card is issued to you right now. A card Finance gives you appears here until you return it."
-              : "No returned cards yet. Cards you hand back to Finance are listed here."}
+            empty={current.length === 0}
+            emptyText="No company card is issued to you right now. A card Finance gives you appears here until you return it."
           >
             <thead className={myThead}>
               <tr>
                 <th className={myTh}>Card</th>
-                <th className={myTh}>Type</th>
-                <th className={myTh}>Bank</th>
+                <th className={myTh}>Bank · Network</th>
                 <th className={myTh}>Trip</th>
-                <th className={myTh}>Trip dates</th>
-                <th className={myTh}>Issued date</th>
-                <th className={myTh}>Return date</th>
+                <th className={myTh}>Issued on</th>
+                <th className={myTh}>Return by</th>
                 <th className={myTh}>Status</th>
-                <th className={`${myTh} text-center`}>Actions</th>
+                <th className={`${myTh} text-right`}>Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 bg-white">
-              {cardRows.map((c) => {
-                const status = activeTab === "active" ? activeCardStatus(c, today) : { label: "Returned", tone: "bg-gray-100 text-gray-600 ring-gray-500/20" };
+              {current.map((c) => {
+                const status = activeCardStatus(c, today);
                 return (
                   <tr key={c.assignmentId} className="hover:bg-gray-50/60">
                     <td className={myTd}>
-                      <div className="flex items-center gap-2.5">
-                        <CardThumb card={c} size="sm" />
-                        <div className="min-w-0">
-                          <p className="font-mono text-xs text-gray-700">{c.maskedNumber}</p>
-                          {c.nickname && <p className="max-w-[9rem] truncate text-[11px] text-gray-500" title={c.nickname}>{c.nickname}</p>}
-                        </div>
-                      </div>
+                      <CardCell card={c} />
+                      <div className="mt-1.5 min-w-[220px] max-w-[300px]"><MyCardLimit card={c} /></div>
                     </td>
-<<<<<<< HEAD
-                    <td className={`${myTd} whitespace-nowrap text-gray-700`}>{c.cardType === "INDIVIDUAL" ? "Individual" : c.cardType === "SHARED_POOL" ? "Shared pool" : <span className="text-gray-400">—</span>}</td>
-                    <td className={`${myTd} whitespace-nowrap font-medium text-gray-800`}>{c.issuingBank || <span className="text-gray-400">—</span>}</td>
-                    <td className={myTd}>
-                      {c.trip
-                        ? <p className="max-w-[220px] truncate text-gray-800" title={tripTitle(c.trip)}>{tripTitle(c.trip)}</p>
-                        : <span className="text-gray-400">Not linked</span>}
-                    </td>
-                    <td className={`${myTd} whitespace-nowrap text-gray-700`}>{c.trip && tripDates(c.trip) ? tripDates(c.trip) : <span className="text-gray-400">—</span>}</td>
-=======
                     <td className={`${myTd} whitespace-nowrap text-gray-700`}>{c.issuingBank} · {networkLabel(c.network)}</td>
                     <td className={myTd}><TripCell trip={c.trip} /></td>
->>>>>>> e6145213246b7eed10279e3763d104300909d501
                     <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(c.assignedFrom)}</td>
-                    <td className={`${myTd} whitespace-nowrap text-gray-700`}>
-                      {activeTab === "returned"
-                        ? (c.assignedTo ? formatCardDate(c.assignedTo) : <span className="text-gray-400">—</span>)
-                        : c.expectedReturnDate
-                          ? <span title="Return due date">Due {formatCardDate(c.expectedReturnDate)}</span>
-                          : <span className="text-gray-400">—</span>}
-                    </td>
+                    <td className={`${myTd} whitespace-nowrap text-gray-700`}>{c.expectedReturnDate ? formatCardDate(c.expectedReturnDate) : <span className="text-gray-400">—</span>}</td>
                     <td className={myTd}><span className={`${pillClass} whitespace-nowrap ${status.tone}`}>{status.label}</span></td>
-                    <td className={myTd}>
-                      <div className="flex items-center justify-center gap-0.5">
-                        <MyCardDetailsButton card={c} />
-                        {activeTab === "active" && <HandBackAction card={c} onDone={onChanged} compact iconOnly />}
-                      </div>
-                    </td>
+                    <td className={`${myTd} text-right`}><HandBackAction card={c} onDone={onChanged} compact /></td>
                   </tr>
                 );
               })}
             </tbody>
           </MyCardsTableShell>
         )}
-<<<<<<< HEAD
-=======
 
         {activeTab === "returned" && (
           <MyCardsTableShell empty={past.length === 0} emptyText="No returned cards yet. Cards you hand back to Finance are listed here.">
@@ -3419,7 +2975,6 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
             </tbody>
           </MyCardsTableShell>
         )}
->>>>>>> e6145213246b7eed10279e3763d104300909d501
       </div>
 
     </section>

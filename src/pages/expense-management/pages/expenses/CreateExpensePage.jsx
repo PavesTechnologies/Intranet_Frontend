@@ -726,7 +726,7 @@ export default function CreateExpensePage() {
     () =>
       categories.map((c) => ({
         value: c.categoryId,
-        label: `${c.categoryCode} - ${c.categoryName}`,
+        label: c.categoryName,
       })),
     [categories]
   );
