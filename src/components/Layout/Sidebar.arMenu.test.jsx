@@ -22,7 +22,7 @@ describe("AR menu configuration", () => {
   it("groups the pages into the functional categories, in order", () => {
     expect(tree([FE, FM])).toEqual({
       Dashboard: ["Dashboard"],
-      "Billing & Invoicing": ["Project Billing Setup", "Billing Approvals", "Billing Data Acquisition", "Tax Calculation", "Invoice Generation", "Invoice Approval"],
+      "Billing & Invoicing": ["How It Works", "Project Billing Setup", "Billing Approvals", "Billing Data Acquisition", "Tax Calculation", "Invoice Generation", "Invoice Approval"],
       "Receivables & Payments": ["Outstanding Receivables", "Payment Tracking", "Payment Confirmations", "Promise-to-Pay", "Payments"],
       "Customer Management": ["Incoming Client Emails", "Customer Follow-ups", "Customer Issues"],
       "Collections & Reminders": ["Payment Reminders", "Reminders & Collections"],
@@ -36,12 +36,13 @@ describe("AR menu configuration", () => {
     // Finance Executive: Maker pages + every receivables page, no approvals.
     expect(labels([FE])).toEqual(
       [
-        "Dashboard", "Project Billing Setup", "Billing Data Acquisition", "Tax Calculation", "Invoice Generation", "Outstanding Receivables",
+        "Dashboard", "How It Works", "Project Billing Setup", "Billing Data Acquisition", "Tax Calculation", "Invoice Generation", "Outstanding Receivables",
         "Payment Tracking", "Payment Confirmations", "Promise-to-Pay", "Payments", "Incoming Client Emails", "Customer Follow-ups",
         "Customer Issues", "Payment Reminders", "Reminders & Collections", "Aging & Customer Ledger", "Credit & Debit Notes", "Configuration",
       ].sort()
     );
-    // Finance Manager only: approvals + receivables pages + operations reconciliation; no Maker pages.
+    // Finance Manager only: approvals + receivables pages + operations reconciliation; no Maker pages,
+    // and not the How It Works guide — the Checker's part of billing is just the two approvals.
     expect(tree([FM])).toEqual({
       "Billing & Invoicing": ["Billing Approvals", "Invoice Approval"],
       "Receivables & Payments": ["Outstanding Receivables", "Payment Tracking", "Payment Confirmations", "Promise-to-Pay", "Payments"],
@@ -52,8 +53,9 @@ describe("AR menu configuration", () => {
     // Super Admin: Maker pages, but none of the Finance-only screens — an empty category disappears.
     expect(tree([SA])).toEqual({
       Dashboard: ["Dashboard"],
-      "Billing & Invoicing": ["Project Billing Setup", "Billing Data Acquisition", "Tax Calculation", "Invoice Generation"],
-      "Receivables & Payments": ["Outstanding Receivables", "Payments"],
+      "Billing & Invoicing": ["How It Works", "Project Billing Setup", "Billing Data Acquisition", "Tax Calculation", "Invoice Generation"],
+      // Outstanding Receivables is AR_FINANCE_ROLES (the backend's @AnyFinanceRole), which excludes Super Admin.
+      "Receivables & Payments": ["Payments"],
       "Collections & Reminders": ["Reminders & Collections"],
       "Reports & Adjustments": ["Credit & Debit Notes"],
       Configuration: ["Configuration"],
@@ -63,6 +65,7 @@ describe("AR menu configuration", () => {
   it("links every page to its existing route", () => {
     expect(Object.fromEntries(pages([FE, FM]).map((p) => [p.label, p.to]))).toEqual({
       Dashboard: "/account-receivable/dashboard",
+      "How It Works": "/account-receivable/billing-invoicing/how-it-works",
       "Project Billing Setup": "/account-receivable/project-billing-setup/overview",
       "Billing Approvals": "/account-receivable/billing-approvals",
       "Billing Data Acquisition": "/account-receivable/billing-data-acquisition/workspace",
@@ -145,6 +148,7 @@ describe("AR sidebar flyouts", () => {
     expect(billing).not.toBeNull();
     expect(within(billing).queryByText("Billing & Invoicing")).toBeNull(); // no heading row
     expect(within(billing).getAllByRole("menuitem").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["How It Works", "/account-receivable/billing-invoicing/how-it-works"],
       ["Project Billing Setup", "/account-receivable/project-billing-setup/overview"],
       ["Billing Data Acquisition", "/account-receivable/billing-data-acquisition/workspace"],
       ["Tax Calculation", "/account-receivable/tax-calculation"],
@@ -215,9 +219,9 @@ describe("AR sidebar flyouts", () => {
     fireEvent.keyDown(document.activeElement, { key: "ArrowRight" });
     await flushFrames();
     const billing = secondLevel("Billing & Invoicing");
-    expect(document.activeElement).toBe(within(billing).getByRole("menuitem", { name: "Project Billing Setup" }));
+    expect(document.activeElement).toBe(within(billing).getByRole("menuitem", { name: "How It Works" }));
     fireEvent.keyDown(document.activeElement, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(within(billing).getByRole("menuitem", { name: "Billing Data Acquisition" }));
+    expect(document.activeElement).toBe(within(billing).getByRole("menuitem", { name: "Project Billing Setup" }));
     fireEvent.keyDown(document.activeElement, { key: "Escape" });
     expect(secondLevel("Billing & Invoicing")).toBeNull();
     expect(document.activeElement).toBe(category("Billing & Invoicing"));

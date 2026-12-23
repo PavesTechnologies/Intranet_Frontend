@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, ClipboardCheck, Clock, Inbox, Layers, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, Inbox, Layers, XCircle } from "lucide-react";
 
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import Pagination from "@/components/Pagination/pagination";
@@ -13,11 +13,14 @@ import MyDelegateCard from "../components/MyDelegateCard";
 import CardRequestApprovals from "../components/CardRequestApprovals";
 import { useMyQueue, useMyHistory } from "../hooks/useApprovalWorkflow";
 import TableFilterBar from "@/pages/expense-management/components/common/TableFilterBar";
-import { HeroQuickActions } from "@/pages/expense-management/components/dashboard/DashboardHero";
 import { APPROVAL_STATUS_OPTIONS } from "../components/approvalStatus";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
+import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
+import ApprovalsGuide from "./ApprovalsGuide";
 import { CASH_ADVANCE_APPROVALS_KEY, cashAdvanceApprovalsQuery } from "../components/CashAdvanceApprovalsList";
+import { cardRequestOutcome, MANAGER_CARD_HISTORY_KEY, MANAGER_CARD_REQUESTS_KEY, managerCardHistoryQuery, managerCardRequestsQuery } from "@/pages/expense-management/api/corporateCardApi";
 
 // Same page and size the embedded Pending / History lists ask for, so the cards and the lists share one cached
 // request per source instead of fetching each twice.
@@ -31,6 +34,7 @@ const TYPE_OPTIONS = [
   { label: "Expense reports", value: "EXPENSE" },
   { label: "Cash advances", value: "CASH" },
   { label: "Supplementary claims", value: "SUPP" },
+  { label: "Corporate card requests", value: "CARD" },
 ];
 
 // Cash advances only: approved as requested, or at a lower amount.
@@ -46,19 +50,15 @@ const PENDING_SORT_OPTIONS = [
   { label: "Amount, high to low", value: "AMOUNT_DESC" },
 ];
 
-// Quick actions in the banner. Each reuses an existing route; `roles` mirrors that route's guard.
-const APPROVER_QUICK_ACTIONS = [
-  { key: "myExpenses", label: "My Expenses", hint: "Your own expense reports", icon: "FileText", to: "/expense-management/expenses/my", primary: true },
-  { key: "submit", label: "Submit expense", hint: "Create an expense report", icon: "ReceiptText", to: "/expense-management/expenses/create", roles: ["GENERAL", "MANAGER"] },
-  { key: "myAdvances", label: "My Advances", hint: "Your cash advances and balances", icon: "Wallet", to: "/expense-management/cash-advance/my" },
-  { key: "team", label: "Team expenses", hint: "Expense reports from your team", icon: "FileText", to: "/expense-management/expenses/all", roles: ["MANAGER"] },
-  { key: "supplementary", label: "Supplementary review", hint: "Supplementary claims waiting for you", icon: "ClipboardCheck", to: "/expense-management/manager/supplementary-claims", roles: ["MANAGER"] },
-];
 
 // `embedded`: rendered inside another page (the Finance dashboard), so the page's own breadcrumb and banner are
 // dropped and a compact summary line with its own refresh takes their place. Queries, tabs and actions are unchanged.
 // Every source the table can show: each request type, for each status.
-const SOURCE_KEYS = ["expense", "cash", "supp"].flatMap((kind) => ["pending", "approved", "rejected"].map((o) => `${kind}-${o}`));
+// Corporate card requests only wait for a decision (once decided they move on to Finance), so they are pending only.
+const SOURCE_KEYS = [
+  ...["expense", "cash", "supp"].flatMap((kind) => ["pending", "approved", "rejected"].map((o) => `${kind}-${o}`)),
+  "card-pending",
+];
 
 /** A small red dot on the Pending card and tab when new requests arrived since the tab was last opened. */
 function NewDot() {
@@ -73,6 +73,11 @@ function NewDot() {
 export default function ApprovalsPage({ embedded = false }) {
   const { hasRole, user } = useAuth();
   const queryClient = useQueryClient();
+  // "How it works" (the default) or "My approvals" (the data, ?view=data). A notification link that opens the card
+  // requests (?cardRequests=1) goes straight to the data; an embedded copy never shows the guide.
+  const [searchParams] = useSearchParams();
+  const [view, setView] = usePageView(searchParams.get("cardRequests") === "1" ? PAGE_VIEWS.DATA : PAGE_VIEWS.GUIDE);
+  const showGuide = !embedded && view === PAGE_VIEWS.GUIDE;
 
   // -----------------------------
   // State
@@ -166,8 +171,11 @@ export default function ApprovalsPage({ embedded = false }) {
   // The table is one sequence of sources: for each status on this tab (All shows pending, then approved, then rejected),
   // expense reports, then supplementary claims, then cash advances. Supplementary claims come before the (usually
   // longer) cash advance list so they are not pushed onto a later page. A source hidden by the type filter is left out.
+  // Corporate card requests from direct reports come first among the pending rows: they are few and the card has to
+  // reach the employee before the trip.
   const outcomes = activeTab === "all" ? ["pending", "approved", "rejected"] : [activeTab];
   const sources = outcomes.flatMap((outcome) => [
+    ...(isManager && showType("CARD") ? [{ kind: "card", outcome, key: `card-${outcome}` }] : []),
     ...(showType("EXPENSE") ? [{ kind: "expense", outcome, key: `expense-${outcome}` }] : []),
     ...(isManager || isFinance
       ? [
@@ -252,12 +260,35 @@ export default function ApprovalsPage({ embedded = false }) {
   const suppApprovedQuery = useQuery({ ...supplementaryApprovalsQuery("approved", suppRoles), select: selectSuppCount });
   const suppRejectedQuery = useQuery({ ...supplementaryApprovalsQuery("rejected", suppRoles), select: selectSuppCount });
 
+  // Corporate card requests waiting for the manager. One asked for with a pending cash advance is decided on that
+  // advance's row and already counted with it.
+  const cardRequestsQuery = useQuery({ ...managerCardRequestsQuery, enabled: isManager });
+  const pendingAdvanceIdsQuery = useQuery({
+    ...cashAdvanceApprovalsQuery(),
+    select: (d) => (d.list || []).map((adv) => String(adv.advanceId || adv.id)),
+  });
+  const cardPendingCount = useMemo(() => {
+    if (!isManager) return 0;
+    const onAdvanceRows = new Set(pendingAdvanceIdsQuery.data || []);
+    return (cardRequestsQuery.data || []).filter(
+      (r) => !(r.kind === "CASH_ADVANCE" && r.tripId && onAdvanceRows.has(String(r.tripId)))
+    ).length;
+  }, [isManager, cardRequestsQuery.data, pendingAdvanceIdsQuery.data]);
+
+  // Card requests the manager already decided (approved, given a card, rejected or declined by Finance) stay listed.
+  const cardHistoryQuery = useQuery({ ...managerCardHistoryQuery, enabled: isManager });
+  const cardDecidedCount = (wanted) =>
+    isManager ? (cardHistoryQuery.data || []).filter((r) => cardRequestOutcome(r.stage) === wanted).length : 0;
+
   const pendingCount =
-    (queueQuery.data?.totalElements ?? 0) + (cashAdvancePendingQuery.data ?? 0) + financePendingCount + (suppPendingQuery.data ?? 0);
+    (queueQuery.data?.totalElements ?? 0) + (cashAdvancePendingQuery.data ?? 0) + financePendingCount + (suppPendingQuery.data ?? 0) +
+    cardPendingCount;
   const approvedCount =
-    (approvedQuery.data?.totalElements ?? 0) + (cashAdvanceApprovedQuery.data ?? 0) + (suppApprovedQuery.data ?? 0);
+    (approvedQuery.data?.totalElements ?? 0) + (cashAdvanceApprovedQuery.data ?? 0) + (suppApprovedQuery.data ?? 0) +
+    cardDecidedCount("approved");
   const rejectedCount =
-    (rejectedQuery.data?.totalElements ?? 0) + (cashAdvanceRejectedQuery.data ?? 0) + (suppRejectedQuery.data ?? 0);
+    (rejectedQuery.data?.totalElements ?? 0) + (cashAdvanceRejectedQuery.data ?? 0) + (suppRejectedQuery.data ?? 0) +
+    cardDecidedCount("rejected");
 
   const totalCount =
     pendingCount + approvedCount + rejectedCount;
@@ -269,6 +300,8 @@ export default function ApprovalsPage({ embedded = false }) {
     setReloadKey((prev) => prev + 1);
     queryClient.invalidateQueries({ queryKey: CASH_ADVANCE_APPROVALS_KEY });
     queryClient.invalidateQueries({ queryKey: SUPP_APPROVALS_KEY });
+    queryClient.invalidateQueries({ queryKey: MANAGER_CARD_REQUESTS_KEY });
+    queryClient.invalidateQueries({ queryKey: MANAGER_CARD_HISTORY_KEY });
 
     queueQuery.refetch();
     approvedQuery.refetch();
@@ -334,7 +367,7 @@ export default function ApprovalsPage({ embedded = false }) {
     {
       key: "all",
       label: "All",
-      caption: `${plural(reportTotal, "report")} · ${plural(cashTotal, "cash advance")}${suppTotal ? ` · ${plural(suppTotal, "supplementary claim")}` : ""}`,
+      caption: `${plural(reportTotal, "report")} · ${plural(cashTotal, "cash advance")}${suppTotal ? ` · ${plural(suppTotal, "supplementary claim")}` : ""}${cardPendingCount ? ` · ${plural(cardPendingCount, "card request")}` : ""}`,
       icon: Layers,
       count: totalCount,
       tone: { tile: "bg-[#0A0082]/10 text-[#0A0082]", text: "text-[#0a174e]", ring: "ring-indigo-300", active: "border-indigo-300 bg-indigo-50/40", bar: "from-indigo-500 to-blue-400", chip: "bg-indigo-100 text-indigo-800" },
@@ -379,7 +412,7 @@ export default function ApprovalsPage({ embedded = false }) {
   // Render
   // -----------------------------
   return (
-    <div className={embedded ? "space-y-4" : "space-y-4 p-4 sm:p-6"} data-approvals-embedded={embedded || undefined}>
+    <div className={embedded ? "space-y-4" : "space-y-3"} data-approvals-embedded={embedded || undefined}>
       {!embedded && <Breadcrumb items={breadcrumbs} />}
 
       {embedded && (
@@ -395,44 +428,27 @@ export default function ApprovalsPage({ embedded = false }) {
         </div>
       )}
 
-      {/* Banner: what is waiting, and how decisions have gone so far */}
+      {/* Page header: the same frame as My Expenses. */}
       {!embedded && (
-      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0A0082] via-[#18208f] to-[#2f3f9e] px-5 py-6 text-white shadow-[0_18px_40px_-24px_rgba(10,0,130,0.7)] sm:px-6">
-        <span aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/[0.06]" />
-        <span aria-hidden="true" className="pointer-events-none absolute -bottom-24 right-48 h-56 w-56 rounded-full bg-[#ff3d72]/[0.12] blur-2xl" />
-
-        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex min-w-0 items-start gap-4">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/15">
-              <ClipboardCheck size={22} aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <h1 className="text-xl font-bold tracking-tight sm:text-2xl">My Approvals</h1>
-              <p className="mt-0.5 text-sm text-white/70">Expense reports and cash advances your team has sent you.</p>
-              <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-medium ring-1 ring-white/15">
-                {loadingCounts ? (
-                  "Checking your queue..."
-                ) : pendingCount > 0 ? (
-                  <>
-                    <span className="h-2 w-2 animate-pulse rounded-full bg-amber-300" aria-hidden="true" />
-                    {pendingCount} request{pendingCount === 1 ? "" : "s"} waiting for your decision
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 size={14} className="text-emerald-300" aria-hidden="true" />
-                    You&apos;re all caught up
-                  </>
-                )}
-              </p>
-            </div>
+        <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <h1 className="text-lg font-bold text-[#0a174e]">My Approvals</h1>
+            <p className="mt-0.5 text-xs text-gray-500">
+              {loadingCounts
+                ? "Checking your queue..."
+                : pendingCount > 0
+                  ? `${pendingCount} request${pendingCount === 1 ? "" : "s"} waiting for your decision.`
+                  : "You're all caught up."}
+            </p>
           </div>
-
+          <PageViewToggle view={showGuide ? PAGE_VIEWS.GUIDE : PAGE_VIEWS.DATA} onChange={setView} dataLabel="My approvals" />
         </div>
-        {/* Quick actions, as on the dashboard: the approver's own expenses and advances are one click away. */}
-        <HeroQuickActions actions={APPROVER_QUICK_ACTIONS} />
-      </section>
       )}
 
+      {showGuide ? (
+        <ApprovalsGuide isManager={isManager} isFinance={isFinance} />
+      ) : (
+      <>
       {/* Summary cards; the first three also switch the list below */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[...tabs.slice(1), tabs[0]].map((tab) => {
@@ -468,9 +484,6 @@ export default function ApprovalsPage({ embedded = false }) {
 
       {/* Delegate: only relevant while there is a queue to cover */}
       {(activeTab === "pending" || activeTab === "all") && <MyDelegateCard />}
-
-      {/* Company card requests from direct reports: the manager approves them before they reach Finance. */}
-      <CardRequestApprovals reloadKey={reloadKey} />
 
       {/* Filters: one per table column, the same bar as My Expenses and My Advances. The cards above choose the status. */}
       <TableFilterBar
@@ -585,6 +598,24 @@ export default function ApprovalsPage({ embedded = false }) {
                   />
                 );
               }
+              if (src.kind === "card") {
+                // Company card requests from direct reports, as rows. A card asked for with a cash advance the table
+                // shows is on that advance's row instead.
+                return (
+                  <CardRequestApprovals
+                    key={src.key}
+                    outcome={src.outcome}
+                    reloadKey={reloadKey}
+                    advanceOutcomes={showType("CASH") ? outcomes : []}
+                    searchTerm={searchTerm}
+                    rowFilter={rowFilter}
+                    onRowCount={onRowCount}
+                    onDecided={handleReload}
+                    windowStart={win.start}
+                    windowEnd={win.end}
+                  />
+                );
+              }
               if (src.kind === "cash") {
                 return (
                   <CashAdvanceApprovalsList
@@ -663,6 +694,8 @@ export default function ApprovalsPage({ embedded = false }) {
         )}
         </div>
       </section>
+      </>
+      )}
     </div>
   );
 }

@@ -14,6 +14,7 @@ export const APPROVAL_STATUS = {
   SENT_BACK: { label: "Returned for correction", tone: "border-orange-200 bg-orange-50 text-orange-700", hint: "Returned to the employee to correct or explain" },
   APPROVED: { label: "Approved", tone: "border-emerald-200 bg-emerald-50 text-emerald-700", hint: "Approved, payment not started yet" },
   AWAITING_PAYMENT: { label: "Awaiting payment", tone: "border-blue-200 bg-blue-50 text-blue-700", hint: "Approved and with AP for payment" },
+  CARD_ASSIGNED: { label: "Card assigned", tone: "border-emerald-200 bg-emerald-50 text-emerald-700", hint: "Finance gave the employee a company card for this request" },
   PAID: { label: "Paid", tone: "border-teal-200 bg-teal-50 text-teal-700", hint: "Funds disbursed to the employee" },
   IN_PROGRESS: { label: "In progress", tone: "border-sky-200 bg-sky-50 text-sky-700", hint: "Advance disbursed; pending utilisation by the employee" },
   SETTLEMENT_PENDING: { label: "Settlement pending", tone: "border-yellow-200 bg-yellow-50 text-yellow-800", hint: "Advance balance still to be settled" },
@@ -50,6 +51,9 @@ export function expenseStatusKey(report) {
 export function cashStatusKey(status) {
   const s = up(status);
   if (s === "DRAFT") return "DRAFT";
+  // Corporate card request (card-type advance): waiting, then the card was issued instead of cash.
+  if (s === "CARD_REQUESTED") return "PENDING_MANAGER";
+  if (s === "CARD_ISSUED") return "CARD_ASSIGNED";
   if (["SUBMITTED", "PENDING", "PENDING_APPROVAL", "PENDING_MANAGER_APPROVAL"].includes(s)) return "PENDING_MANAGER";
   if (s.startsWith("PENDING_COST_CENTER")) return "PENDING_COST_CENTER";
   if (s.startsWith("PENDING_FINANCE")) return "PENDING_FINANCE";
@@ -76,6 +80,19 @@ export function suppStatusKey(status) {
   if (s === "SETTLED") return "PAID";
   if (s === "CANCELLED") return "CANCELLED";
   return "PENDING_MANAGER";
+}
+
+/**
+ * Company card request (its stage from the request history lists): status key and a short second line.
+ * PENDING_MANAGER / PENDING_FINANCE / MANAGER_REJECTED / FINANCE_DECLINED / CARD_ASSIGNED.
+ */
+export function cardRequestStatus(r) {
+  const s = up(r?.stage);
+  if (s === "CARD_ASSIGNED") return { key: "CARD_ASSIGNED", detail: r.assignedCard || null };
+  if (s === "FINANCE_DECLINED") return { key: "REJECTED", detail: "Declined by Finance" };
+  if (s === "MANAGER_REJECTED") return { key: "REJECTED", detail: "Rejected by manager" };
+  if (s === "PENDING_FINANCE") return { key: "PENDING_FINANCE", detail: "Manager approved" };
+  return { key: "PENDING_MANAGER", detail: null };
 }
 
 /**

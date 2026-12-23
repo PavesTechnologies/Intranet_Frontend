@@ -37,7 +37,7 @@ function renderWithProviders(ui) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={["/expense-management/cash-advance/request?view=data"]}>{ui}</MemoryRouter>
     </QueryClientProvider>,
   );
 }

@@ -21,6 +21,7 @@ import TableFilterBar, { applyTableFilters, inAmountRange } from "@/pages/expens
 import { inPeriod, tripOverlaps } from "@/pages/expense-management/pages/expenses/MyExpensesPage";
 import CashAdvanceWorkflowStepper from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceWorkflowStepper";
 import CashAdvanceAdjustmentCard from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceAdjustmentCard";
+import { pendingApproverRole } from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceApprovalPanel";
 import RecordDisbursementModal from "@/pages/expense-management/components/disbursement/RecordDisbursementModal";
 import DisbursementConfirmationFields from "@/pages/expense-management/components/disbursement/DisbursementConfirmationFields";
 import {
@@ -44,6 +45,8 @@ import { useEmployeeDirectory } from "@/pages/expense-management/approval-engine
 import { settlementTotals } from "@/pages/expense-management/pages/cash-advance/settlementFigures";
 import { useAdvanceFigures, isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 import { reportPath } from "@/pages/expense-management/pages/cash-advance/components/AdvanceRowDetails";
+import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
+import SettlementGuide from "@/pages/expense-management/pages/cash-advance/SettlementGuide";
 
 const formatMoney = (amount, currencyCode = "INR") => {
   const num = Number(amount) || 0;
@@ -248,6 +251,9 @@ export default function SettlementPage() {
     { label: "Cash Advance", to: "/expense-management/cash-advance/my" },
     { label: "Settlement" },
   ];
+  // "How it works" (the default) or "Settlement list" (the data, kept in the URL as ?view=data).
+  const [view, setView] = usePageView();
+  const showGuide = view === PAGE_VIEWS.GUIDE;
 
   const fetchSettlementAdvances = async () => {
     setLoading(true);
@@ -613,21 +619,24 @@ export default function SettlementPage() {
   }, [user]);
 
   return (
-    <div className="space-y-4 p-4 sm:p-6">
+    <div className="space-y-3">
       <Breadcrumb items={breadcrumbs} />
 
-      {/* Header Card */}
-      <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-[#0a174e]">Cash Advance Settlement & Closure</h1>
+      {/* Header: the same frame as My Expenses. */}
+      <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold text-[#0a174e]">Cash Advance Settlement & Closure</h1>
           <p className="mt-0.5 text-xs text-gray-500">
-            Signed in as <span className="font-semibold text-gray-700">{roleLabel}</span>
-          </p>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Settle outstanding cash advance balances against submitted expenses, record repayments/reimbursements, and achieve zero-balance closure.
+            Signed in as <span className="font-semibold text-gray-700">{roleLabel}</span> · Settle outstanding advance balances against expenses and close each advance at zero.
           </p>
         </div>
+        <PageViewToggle view={view} onChange={setView} dataLabel="Settlement list" />
       </div>
+
+      {showGuide ? (
+        <SettlementGuide isFinance={isFinanceExecutive} onShowList={() => setView(PAGE_VIEWS.DATA)} />
+      ) : (
+      <>
 
       {/* Money summary: where the disbursed cash went, for the advances on the list */}
       {/* Until the advances and their figures are loaded, the global spinner instead of a summary full of zeros. */}
@@ -719,7 +728,11 @@ export default function SettlementPage() {
                   const hint = pending ? null : advanceMovementHint(f, f.outstanding, overdue);
                   const reports = f.reports || [];
                   const lockKind = settlementLocks[advId]?.kind;
-                  const canDisburse = statusUpper === "APPROVED";
+                  // An approved advance wrongly marked overdue before any payment can still be paid out (the server
+                  // checks it was approved just before); an advance is overdue only after its money goes out.
+                  const canDisburse = statusUpper === "APPROVED" || (statusUpper === "OVERDUE" && notDisbursed && Number(f.approved ?? adv.approvedAmount) > 0);
+                  // Still in the approval chain: an earlier level may have set the amount, but it is not final yet.
+                  const waitingOn = pendingApproverRole(statusUpper);
                   const canSettle = !isSettled && !notDisbursed && !canDisburse && !lockKind;
                   const settleReason = canSettle
                     ? "Settle advance"
@@ -761,7 +774,13 @@ export default function SettlementPage() {
                         ) : !f.paidOut && f.awaitingDisbursement > 0 ? (
                           <>
                             <p className="text-[13px] font-semibold text-gray-900">{formatMoney(f.awaitingDisbursement, cur)}</p>
-                            <p className="mt-0.5 text-[11px] text-amber-700">Approved, to disburse</p>
+                            {waitingOn ? (
+                              <p className="mt-0.5 text-[11px] text-gray-500" title={`Not final yet: waiting for ${waitingOn} approval`}>
+                                Awaiting {waitingOn}
+                              </p>
+                            ) : (
+                              <p className="mt-0.5 text-[11px] text-amber-700">Approved, to disburse</p>
+                            )}
                           </>
                         ) : (
                           <>
@@ -834,7 +853,13 @@ export default function SettlementPage() {
                                 icon={submitting && canDisburse ? Loader2 : Banknote}
                                 tone="approve"
                                 label="Disburse"
-                                title={canDisburse ? "Initiate payment disbursement" : "Only an approved advance can be disbursed"}
+                                title={
+                                  canDisburse
+                                    ? "Initiate payment disbursement"
+                                    : waitingOn
+                                      ? `Waiting for ${waitingOn} approval. Open the advance to see who has approved.`
+                                      : "Only an approved advance can be disbursed"
+                                }
                                 disabled={!canDisburse || submitting}
                                 onClick={() => handleDisburse(adv)}
                               />
@@ -894,6 +919,8 @@ export default function SettlementPage() {
           </>
         )}
       </div>
+      </>
+      )}
 
 
       {/* Settle Advance Details Modal / Panel */}

@@ -16,6 +16,7 @@ import {
   CheckCircle,
   ChevronDown,
   ArrowUpDown,
+  CreditCard,
 } from "lucide-react";
 import { formatMoney, formatDate, formatTripDates, getCostCenterValue, getStatusBadge, activeLinkedReport, linkedExpensesPath } from "@/pages/expense-management/pages/cash-advance/cashAdvanceDisplay";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
@@ -27,6 +28,7 @@ import Pagination from "@/components/Pagination/pagination";
 import ConfirmationModal from "@/components/confirmation_modal/ConfirmationModal";
 import { showStatusToast } from "@/components/toastfy/toast";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
+import { corporateCardApi, formatCardDate, formatCardMoney } from "@/pages/expense-management/api/corporateCardApi";
 import { useAdvanceFigures, isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 import { carryForwardRequest } from "@/pages/expense-management/pages/cash-advance/carryForwardRequest";
 import { expenseReportService } from "@/pages/expense-management/api/expenseReportsApi";
@@ -40,7 +42,9 @@ import TableFilterBar, {
   inAmountRange,
   inDateRange,
 } from "@/pages/expense-management/components/common/TableFilterBar";
-import { ADVANCE_ROUND_BLOCK } from "./RequestAdvancePage";
+import { isValidAdvanceAmount, ADVANCE_AMOUNT_ERROR } from "./RequestAdvancePage";
+import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
+import MyAdvancesGuide from "./MyAdvancesGuide";
 // Re-exported so existing imports from this page keep working.
 export { advanceMoney, advanceMovementLines, advanceMovementHint };
 
@@ -113,6 +117,8 @@ const getSettlementDueDate = (adv) =>
 const isOverdue = (adv) => {
   const status = String(adv?.status || "").toUpperCase();
   if (["SETTLED", "CLOSED", "CANCELLED", "REJECTED"].includes(status)) return false;
+  // Only money actually paid out can be overdue: an approved advance waiting for disbursement owes nothing back yet.
+  if (!isPaidOut(adv)) return false;
   const balance = Number(adv?.outstandingBalance ?? adv?.outstanding_balance ?? 0) || 0;
   const dueValue = getSettlementDueDate(adv);
   if (balance <= 0 || !dueValue) return false;
@@ -200,7 +206,12 @@ const OWED_STATUSES = ["DISBURSED", "IN_PROGRESS", "EXPENSE_SUBMITTED", "EXPENSE
 const PENDING_STATUSES = ["SUBMITTED", "PENDING", "PENDING_APPROVAL", "PENDING_MANAGER_APPROVAL", "PENDING_COST_CENTER_APPROVAL", "PENDING_FINANCE_APPROVAL"];
 const CLOSED_STATUSES = ["CLOSED", "CANCELLED"];
 const OPEN_ONLY = "__OPEN__";
-const statusOf = (adv) => (isOverdue(adv) ? "OVERDUE" : String(adv.status || "").toUpperCase());
+const statusOf = (adv) => {
+  if (isOverdue(adv)) return "OVERDUE";
+  const status = String(adv.status || "").toUpperCase();
+  // Marked overdue before any payment (an old sweep did this): it is still an approved advance waiting to be paid.
+  return status === "OVERDUE" && !isPaidOut(adv) ? "APPROVED" : status;
+};
 const prettyStatus = (s) => s.replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
 
 const ADVANCE_MONEY_STATES = [
@@ -298,6 +309,9 @@ export default function MyAdvancesPage() {
   // Column filters. Status starts at "Open", so closed and cancelled advances are hidden until asked for.
   const [searchParams] = useSearchParams();
   const focusAdvanceId = searchParams.get("advance");
+  // "How it works" (the default) or "My advances" (the data). A link that opens one advance shows the data.
+  const [view, setView] = usePageView(focusAdvanceId ? PAGE_VIEWS.DATA : PAGE_VIEWS.GUIDE);
+  const showGuide = view === PAGE_VIEWS.GUIDE;
   const [filterValues, setFilterValues] = useState(() =>
     focusAdvanceId
       // Opened for one advance (from My Expenses): show just that one, whatever its status.
@@ -407,6 +421,29 @@ export default function MyAdvancesPage() {
     fetchMyAdvances();
   }, []);
 
+  // Company cards Finance assigned for these advances (advanceId -> card; the one still held wins, else the latest).
+  // A card given for the trip counts as disbursed on the advance's row. Without it the rows just show cash figures.
+  const [cardByAdvance, setCardByAdvance] = useState({});
+  useEffect(() => {
+    let live = true;
+    corporateCardApi
+      .myCards()
+      .then((cards) => {
+        if (!live) return;
+        const map = {};
+        (Array.isArray(cards) ? cards : []).forEach((c) => {
+          if (c?.trip?.type !== "CASH_ADVANCE" || !c.trip.id) return;
+          const prev = map[c.trip.id];
+          const newer = !prev || (c.current && !prev.current)
+            || (c.current === prev.current && String(c.assignedFrom || "") > String(prev.assignedFrom || ""));
+          if (newer) map[c.trip.id] = c;
+        });
+        setCardByAdvance(map);
+      })
+      .catch(() => live && setCardByAdvance({}));
+    return () => { live = false; };
+  }, []);
+
   // Filtered Advances
   // Filter definitions take their select options from the advances the user actually has.
   const filterDefs = useMemo(() => advanceFilters(advances), [advances]);
@@ -509,9 +546,8 @@ export default function MyAdvancesPage() {
     if (!editingAdvance) return;
     const advanceId = editingAdvance.advanceId || editingAdvance.id;
     // Same amount and date rules as the request form, so a draft can't be saved in a state it couldn't be created in.
-    const amount = Number(editingAdvance.amount);
-    if (!(amount > 0) || amount % ADVANCE_ROUND_BLOCK !== 0) {
-      showStatusToast(`The advance amount must be a positive multiple of ${ADVANCE_ROUND_BLOCK}.`, "error");
+    if (!isValidAdvanceAmount(editingAdvance.amount)) {
+      showStatusToast(ADVANCE_AMOUNT_ERROR, "error");
       return;
     }
     const neededBy = (editingAdvance.neededByDate || "").split("T")[0];
@@ -534,36 +570,43 @@ export default function MyAdvancesPage() {
   };
 
   return (
-    <div className="space-y-4 p-4 sm:p-6">
+    <div className="space-y-3">
       <Breadcrumb items={breadcrumbs} />
 
-      {/* Page Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#0a174e]">My Advances</h1>
-          <p className="mt-1 text-sm text-gray-500">Track your cash advance requests and manage drafts.</p>
+      {/* Page header: the same frame as My Expenses. */}
+      <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold text-[#0a174e]">My Advances</h1>
+          <p className="mt-0.5 text-xs text-gray-500">Track your cash advance requests and manage drafts.</p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <SelectControl
-            ariaLabel="Sort advances"
-            icon={ArrowUpDown}
-            value={sortBy}
-            onChange={setSortBy}
-            options={SORT_OPTIONS}
-            className="sm:w-52"
-          />
-
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          <PageViewToggle view={showGuide ? PAGE_VIEWS.GUIDE : PAGE_VIEWS.DATA} onChange={setView} dataLabel="My advances" />
+          {!showGuide && (
+            <SelectControl
+              ariaLabel="Sort advances"
+              icon={ArrowUpDown}
+              value={sortBy}
+              onChange={setSortBy}
+              options={SORT_OPTIONS}
+              className="sm:w-52"
+            />
+          )}
           <Button
             variant="primary"
+            size="small"
             onClick={() => navigate("/expense-management/cash-advance/request")}
-            className="h-10 text-sm"
+            className="w-full whitespace-nowrap shadow-sm !py-1.5 !text-xs sm:w-auto"
           >
-            <Plus className="mr-1.5 h-4 w-4" /> Request Advance
+            <Plus className="mr-1 h-3.5 w-3.5" /> Request Advance
           </Button>
         </div>
       </div>
 
+      {showGuide ? (
+        <MyAdvancesGuide onRequestAdvance={() => navigate("/expense-management/cash-advance/request")} />
+      ) : (
+      <>
       <KpiCards cards={kpiCards} />
 
       <TableFilterBar
@@ -635,7 +678,8 @@ export default function MyAdvancesPage() {
                   const shownAmount = cf && !f.approvedKnown ? cf.total : f.approvedKnown ? f.approved : isDraft ? draftAmount : f.requested;
 
                   const overdue = isOverdue(adv);
-                  const canCancel = isDraft || isSubmitted;
+                  // A corporate card request can be withdrawn while it waits (not once the card is issued).
+                  const canCancel = isDraft || isSubmitted || statusUpper === "CARD_REQUESTED";
                   const canAddExpenses = canSubmitLinkedExpenses(adv);
                   const addReason = canAddExpenses
                     ? activeLinkedReport(adv, f.reports) ? "Add expenses to the linked expense report" : "Add expenses for this advance"
@@ -643,6 +687,11 @@ export default function MyAdvancesPage() {
                       ? "Available once the advance is disbursed"
                       : "Nothing left to account for on this advance";
                   const settleBy = getSettlementDueDate(adv);
+                  const card = cardByAdvance[advId];
+                  const cardTitle = card
+                    ? [card.displayLabel, card.current ? `Usable from ${formatCardDate(card.assignedFrom)}` : `Returned ${formatCardDate(card.assignedTo)}`,
+                      card.spendLimit != null ? `Limit ${formatCardMoney(card.spendLimit, card.limitCurrencyCode || cur)}` : "No limit set"].join(" · ")
+                    : undefined;
                   const hint = loading ? null : advanceMovementHint(f, adv.outstandingBalance != null ? Number(adv.outstandingBalance) : undefined, overdue);
 
                   return (
@@ -651,6 +700,20 @@ export default function MyAdvancesPage() {
                       <td className="max-w-[16rem] py-3 pl-5 pr-3">
                         <p className="truncate text-[13px] font-semibold text-gray-900" title={adv.title || undefined}>{adv.title || "Cash Advance"}</p>
                         <p className="mt-0.5 font-mono text-[10.5px] text-gray-400" title={String(advId)}>{shortAdvanceId(advId)}</p>
+                        {adv.requestType === "CORPORATE_CARD" && (
+                          <span className="mt-1 mr-1 inline-flex items-center rounded-full bg-violet-50 px-2 py-0.5 text-[10.5px] font-semibold text-violet-700 ring-1 ring-inset ring-violet-600/20">
+                            Corporate card request
+                          </span>
+                        )}
+                        {card && (
+                          <span
+                            className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ring-1 ring-inset ${card.current ? "bg-indigo-50 text-indigo-700 ring-indigo-600/20" : "bg-gray-100 text-gray-600 ring-gray-500/20"}`}
+                            title={cardTitle}
+                          >
+                            <CreditCard size={11} />
+                            Corporate card{card.maskedNumber ? ` · ${card.maskedNumber}` : ""}{card.current ? "" : " · returned"}
+                          </span>
+                        )}
                       </td>
                       <td className="max-w-[10rem] py-3 px-3">
                         <span className="block truncate text-xs text-gray-700" title={getCostCenterValue(adv) || undefined}>{getCostCenterValue(adv) || "—"}</span>
@@ -667,6 +730,13 @@ export default function MyAdvancesPage() {
                       <td className="py-3 px-3 text-right whitespace-nowrap tabular-nums">
                         {loading ? (
                           <span className="text-gray-300">…</span>
+                        ) : !f.paidOut && card ? (
+                          <div className="text-right" title={cardTitle}>
+                            <p className="text-[12px] font-semibold text-emerald-700">Disbursed · Corporate card</p>
+                            <p className="mt-0.5 text-[11px] text-gray-400">
+                              {card.spendLimit != null ? `Limit ${formatCardMoney(card.spendLimit, card.limitCurrencyCode || cur)}` : "No limit set"}
+                            </p>
+                          </div>
                         ) : !f.paidOut ? (
                           <span className="text-[11px] text-gray-400" title="Nothing is outstanding until the advance is disbursed">Not disbursed</span>
                         ) : (
@@ -742,6 +812,8 @@ export default function MyAdvancesPage() {
           </div>
         )}
       </div>
+      </>
+      )}
 
       {/* Edit Draft Modal */}
       {editingAdvance && (
@@ -767,11 +839,12 @@ export default function MyAdvancesPage() {
               />
 
               <FormInput
-                label="Amount"
+                // A Carry Forward draft stores only the new cash; say so, so it is not read as the trip total.
+                label={editingAdvance.requestType === "ADVANCE_PLUS_CARRY_FORWARD" ? "New cash needed (carry forward is added on top)" : "Amount"}
                 name="amount"
                 type="number"
-                min={ADVANCE_ROUND_BLOCK}
-                step={ADVANCE_ROUND_BLOCK}
+                min="0.01"
+                step="0.01"
                 value={editingAdvance.amount || ""}
                 onChange={(e) => setEditingAdvance({ ...editingAdvance, amount: e.target.value })}
                 required

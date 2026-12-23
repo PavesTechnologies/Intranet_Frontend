@@ -8,14 +8,14 @@ function Tile({ label, source, value, hint, to, emphasis = false }) {
     <ClickTarget
       to={to}
       label={hint}
-      className={`h-full rounded-xl border px-3 py-2.5 ${emphasis ? "border-[#0A0082]/20 bg-[#0A0082]/[0.04]" : "border-slate-200 bg-white"}`}
+      className={`h-full rounded-lg border border-l-[3px] border-l-[#0A0082] px-2.5 py-1.5 ${emphasis ? "border-[#0A0082]/20 bg-[#0A0082]/[0.04]" : "border-slate-200 bg-white"}`}
       clickableClassName="cursor-pointer hover:border-[#0A0082]/30 hover:shadow-sm"
     >
       <p className="truncate text-[11px] text-slate-500" title={hint}>
         {label}
-        {source && <span className="text-slate-400"> · {source}</span>}
+        {source && <span className="text-slate-500"> · {source}</span>}
       </p>
-      <p className={`mt-0.5 font-heading text-base font-semibold ${emphasis ? "text-[#0A0082]" : "text-slate-900"}`}>{value}</p>
+      <p className={`font-heading text-[15px] font-semibold leading-snug ${emphasis ? "text-[#0A0082]" : "text-slate-900"}`}>{value}</p>
     </ClickTarget>
   );
 }
@@ -23,8 +23,8 @@ function Tile({ label, source, value, hint, to, emphasis = false }) {
 function Group({ label, children }) {
   return (
     <div>
-      <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</p>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">{children}</div>
+      <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">{label}</p>
+      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">{children}</div>
     </div>
   );
 }
@@ -46,9 +46,9 @@ export default function TaxComplianceOverview({ tax, links = {}, className = "" 
       icon={Landmark}
       linkLabel={links.gst ? "View tax details" : undefined}
       onLinkClick={links.gst ? links.onOpenGst : undefined}
-      className={className}
+      className={`relative overflow-hidden !p-3 [&>div:first-child]:!mb-2 ${className}`}
     >
-      <div className="space-y-3">
+      <div className="space-y-2">
         <Group label="GST">
           <Tile label="Output GST" source="AR" value={formatInrCompact(gst.outputGst)} hint="GST charged on customer sales" to={links.gst} />
           <Tile label="Eligible Input ITC" source="AP" value={formatInrCompact(gst.eligibleItc)} hint="Eligible and available input tax credit only" to={links.gst} />
@@ -67,10 +67,11 @@ export default function TaxComplianceOverview({ tax, links = {}, className = "" 
         </Group>
       </div>
 
-      <p className="mt-3 flex items-start gap-1.5 text-[11px] text-slate-500">
+      <p className="mt-2 flex items-start gap-1.5 text-[11px] text-slate-500">
         <Info className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         Illustrative sample values only — not actual tax liabilities. TDS credit and TDS payable are tracked separately and never offset.
       </p>
+      <span className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-gradient-to-r from-[#0A0082] to-[#4F46E5]" aria-hidden="true" />
     </FinanceSectionCard>
   );
 }

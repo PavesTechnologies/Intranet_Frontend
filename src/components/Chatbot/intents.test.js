@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchIntent } from "./intents";
+import { matchIntent, mentionsOtherPerson } from "./intents";
 import { getModule, matchModuleFaq, MODULES } from "./modules";
 
 describe("matchIntent", () => {
@@ -26,6 +26,54 @@ describe("matchIntent", () => {
   it("returns null for unknown or empty text", () => {
     expect(matchIntent("what is the wifi password")).toBeNull();
     expect(matchIntent("   ")).toBeNull();
+  });
+});
+
+// The assistant only ever reads the signed-in user's own data, so a question about someone
+// else must be refused — never answered with the user's own numbers.
+describe("matchIntent: only the signed-in user's own data", () => {
+  it.each([
+    "What is Ravi's leave balance?",
+    "leave balance of ravi",
+    "how many leaves does priya have left",
+    "show leave balance for user 45",
+    "How many hours has employee 102 logged this month?",
+    "how many hours did my manager log",
+    "what are his projects",
+    "how many projects is she on",
+    "tasks of my team",
+    "my colleague's hours this month",
+    "what's suresh's profile",
+  ])("%s → otherPerson", (text) => {
+    expect(matchIntent(text)).toBe("otherPerson");
+  });
+
+  it.each([
+    ["What's my leave balance?", "leaveBalance"],
+    ["how many leaves do I have left", "leaveBalance"],
+    ["How many hours this month?", "hours"],
+    ["how many hours have I logged for this month", "hours"],
+    ["how many hours did i log for december", "hours"],
+    ["How many projects am I on?", "projects"],
+    ["Where are my tasks?", "tasks"],
+    ["show my profile", "profile"],
+    ["what's today's leave balance", "leaveBalance"],
+  ])("%s → %s (own data still answered)", (text, intent) => {
+    expect(matchIntent(text)).toBe(intent);
+  });
+
+  it("company-wide questions that name nobody in particular still work", () => {
+    expect(matchIntent("Who's on leave today?")).toBe("onLeaveToday");
+    expect(matchIntent("Upcoming birthdays")).toBe("celebrations");
+    expect(matchIntent("Upcoming holidays")).toBe("holidays");
+  });
+});
+
+describe("mentionsOtherPerson", () => {
+  it("ignores ordinary contractions", () => {
+    expect(mentionsOtherPerson("what's my leave balance")).toBe(false);
+    expect(mentionsOtherPerson("who's on leave today")).toBe(false);
+    expect(mentionsOtherPerson("let's check this month's hours")).toBe(false);
   });
 });
 

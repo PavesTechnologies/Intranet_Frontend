@@ -31,7 +31,7 @@ describe("My Expenses: KPI cards follow the real figures", () => {
     expect(cards.claimed.value).toBe("INR 16,195.75");
     expect(cards.claimed.hint).toBe("9 reports · submitted for approval");
     expect(cards.paid.value).toBe("INR 3,045.50");
-    expect(cards.advance.value).toBe("INR 12,956.00");
+    expect(cards.advance).toBeUndefined();
     expect(cards.due.value).toBe("INR 0.00");
     expect(cards.action.value).toBe("4");
   });

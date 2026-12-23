@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import SplitHint from "@/pages/expense-management/components/common/SplitHint";
-import { Plus, Pencil, Trash2, Eye, Layers, AlertCircle, X, Paperclip, ReceiptText, Wallet, BadgeCheck, Clock3, Inbox, ChevronDown, ArrowRight, ExternalLink } from "lucide-react";
+import { Plus, Pencil, Trash2, Eye, Layers, AlertCircle, X, Paperclip, ReceiptText, BadgeCheck, Clock3, Inbox, ChevronDown, ArrowRight, ExternalLink } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import { PageCard, PageCardContent } from "@/components/Cards/PageCard";
 import GenericTable from "@/components/Table/table";
@@ -34,6 +34,8 @@ import TableFilterBar, {
   emptyFilterValues,
   inAmountRange,
 } from "@/pages/expense-management/components/common/TableFilterBar";
+import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
+import MyExpensesGuide from "@/pages/expense-management/pages/expenses/MyExpensesGuide";
  
 const ITEMS_PER_PAGE = 10;
  
@@ -256,7 +258,6 @@ export function reportKpiCards(rows) {
   const submitted = rows.filter((r) => !NOT_CLAIMED_STATUSES.includes(String(r.reportStatus || "").toUpperCase()));
   const settled = rows.map(settlementOf).filter(Boolean);
   const paid = settled.filter((s) => s.paid > 0);
-  const advance = settled.filter((s) => s.againstAdvance > 0);
   const due = settled.filter((s) => s.due > 0);
   const drafts = rows.filter((r) => String(r.reportStatus || "").toUpperCase() === "DRAFT").length;
   const returned = rows.filter((r) => RETURNED_STATUSES.includes(String(r.reportStatus || "").toUpperCase())).length;
@@ -265,7 +266,6 @@ export function reportKpiCards(rows) {
   return [
     { key: "claimed", label: "Gross Claims Submitted", value: amt(sum(submitted, (r) => Number(r.totalAmount) || 0)), hint: `${plural(submitted.length, "report")} · submitted for approval${mixed}`, icon: ReceiptText, tone: "bg-indigo-50 text-indigo-600" },
     { key: "paid", label: "Reimbursement Credited", value: amt(sum(paid, (s) => s.paid)), hint: `${plural(paid.length, "report")} · credited to bank`, icon: BadgeCheck, tone: "bg-emerald-50 text-emerald-600" },
-    { key: "advance", label: "Adjusted Against Advance", value: amt(sum(advance, (s) => s.againstAdvance)), hint: `${plural(advance.length, "report")} · set off, no transfer`, icon: Wallet, tone: "bg-sky-50 text-sky-600" },
     { key: "due", label: "Pending Disbursement", value: amt(sum(due, (s) => s.due)), hint: due.length ? `${plural(due.length, "report")} · awaiting AP release` : "0 reports · nil outstanding", icon: Clock3, tone: "bg-amber-50 text-amber-600" },
     { key: "action", label: "Action Required", value: String(drafts + returned), hint: `${plural(drafts, "draft")} · ${returned} returned`, icon: Inbox, tone: "bg-rose-50 text-rose-600" },
   ];
@@ -475,6 +475,9 @@ export default function MyExpensesPage() {
   // Manager is read-only on the backend for report writes (ExpenseReportController
   // allows only ADMIN/GENERAL to create/update/delete/submit) — don't show write actions.
   const canManage = hasRole(["General", "Manager"]);
+  // "How it works" (the guide, shown first) or "My reports" (the data, kept in the URL as ?view=data).
+  const [view, setView] = usePageView();
+  const showGuide = view === PAGE_VIEWS.GUIDE;
  
   // All of the employee's own reports, loaded once; filters, KPI cards and paging all work on this list.
   const [reports, setReports] = useState([]);
@@ -805,7 +808,9 @@ export default function MyExpensesPage() {
           <h1 className="text-lg font-bold text-[#0a174e]">My Expense Reports</h1>
           <p className="text-xs text-gray-500 mt-0.5">Track and manage the expense reports you've created.</p>
         </div>
- 
+
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+        <PageViewToggle view={view} onChange={setView} dataLabel="My reports" />
         {canManage && (
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
             <Button
@@ -827,8 +832,13 @@ export default function MyExpensesPage() {
             </Button>
           </div>
         )}
+        </div>
       </div>
- 
+
+      {showGuide ? (
+        <MyExpensesGuide canManage={canManage} onCreateReport={handleCreateClick} />
+      ) : (
+      <>
       {/* KPI cards: the same filtered reports the table shows, so they always agree with it. */}
       <KpiCards cards={kpiCards} />
  
@@ -890,6 +900,8 @@ export default function MyExpensesPage() {
           </>
         )}
       </div>
+      </>
+      )}
  
       {isModalOpen && createPortal(
         <>

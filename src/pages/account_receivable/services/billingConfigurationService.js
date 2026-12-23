@@ -1269,6 +1269,149 @@ export const getBillingConfigurations = async () => {
   }
 };
 
+// =====================================================================
+// Project Billing Setup overview — server-side paging
+// =====================================================================
+//
+// getBillingConfigurations above returns EVERY configuration as a full
+// BillingConfigurationResponseDto, each carrying its fixed price / recurring /
+// rate card / milestone detail. That payload grows with the table and is the
+// reason the Overview took so long to load. The two functions below back the
+// Overview instead:
+//
+//   GET /api/billing-configurations/overview        → one page of rows
+//   GET /api/billing-configurations/overview/stats  → KPI counts + filter options
+//
+// Rows are a lightweight projection with the same field names as the full DTO,
+// so normalizeBillingConfiguration maps them unchanged.
+
+const BILLING_CONFIGURATIONS_OVERVIEW_URL = `${BILLING_CONFIGURATIONS_URL}/overview`;
+
+/** A filter the user left on "All" must not reach the API as a value. */
+const overviewFilterParam = (value) =>
+  value && value !== "ALL" ? String(value) : undefined;
+
+/**
+ * One page of the Project Billing Setup overview.
+ *
+ * Page indexing: the API is 0-based, the UI counts from 1. This function is the
+ * only place the two conventions meet — callers pass and receive 1-based pages.
+ *
+ * Throws on failure (unlike the acquisition console's equivalent): the Overview
+ * already has a toast-and-empty-state path of its own in loadConfigurations.
+ */
+export const getBillingConfigurationsPage = async ({
+  page = 1,
+  size = 10,
+  approvalStatus = "ALL",
+  billingStatus = "ALL",
+  clientId = "ALL",
+  billingTypeId = "ALL",
+  search = "",
+  sortKey = "",
+  direction = "desc",
+} = {}) => {
+  const response = await api.get(BILLING_CONFIGURATIONS_OVERVIEW_URL, {
+    params: {
+      // Math.max guards a caller passing 0 or a negative page, which would
+      // otherwise request page=-1.
+      page: Math.max(Number(page) || 1, 1) - 1,
+      size,
+      approvalStatus: overviewFilterParam(approvalStatus),
+      billingStatus: overviewFilterParam(billingStatus),
+      clientId: overviewFilterParam(clientId),
+      billingTypeId: overviewFilterParam(billingTypeId),
+      search: search?.trim() ? search.trim() : undefined,
+      sort: sortKey || undefined,
+      direction: direction === "asc" ? "asc" : "desc",
+    },
+  });
+
+  // Tolerates the documented envelope ({ success, data: { content } }) and a
+  // bare page object, the same way the acquisition console's page loader does.
+  const body = response?.data ?? {};
+  const pageData = body?.data ?? body ?? {};
+  const content = Array.isArray(pageData?.content) ? pageData.content : [];
+
+  const size0 = Number(pageData?.size) || size;
+  const totalElements = Number(pageData?.totalElements) || 0;
+  const totalPages =
+    Number(pageData?.totalPages) || (size0 > 0 ? Math.ceil(totalElements / size0) : 0);
+
+  return {
+    configurations: content.map(normalizeBillingConfiguration),
+    pagination: {
+      // Normalised to 1-based regardless of which convention the server reports.
+      page: Number.isFinite(Number(pageData?.page)) ? Number(pageData.page) + 1 : page,
+      size: size0,
+      totalElements,
+      // At least one page, so the pager never renders "Page 1 of 0".
+      totalPages: Math.max(totalPages, 1),
+    },
+  };
+};
+
+const EMPTY_OVERVIEW_STATS = {
+  total: 0,
+  DRAFT: 0,
+  PENDING_APPROVAL: 0,
+  APPROVED: 0,
+  REJECTED: 0,
+  ACTIVE: 0,
+  INACTIVE: 0,
+  EXPIRED: 0,
+  enterprise: 0,
+  standalone: 0,
+  expenseBilling: 0,
+  clients: 0,
+  billingTypes: [],
+  clientOptions: [],
+  billingTypeOptions: [],
+};
+
+/**
+ * The Overview's KPI counts and filter options over every configuration — the
+ * numbers a single page can no longer supply. Keyed by the same status names the
+ * page's tiles and tabs already use, so the UI reads stats[key] as before.
+ */
+export const getBillingConfigurationOverviewStats = async () => {
+  const response = await api.get(`${BILLING_CONFIGURATIONS_OVERVIEW_URL}/stats`);
+  const stats = unwrapData(response);
+  if (!stats || typeof stats !== "object") return { ...EMPTY_OVERVIEW_STATS };
+
+  const count = (value) => Number(value) || 0;
+  const billingTypes = Array.isArray(stats.billingTypes) ? stats.billingTypes : [];
+  const clientOptions = Array.isArray(stats.clientOptions) ? stats.clientOptions : [];
+
+  return {
+    total: count(stats.total),
+    DRAFT: count(stats.draft),
+    PENDING_APPROVAL: count(stats.pendingApproval),
+    APPROVED: count(stats.approved),
+    REJECTED: count(stats.rejected),
+    ACTIVE: count(stats.active),
+    INACTIVE: count(stats.inactive),
+    EXPIRED: count(stats.expired),
+    enterprise: count(stats.projectBased),
+    standalone: count(stats.standalone),
+    expenseBilling: count(stats.expenseBillingEligible),
+    clients: count(stats.clients),
+    // Billing mix, highest first — the backend already orders it.
+    billingTypes: billingTypes
+      .filter((type) => type?.billingTypeName)
+      .map((type) => ({ name: type.billingTypeName, count: count(type.count) })),
+    // Dropdown options, as { value, label } for ARFilterSelect. These are ids,
+    // not names: the API filters on billingTypeId / clientId.
+    clientOptions: clientOptions
+      .filter((client) => client?.clientId)
+      .map((client) => ({ value: String(client.clientId), label: client.clientName || "—" })),
+    billingTypeOptions: billingTypes
+      .filter((type) => type?.billingTypeId)
+      .map((type) => ({ value: String(type.billingTypeId), label: type.billingTypeName }))
+      .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base", numeric: true })),
+  };
+};
+
 // Flat BillingConfigurationResponseDto -> its canonical project (plus
 // clientId for resolution). id/value are cleared: on this DTO they are the
 // configuration's own identifiers, never a project id.
@@ -2391,13 +2534,28 @@ export const buildBillingConfigurationRequestPayload = (wizardPayload = {}) => {
   const currencyId =
     wizardPayload.currencyId || projectInfo.currencyId || billingConfig.currencyId || null;
 
+  // For RECURRING the recurring window IS the configuration's effective window —
+  // the user only ever edits recurringStartDate/recurringEndDate (those are the
+  // fields labelled "Effective From"/"Effective To" in the Recurring form), and
+  // they are the same dates loadSchedulePreview sends to preview-schedule.
+  // billingConfig.effectiveFrom/To are not touched by that form, so without this
+  // the parent record keeps a stale window while the recurring child holds the
+  // real one — and the backend rejects the parent PUT with "Effective To date
+  // cannot be after Project End Date" for a window the user never set.
+  const recurringConfig =
+    (billingConfig.billingType || wizardPayload.billingType) === "RECURRING"
+      ? billingConfig.recurring || {}
+      : {};
+
   const effectiveFrom = toLocalDateString(
-    billingConfig.effectiveFrom ||
+    recurringConfig.recurringStartDate ||
+      billingConfig.effectiveFrom ||
       wizardPayload.effectiveFrom ||
       projectInfo.startDate,
   );
   const effectiveTo = toLocalDateString(
-    billingConfig.effectiveTo ||
+    recurringConfig.recurringEndDate ||
+      billingConfig.effectiveTo ||
       wizardPayload.effectiveTo ||
       projectInfo.endDate,
   );
@@ -2607,6 +2765,11 @@ const saveTmRateCards = async (payload, billingConfigurationId) => {
       : await createTmRateCard(billingConfigurationId, request.payload);
     const savedId = getTmRateCardId(saved) || matchingExisting?.rateCardId;
     if (savedId) touchedIds.add(String(savedId));
+    // Editing a rate card is a close-and-replace on the server: the row we just updated is retired and
+    // the response carries a NEW rateCardId. The retired id is still in existingCards, so without this
+    // it looks "untouched" and the cleanup below deletes it — which used to take the replacement with
+    // it and leave the configuration with no rate card at all.
+    if (matchingExisting?.rateCardId) touchedIds.add(String(matchingExisting.rateCardId));
 
     if (pricingModel === "STANDARD" && savedId && Array.isArray(timeAndMaterial.discountPeriods)) {
       await syncStandardRateDiscounts(savedId, timeAndMaterial.discountPeriods, configCurrency, { roleName: "Standard Rate" });

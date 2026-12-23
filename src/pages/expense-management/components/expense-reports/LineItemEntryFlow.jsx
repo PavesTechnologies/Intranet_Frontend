@@ -35,7 +35,7 @@ import { expenseDateError, expenseDateHint, useExpenseDateRange } from "@/pages/
 import { toIsoDate } from "@/pages/expense-management/pages/reports/reportUtils";
 import CurrencyConversionCard from "@/pages/expense-management/components/expense-reports/CurrencyConversionCard";
 import LivePolicyWarnings, { usePolicyPreview } from "@/pages/expense-management/components/expense-reports/LivePolicyWarnings";
-import PaymentMethodField from "@/pages/expense-management/components/expense-reports/CorporateCardField";
+import PaymentMethodField, { companyCardMissingError, withCardSkipReason } from "@/pages/expense-management/components/expense-reports/CorporateCardField";
 import { RECEIPT_ACCEPT, RECEIPT_EXTENSIONS, RECEIPT_TYPES_LABEL } from "@/pages/expense-management/components/common/receiptFileTypes";
 
 const MAX_RECEIPTS = 10;
@@ -258,6 +258,7 @@ export default function LineItemEntryFlow({
     clientId: "",
     allocationReason: "",
     employeePaymentMethod: "",
+    cardSkipReason: "",
     corporateCardId: "",
     projectId: "",
     ocrReceiptId: null,
@@ -463,6 +464,7 @@ export default function LineItemEntryFlow({
       clientId: report?.clientId || "",
       allocationReason: "",
       employeePaymentMethod: "",
+      cardSkipReason: "",
       corporateCardId: "",
       projectId: report?.projectId || "",
       ocrReceiptId: receiptId,
@@ -675,6 +677,9 @@ export default function LineItemEntryFlow({
 
   // Live policy check on the scanned values before they are confirmed. The scanned receipt counts as attached.
   const [ocrDescriptionTouched, setOcrDescriptionTouched] = useState(false);
+  // True while a company card was usable on the expense date but another payment method is chosen.
+  const [ocrNeedsCardSkipReason, setOcrNeedsCardSkipReason] = useState(false);
+  const [ocrUsableCardCount, setOcrUsableCardCount] = useState(null);
   useEffect(() => {
     setOcrDescriptionTouched(false);
   }, [ocrReviewData.ocrReceiptId]);
@@ -737,7 +742,10 @@ export default function LineItemEntryFlow({
     if (!ocrReviewData.employeePaymentMethod) errors.employeePaymentMethod = "Choose how you paid for this expense.";
     // A company-card expense must name a card the employee held on the expense date (the server checks the same).
     if (ocrReviewData.employeePaymentMethod === "COMPANY_CARD" && !ocrReviewData.corporateCardId) {
-      errors.corporateCardId = "Choose the company card you used. Only cards assigned to you on the expense date can be used.";
+      errors.corporateCardId = companyCardMissingError(ocrUsableCardCount);
+    }
+    if (ocrNeedsCardSkipReason && !(ocrReviewData.cardSkipReason || "").trim()) {
+      errors.cardSkipReason = "A company card was issued to you for this date. Say why you paid another way.";
     }
     if (!ocrReviewData.costCenterId) errors.costCenterId = "Cost center is required.";
     const expenseDateProblem = expenseDateError(ocrReviewData.expenseDate, dateRange);
@@ -771,7 +779,8 @@ export default function LineItemEntryFlow({
       categoryId: ocrReviewData.categoryId,
       expenseDate: ocrReviewData.expenseDate,
       merchantName: ocrReviewData.merchantName.trim(),
-      description: ocrReviewData.description ? ocrReviewData.description.trim() : "",
+      // The reason for not using the company card has no column of its own: it leads the description.
+      description: withCardSkipReason(ocrReviewData.description, ocrNeedsCardSkipReason ? ocrReviewData.cardSkipReason : ""),
       amount: Number(ocrReviewData.amount),
       currencyId: ocrReviewData.currencyId,
       ...taxRequestFieldsForConfirm(ocrReviewData.tax, ocrTaxPreview),
@@ -1192,10 +1201,22 @@ export default function LineItemEntryFlow({
                       expenseDate={ocrReviewData.expenseDate}
                       method={ocrReviewData.employeePaymentMethod}
                       cardId={ocrReviewData.corporateCardId}
+                      amount={ocrReviewData.amount}
+                      amountCurrencyCode={currencyOptions.find((o) => o.value === ocrReviewData.currencyId)?.code || ""}
                       methodError={ocrReviewErrors.employeePaymentMethod}
                       cardError={ocrReviewErrors.corporateCardId}
+                      skipReason={ocrReviewData.cardSkipReason}
+                      onSkipReasonChange={(value) => handleOcrSelectChange("cardSkipReason", value)}
+                      skipReasonError={ocrReviewErrors.cardSkipReason}
+                      onNeedsSkipReasonChange={setOcrNeedsCardSkipReason}
+                      onUsableCountChange={setOcrUsableCardCount}
                       disabled={ocrSubmitting}
-                      onChange={({ method, cardId }) => {
+                      onChange={({ method, cardId, card }) => {
+                        // A newly chosen card brings its cost center (named: home; pooled: its own, else the trip's). Editable.
+                        const cardCostCenterId = card?.defaultCostCenter?.costCenterId;
+                        if (cardCostCenterId && cardId !== ocrReviewData.corporateCardId) {
+                          handleOcrSelectChange("costCenterId", cardCostCenterId);
+                        }
                         handleOcrSelectChange("employeePaymentMethod", method);
                         handleOcrSelectChange("corporateCardId", cardId);
                       }}

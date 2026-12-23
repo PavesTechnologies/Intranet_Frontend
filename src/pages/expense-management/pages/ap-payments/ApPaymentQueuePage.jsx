@@ -1,9 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Banknote, Clock, Eye, Inbox, Wallet } from "lucide-react";
+import { AlertTriangle, Banknote, Clock, Eye, Inbox } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
-import PageHeader from "@/components/ui/PageHeader";
 import Button from "@/components/Button/Button";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import TableFilterBar, {
@@ -25,6 +24,8 @@ import RowActionButton, { RowActions } from "../../approval-engine/components/Ro
 import { supplementaryPaymentService, unwrapList } from "@/pages/expense-management/api/supplementaryClaimApi";
 import SupplementaryAmount from "../supplementary/SupplementaryPaymentAmount";
 import RecordSupplementaryPaymentModal from "../supplementary/RecordSupplementaryPaymentModal";
+import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
+import ApPaymentsGuide from "./ApPaymentsGuide";
 
 // Each status is read in one batch so filters, sorting and the figures cover every payment, not just one page.
 const FETCH_SIZE = 500;
@@ -209,6 +210,11 @@ function Waiting({ since }) {
 export default function ApPaymentQueuePage() {
   // ?tab=, ?type= and ?pay=<paymentId> come from notifications and the old supplementary-payments address.
   const [searchParams] = useSearchParams();
+  // "How it works" (the default) or "Payments" (the data). A link that opens a tab, a type or a claim to pay opens the data.
+  const deepLinked = ["tab", "type", "pay"].some((key) => searchParams.get(key));
+  // A link to a record opens the data, but "How it works" can still be chosen (it is then kept in the URL).
+  const [view, setView] = usePageView(deepLinked ? PAGE_VIEWS.DATA : PAGE_VIEWS.GUIDE);
+  const showGuide = view === PAGE_VIEWS.GUIDE;
   const [activeTab, setActiveTab] = useState(() => (["ALL", "TO_PAY", "PAID", "FAILED"].includes(searchParams.get("tab")) ? searchParams.get("tab") : "ALL"));
   const [page, setPage] = useState(0);
   const [reviewingReport, setReviewingReport] = useState(null);
@@ -358,14 +364,22 @@ export default function ApPaymentQueuePage() {
 
 
   return (
-    <div className="space-y-4 p-4 sm:p-6">
+    <div className="space-y-3">
       <Breadcrumb items={[{ label: "Expense Management", to: "/expense-management/dashboard" }, { label: "AP Payments" }]} />
 
-      <PageHeader
-        icon={Wallet}
-        title="AP Payments"
-        subtitle="Employee reimbursements for approved claims."
-      />
+      {/* Page header: the same frame as My Expenses. */}
+      <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold text-[#0a174e]">AP Payments</h1>
+          <p className="mt-0.5 text-xs text-gray-500">Employee reimbursements for approved claims.</p>
+        </div>
+        <PageViewToggle view={showGuide ? PAGE_VIEWS.GUIDE : PAGE_VIEWS.DATA} onChange={setView} dataLabel="Payments" />
+      </div>
+
+      {showGuide ? (
+        <ApPaymentsGuide onOpenPayments={() => setView(PAGE_VIEWS.DATA)} />
+      ) : (
+      <>
 
       {/* Counts that tally: Total = Pending + Handoff (failed) + Paid, each the same rows as its tab; amount underneath. */}
       <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-100 shadow-sm xl:grid-cols-4 [&>*]:bg-white" data-ap-kpis>
@@ -575,6 +589,8 @@ export default function ApPaymentQueuePage() {
           </div>
         )}
       </section>
+      </>
+      )}
 
       <RecordSupplementaryPaymentModal
         payment={payingSupp}

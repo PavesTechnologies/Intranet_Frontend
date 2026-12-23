@@ -35,6 +35,8 @@ export default function SettleBalancePanel({
   advanceNumber,
   onSettled,
   linkedReports = [],
+  // A trip that has a company card is cleared only by salary deduction: carry-forward is not offered.
+  salaryOnly = false,
 }) {
   const openReports = openLinkedReports(linkedReports);
   const heldForExpenses = openReports.reduce((t, r) => t + Number(r.claimedAmount || 0), 0);
@@ -53,7 +55,10 @@ export default function SettleBalancePanel({
       ? SETTLE_OPTION.DEFER
       : lock.kind === SETTLEMENT_LOCK.SALARY
         ? SETTLE_OPTION.SALARY
-        : option;
+        : salaryOnly
+          ? SETTLE_OPTION.SALARY
+          : option;
+  const options = salaryOnly ? OPTIONS.filter((o) => o.value === SETTLE_OPTION.SALARY) : OPTIONS;
 
   const formatMoney = (amount) =>
     `${currencyCode || "INR"} ${Number(amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -106,8 +111,8 @@ export default function SettleBalancePanel({
         <div className="space-y-2">
           <p className="text-xs font-semibold text-gray-800">Choose how it is cleared</p>
           <div className="grid grid-cols-1 gap-2 md:grid-cols-2" role="radiogroup" aria-label="Settlement option">
-            {OPTIONS.map((opt) => {
-              const selected = option === opt.value;
+            {options.map((opt) => {
+              const selected = effectiveOption === opt.value;
               return (
                 <label
                   key={opt.value}

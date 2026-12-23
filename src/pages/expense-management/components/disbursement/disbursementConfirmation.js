@@ -84,7 +84,7 @@ export const validateDisbursementConfirmation = (values) => {
       errors.transferDate = "Enter the payment date.";
     }
     if (!values.transferDetails.trim()) {
-      errors.transferDetails = "Enter the company card used (card name or last four digits).";
+      errors.transferDetails = "Enter the company card used (card nickname or last four digits).";
     }
   }
 

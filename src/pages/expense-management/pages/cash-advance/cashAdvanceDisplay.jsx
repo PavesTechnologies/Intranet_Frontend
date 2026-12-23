@@ -180,6 +180,11 @@ export const getStatusBadge = (status) => {
       return <span className="inline-flex items-center justify-center whitespace-nowrap px-2.5 py-1 text-[11px] font-semibold leading-none rounded-full bg-rose-50 text-rose-700 border border-rose-200">Overdue</span>;
     case "CANCELLED":
       return <span className="inline-flex items-center justify-center whitespace-nowrap px-2.5 py-1 text-[11px] font-semibold leading-none rounded-full bg-slate-100 text-slate-600 border border-slate-300">Cancelled</span>;
+    // Corporate card requests (a cash advance of type Corporate Card: a card is issued instead of money).
+    case "CARD_REQUESTED":
+      return <span className="inline-flex items-center justify-center whitespace-nowrap px-2.5 py-1 text-[11px] font-semibold leading-none rounded-full bg-amber-50 text-amber-700 border border-amber-200">Card Requested</span>;
+    case "CARD_ISSUED":
+      return <span className="inline-flex items-center justify-center whitespace-nowrap px-2.5 py-1 text-[11px] font-semibold leading-none rounded-full bg-violet-50 text-violet-700 border border-violet-200">Card Issued</span>;
     default:
       return <span className="inline-flex items-center justify-center whitespace-nowrap px-2.5 py-1 text-[11px] font-semibold leading-none rounded-full bg-gray-100 text-gray-600">{status || "Unknown"}</span>;
   }
