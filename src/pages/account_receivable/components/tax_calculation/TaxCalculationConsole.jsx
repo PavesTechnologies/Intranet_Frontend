@@ -123,7 +123,18 @@ export default function TaxCalculationConsole() {
         }
       }
     },
-    [currentPage, stage, appliedSearch, filters, sortConfig]
+    // The individual filters, not the filters object: filters.search changes on
+    // every keystroke, and only the debounced appliedSearch may trigger a query.
+    [
+      currentPage,
+      stage,
+      appliedSearch,
+      filters.client,
+      filters.billingType,
+      filters.taxRegion,
+      filters.month,
+      sortConfig,
+    ]
   );
 
   useEffect(() => {
@@ -145,7 +156,8 @@ export default function TaxCalculationConsole() {
   };
 
   const changeFilter = (key, value) => {
-    setFilters((prev) => ({ ...prev, [key]: value }));
+    // Same value: keep the same object, so nothing refetches.
+    setFilters((prev) => (prev[key] === value ? prev : { ...prev, [key]: value }));
     setCurrentPage(1);
   };
 

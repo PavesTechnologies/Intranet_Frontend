@@ -235,8 +235,11 @@ export default function BillingTaxPipeline({
         <div className="min-w-[220px] flex-1 lg:max-w-sm">
           <SearchInput
             value={searchQuery}
+            // No onSearch: the console already debounces the search before it
+            // queries. SearchInput re-runs its timer whenever onSearch changes,
+            // and an inline one changes every render, so passing it here kept
+            // re-setting the filter and refetching the pipeline in a loop.
             onChange={(e) => setFilter("search")(e.target.value)}
-            onSearch={(val) => setFilter("search")(val)}
             placeholder="Search project, client, snapshot no..."
           />
         </div>
