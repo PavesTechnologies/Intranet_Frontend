@@ -12,7 +12,7 @@ vi.mock("@/pages/expense-management/api/expenseReportsApi", () => ({
   },
 }));
 
-import TaxBreakdownPanel, { emptyTaxValue, scannedTaxOption, taxValueFromOcr, zeroRatedOption } from "../TaxBreakdownPanel";
+import TaxBreakdownPanel, { emptyTaxValue, scannedTaxOption, taxRequestFieldsForConfirm, taxValueFromOcr, zeroRatedOption } from "../TaxBreakdownPanel";
 import PolicyStatusBadge, { policyReasonSummary } from "../PolicyStatusBadge";
 
 function Harness({ initial, onValue }) {
@@ -43,6 +43,20 @@ describe("scanned bill tax: read from the bill, never assumed", () => {
     render(<Harness initial={taxValueFromOcr(null)} onValue={(v) => (latest = v)} />);
     await waitFor(() => expect(latest.taxCodeId).toBe("exempt"));
     expect(screen.getByText(/scanned bill shows no tax/i)).toBeInTheDocument();
+  });
+
+  it("never sends the category's assumed tax for a scanned bill saved before its code settled", () => {
+    const categoryPreview = { taxCodeId: "gst12", taxAmount: 133.92 };
+    // saved before the codes loaded: no figure, the server takes the bill's own tax
+    expect(taxRequestFieldsForConfirm(taxValueFromOcr(null), categoryPreview)).toMatchObject({ taxCodeId: null, taxAmount: null });
+    // Exempt picked, preview still the category's
+    expect(taxRequestFieldsForConfirm({ ...taxValueFromOcr(null), taxCodeId: "exempt" }, categoryPreview)).toMatchObject({ taxCodeId: "exempt", taxAmount: null });
+    // settled: the chosen code's own calculation
+    expect(taxRequestFieldsForConfirm({ ...taxValueFromOcr(null), taxCodeId: "exempt" }, { taxCodeId: "exempt", taxAmount: 0 })).toMatchObject({ taxAmount: 0 });
+    // the bill's tax is always sent as read
+    expect(taxRequestFieldsForConfirm(taxValueFromOcr("17.00"), categoryPreview)).toMatchObject({ taxAmount: 17 });
+    // a manual entry still sends the calculation
+    expect(taxRequestFieldsForConfirm({ ...emptyTaxValue }, categoryPreview)).toMatchObject({ taxAmount: 133.92 });
   });
 
   it("keeps the category default for a manual entry", async () => {

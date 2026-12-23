@@ -79,7 +79,12 @@ export const taxRequestFields = (value, preview) => {
  */
 export const taxRequestFieldsForConfirm = (value, preview) => {
   const fields = taxRequestFields(value, preview);
-  return fields.taxAmount == null ? { ...fields, taxAmount: preview ? Number(preview.taxAmount) : 0 } : fields;
+  if (fields.taxAmount != null) return fields;
+  // A scanned bill's tax is what the bill shows. Until the code is settled (saved before the codes loaded)
+  // or while the preview is still for another code, the preview is the category's assumed rate: send no
+  // figure, and the server takes the bill's own tax (none -> 0%).
+  if (value.fromScan && (!value.taxCodeId || preview?.taxCodeId !== value.taxCodeId)) return { ...fields, taxAmount: null };
+  return { ...fields, taxAmount: preview ? Number(preview.taxAmount) : 0 };
 };
 
 /** Blocking errors (design §22): negative tax, tax above amount, missing reason. */
