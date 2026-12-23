@@ -22,8 +22,8 @@ import Layout from "./components/Layout/Layout";
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Calendar = lazy(() => import("./pages/Calendar"));
 
-// Finance Management (Application Switcher landing page)
-const FinanceDashboard = lazy(() => import("./pages/finance/FinanceDashboard"));
+// Finance Management landing page: the unified Financial Overview (AR + AP + Expenses) — frontend sample data only
+const FinancialOverview = lazy(() => import("./pages/finance/overview/FinancialOverview"));
 import { FINANCE_ALL_ROLES, AR_MAKER_ROLES, AR_CHECKER_ROLES, AR_ALL_ROLES, AR_FINANCE_ROLES, XMS_APPROVALS_PAGE_ROLES } from "./config/sidebarConfig";
 
 // Accounts Payable
@@ -590,15 +590,17 @@ const AppRoutes = () => {
           {/* Main */}
           <Route path="/dashboard" element={<Dashboard />} />
 
-          {/* Finance Management landing page — reached via the Application Switcher */}
+          {/* Finance Management landing page (Application Switcher): the Financial Overview dashboard */}
           <Route
             path="/finance/dashboard"
             element={
               <ProtectedRoute allowedRoles={FINANCE_ALL_ROLES}>
-                <FinanceDashboard />
+                <FinancialOverview />
               </ProtectedRoute>
             }
           />
+          {/* Old address of the Financial Overview — kept so saved links still work */}
+          <Route path="/finance/overview" element={<Navigate to="/finance/dashboard" replace />} />
 
           {/* Accounts Payable — page skeletons only, business logic lands in later phases */}
           {/* Module root has no page: send it to the dashboard, whose own ProtectedRoute
