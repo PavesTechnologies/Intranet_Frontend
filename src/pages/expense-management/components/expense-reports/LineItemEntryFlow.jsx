@@ -454,7 +454,8 @@ export default function LineItemEntryFlow({
       description: "",
       amount: amountNum <= 0 ? "" : amountNum.toFixed(2),
       currencyId: currencyIdVal,
-      // The receipt's GST is the entered side; the server compares it with the tax code.
+      // The receipt's GST is the entered side. The tax code is read off the bill: 0% when it shows no tax,
+      // never the category's default rate by assumption.
       tax: taxValueFromOcr(taxNum > 0 ? taxNum.toFixed(2) : null),
       ocrTaxAmount: taxNum > 0 ? taxNum : null,
       costCenterId: report?.costCenterId || "",

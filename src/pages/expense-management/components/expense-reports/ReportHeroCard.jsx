@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { BadgeCheck, Briefcase, CalendarDays, Check, Copy, FilePen, FileText, Landmark, Plane, ShieldCheck, UserCheck, XCircle } from "lucide-react";
+import { BadgeCheck, Briefcase, CalendarDays, Check, Copy, FilePen, FilePlus2, FileText, Landmark, Plane, ShieldCheck, UserCheck, XCircle } from "lucide-react";
 import { JOURNEY_STEPS, TONE_CLASSES, reportJourney } from "./reportJourney";
+import { supplementaryMilestone } from "@/pages/expense-management/pages/supplementary/reportSupplementary";
 
 // The top of an expense report: what it is, where it is now in plain words, how much it is for, and the five steps
 // every report goes through with the date each one happened. Status words come from reportJourney, the same helper
@@ -48,8 +49,9 @@ function Fact({ icon: Icon, label, value }) {
   );
 }
 
-/** Five steps, done / current / to come, each with the date it happened when the report carries one. */
-function Tracker({ journey, report }) {
+/** Five steps, done / current / to come, each with the date it happened when the report carries one; plus a sixth,
+ *  "Supplementary", when late bills were claimed on the report. */
+function Tracker({ journey, report, supplementary = null }) {
   const paidOn = report.paymentConfirmation?.paymentDate || report.paymentConfirmation?.confirmedAt;
   // Dates the report response carries for each step; Finance's own date is not on the report, so approval covers it.
   const dates = [report.createdAt, report.submittedAt, report.approvedAt, report.approvedAt, paidOn || report.closedAt];
@@ -57,7 +59,7 @@ function Tracker({ journey, report }) {
   const finished = current === JOURNEY_STEPS.length - 1;
 
   return (
-    <ol className="grid grid-cols-5 gap-1" data-report-tracker aria-label="Report progress">
+    <ol className={`grid gap-1 ${supplementary ? "grid-cols-6" : "grid-cols-5"}`} data-report-tracker aria-label="Report progress">
       {JOURNEY_STEPS.map((label, i) => {
         const Icon = STEP_ICONS[i];
         const done = i < current || (finished && i === current);
@@ -66,10 +68,12 @@ function Tracker({ journey, report }) {
         const date = done || isCurrent ? fmtDate(dates[i]) : null;
         return (
           <li key={label} data-step={label} aria-current={isCurrent ? "step" : undefined} className="relative flex flex-col items-center text-center">
-            {i < JOURNEY_STEPS.length - 1 && (
+            {(i < JOURNEY_STEPS.length - 1 || supplementary) && (
               <span
                 aria-hidden="true"
-                className={`absolute left-1/2 top-[18px] h-0.5 w-full ${i < current ? "bg-emerald-400" : "bg-slate-200"}`}
+                className={`absolute left-1/2 top-[18px] h-0.5 w-full ${
+                  i === JOURNEY_STEPS.length - 1 ? (finished ? "bg-violet-300" : "bg-slate-200")
+                    : i < current || (finished && i === current) ? "bg-emerald-400" : "bg-slate-200"}`}
               />
             )}
             <span
@@ -92,11 +96,34 @@ function Tracker({ journey, report }) {
           </li>
         );
       })}
+      {supplementary && <SupplementaryStep step={supplementary} />}
     </ol>
   );
 }
 
-export default function ReportHeroCard({ report, statusPill, actions, deadline, children }) {
+/** The milestone after Done: where the report's supplementary (late-bill) claims are. */
+function SupplementaryStep({ step }) {
+  const done = step.state === "done";
+  const stopped = step.state === "stopped";
+  const date = fmtDate(step.date);
+  return (
+    <li data-step="Supplementary" data-supplementary-state={step.state} aria-current={step.state === "current" ? "step" : undefined}
+      className="relative flex flex-col items-center text-center">
+      <span
+        className={`relative z-10 flex h-9 w-9 items-center justify-center rounded-full ring-4 ring-white ${
+          stopped ? "bg-rose-500 text-white" : done ? "bg-violet-500 text-white" : "bg-violet-600 text-white shadow-[0_0_0_4px_rgba(124,58,237,0.15)]"
+        }`}
+      >
+        {stopped ? <XCircle size={16} aria-hidden="true" /> : done ? <Check size={16} aria-hidden="true" /> : <FilePlus2 size={16} aria-hidden="true" />}
+      </span>
+      <p className="mt-2 text-xs font-semibold text-violet-800">Supplementary</p>
+      <p className={`text-[11px] ${stopped ? "text-rose-600" : "font-medium text-violet-700"}`}>{step.caption}</p>
+      {date && <p className="mt-0.5 text-[11px] font-medium tabular-nums text-violet-700">{date}</p>}
+    </li>
+  );
+}
+
+export default function ReportHeroCard({ report, statusPill, actions, deadline, supplementaryClaims = [], children }) {
   const [copied, setCopied] = useState(false);
   const journey = reportJourney(report);
   const currency = report.baseCurrencyCode || report.currencyCode;
@@ -176,7 +203,7 @@ export default function ReportHeroCard({ report, statusPill, actions, deadline, 
         </div>
 
         <div className="mt-6 rounded-2xl bg-slate-50/80 px-2 py-4 sm:px-4">
-          <Tracker journey={journey} report={report} />
+          <Tracker journey={journey} report={report} supplementary={supplementaryMilestone(supplementaryClaims)} />
         </div>
       </div>
     </section>

@@ -1096,6 +1096,7 @@ export default function ExpenseReportDetailPage() {
         <div className="lg:col-span-2 space-y-4">
           {/* Report header: status in plain words, total, actions, key facts and progress */}
           <ReportHeroCard
+            supplementaryClaims={suppClaims}
             report={{ ...report, totalAmount: lineItems.length ? lineItems.reduce((sum, li) => sum + (Number(li.baseAmount) || 0), 0) : report.totalAmount, lineItemCount: lineItems.length, supplementaryAmount: suppAmount, supplementaryCount: supplementaryCount(suppClaims) }}
             statusPill={
               <ApprovalStatusPill

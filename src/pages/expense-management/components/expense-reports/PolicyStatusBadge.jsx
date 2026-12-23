@@ -29,6 +29,24 @@ export function derivePolicyStatus(lineStatus, policyWarnings) {
   return { status, warnings: [...blocking, ...warning, ...explained], blocking, warning, explained };
 }
 
+/** A few words for the line-item table, so a Blocked / Warning badge always says why. */
+const RULE_SHORT_LABEL = {
+  RECEIPT_REQUIRED: "Receipt missing",
+  AMOUNT_LIMIT: "Over the limit",
+  BACKDATED_DAYS: "Expense too old",
+  MISSING_DESCRIPTION: "Description needed",
+  DUPLICATE_EXPENSE: "Possible duplicate",
+  CROSS_EMPLOYEE_DUPLICATE_EXPENSE: "Claimed by someone else",
+};
+
+export function policyReasonSummary(warnings = []) {
+  const open = warnings.filter((w) => !isJustified(w));
+  if (open.length === 0) return "";
+  const first = open[0];
+  const label = RULE_SHORT_LABEL[(first.ruleType || "").toUpperCase()] || first.message || "Policy rule";
+  return open.length > 1 ? `${label} +${open.length - 1} more` : label;
+}
+
 const STATUS_META = {
   BLOCKED: {
     emoji: "🔴",
@@ -160,7 +178,7 @@ function ViolationRow({ warning, audience = "employee" }) {
 
 const BANNER_TEXT = {
   employee: {
-    BLOCKED: "This is over policy. You'll be asked to explain why when you submit; your approver and Finance decide whether to accept it.",
+    BLOCKED: "This line breaks the policy rule above. Fix it, or explain why when you submit; your approver and Finance decide whether to accept it.",
     WARNING: "This exceeds the recommended limit. You can still save and submit; you'll be asked to explain it when you submit.",
     JUSTIFIED: "Explained. Your approver and Finance will see your justification when they review this line item.",
   },
@@ -209,6 +227,7 @@ export default function PolicyStatusBadge({ lineStatus, policyWarnings, audience
   const { status, warnings } = derivePolicyStatus(lineStatus, policyWarnings);
   const meta = STATUS_META[status];
   const hasDetails = warnings.length > 0;
+  const reason = status === "BLOCKED" || status === "WARNING" ? policyReasonSummary(warnings) : "";
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
 
@@ -234,6 +253,16 @@ export default function PolicyStatusBadge({ lineStatus, policyWarnings, audience
         <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
         {meta.label}
       </button>
+      {reason && (
+        <button
+          type="button"
+          onClick={() => setOpen((prev) => !prev)}
+          className={`mt-0.5 block max-w-[9rem] truncate text-[11px] font-medium underline decoration-dotted underline-offset-2 ${meta.text}`}
+          title={reason}
+        >
+          {reason}
+        </button>
+      )}
 
       {open && hasDetails && (
         <div className="absolute right-0 top-full z-50 mt-1.5 w-72 rounded-xl border border-gray-200 bg-white p-3 text-left shadow-2xl">

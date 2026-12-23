@@ -12,7 +12,7 @@ import { taxService } from "@/pages/expense-management/api/expenseReportsApi";
  * Use the helpers below to build the initial value, the request fields and the validation.
  */
 
-export const emptyTaxValue = { taxCodeId: null, override: false, enteredTax: "", overrideReason: "" };
+export const emptyTaxValue = { taxCodeId: null, override: false, enteredTax: "", overrideReason: "", fromScan: false };
 
 /** Value for editing a saved line. Legacy lines start on the calculation (recalculated on save, per the tax design). */
 export const taxValueFromLine = (line) => {
@@ -26,9 +26,40 @@ export const taxValueFromLine = (line) => {
   };
 };
 
-/** Value pre-filled from OCR: the receipt's tax is the entered side and is compared with the code. */
+/**
+ * Value pre-filled from OCR: the receipt's tax is the entered side and is compared with the code.
+ * `fromScan`: the tax code is taken from the bill, never assumed (see scannedTaxOption).
+ */
 export const taxValueFromOcr = (ocrTax) =>
-  Number(ocrTax) > 0 ? { ...emptyTaxValue, override: true, enteredTax: String(ocrTax) } : { ...emptyTaxValue };
+  Number(ocrTax) > 0
+    ? { ...emptyTaxValue, override: true, enteredTax: String(ocrTax), fromScan: true }
+    : { ...emptyTaxValue, fromScan: true };
+
+/** The zero-rated code among the applicable options ("EXEMPT" / Nil rated), if the master has one. */
+export const zeroRatedOption = (options = []) =>
+  options.find((o) => String(o.taxType || "").toUpperCase() === "EXEMPT") ||
+  options.find((o) => Number(o.ratePercent) === 0) ||
+  null;
+
+const inclusiveTax = (amount, rate) => Math.round(((amount * rate) / (100 + rate)) * 100) / 100;
+
+/**
+ * The code for a scanned bill, from what the bill shows (same rule as the server's confirm):
+ * no tax on the bill -> the zero-rated code; tax on the bill -> the code whose rate gives that tax on
+ * this amount, the category's own code first; otherwise none (the bill's tax is kept as entered).
+ */
+export function scannedTaxOption(options = [], defaultCodeId, amount, billTax) {
+  const tax = Number(billTax) || 0;
+  if (tax <= 0) return zeroRatedOption(options);
+  const amt = Number(amount) || 0;
+  if (amt <= 0) return null;
+  const fits = options
+    .filter((o) => Number(o.ratePercent) > 0)
+    .map((o) => ({ o, diff: Math.abs(inclusiveTax(amt, Number(o.ratePercent)) - tax) }))
+    .filter(({ diff }) => diff <= 1)
+    .sort((a, b) => (a.o.taxCodeId === defaultCodeId ? 0 : 1) - (b.o.taxCodeId === defaultCodeId ? 0 : 1) || a.diff - b.diff);
+  return fits.length ? fits[0].o : null;
+}
 
 const noCodeApplies = (preview) => !!preview && !preview.taxCodeId;
 
@@ -122,6 +153,16 @@ export default function TaxBreakdownPanel({
     };
   }, [categoryId, expenseDate]);
 
+  // A scanned bill: the code comes from the bill (0% when it shows no tax), never the category's rate
+  // by assumption. Re-applied after a category change, which resets the code.
+  const zeroRated = zeroRatedOption(options);
+  const billTax = value.override && value.enteredTax !== "" ? Number(value.enteredTax) : 0;
+  const scanned = value.fromScan && !value.taxCodeId ? scannedTaxOption(options, defaultCodeId, amount, billTax) : null;
+  useEffect(() => {
+    if (scanned) set({ taxCodeId: scanned.taxCodeId });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanned?.taxCodeId]);
+
   // Server preview, debounced; stale responses are dropped.
   const enteredForPreview = value.override && value.enteredTax !== "" ? Number(value.enteredTax) : null;
   const numericAmount = Number(amount);
@@ -185,7 +226,8 @@ export default function TaxBreakdownPanel({
           disabled={disabled || options.length === 0}
           onChange={(e) => {
             const id = e.target.value || null;
-            set({ taxCodeId: id && id !== defaultCodeId ? id : null });
+            // A scanned bill keeps the exact code chosen (null would mean "decide from the bill" again).
+            set({ taxCodeId: id && (id !== defaultCodeId || value.fromScan) ? id : null });
           }}
           className="max-w-[60%] px-2 py-1 rounded-md border border-gray-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
         >
@@ -198,6 +240,13 @@ export default function TaxBreakdownPanel({
           ))}
         </select>
       </div>
+
+      {value.fromScan && !value.override && zeroRated && value.taxCodeId === zeroRated.taxCodeId && (
+        <p className="flex items-start gap-1.5 text-[11px] text-gray-500">
+          <Info size={12} className="mt-0.5 shrink-0" />
+          The scanned bill shows no tax, so {zeroRated.taxCode} is selected. Pick another code if the bill has GST.
+        </p>
+      )}
 
       {noCode && (
         <p className="flex items-start gap-1.5 text-[11px] text-gray-500">
