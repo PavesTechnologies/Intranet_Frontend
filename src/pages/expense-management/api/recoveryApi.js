@@ -45,6 +45,11 @@ export const recoveryApi = {
       .post(`/xms/finance/salary-deductions/cash-advances/${advanceId}`, { amount, payrollMonth, amountChangeReason }, json())
       .then(unwrap),
 
+  // Company card requests only: Finance bypasses (part of) the salary deduction of the spend above the card limit.
+  // amount null = everything that can be settled now. The reason is required (at least 10 characters).
+  bypassCardDeduction: (advanceId, { amount = null, reason }) =>
+    api.post(`/xms/finance/salary-deductions/cash-advances/${advanceId}/bypass`, { amount, reason }, json()).then(unwrap),
+
   retrySalaryEmail: (requestId) =>
     api.post(`/xms/finance/salary-deductions/${requestId}/retry-email`, {}, json()).then(unwrap),
 

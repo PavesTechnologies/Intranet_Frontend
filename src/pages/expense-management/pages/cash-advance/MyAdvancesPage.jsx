@@ -29,7 +29,7 @@ import ConfirmationModal from "@/components/confirmation_modal/ConfirmationModal
 import { showStatusToast } from "@/components/toastfy/toast";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
 import { corporateCardApi, formatCardDate, formatCardMoney } from "@/pages/expense-management/api/corporateCardApi";
-import { useAdvanceFigures, isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
+import { useAdvanceFigures, isPaidOut, isIssuedCardAdvance } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 import { carryForwardRequest } from "@/pages/expense-management/pages/cash-advance/carryForwardRequest";
 import { expenseReportService } from "@/pages/expense-management/api/expenseReportsApi";
 import SplitHint from "@/pages/expense-management/components/common/SplitHint";
@@ -64,10 +64,12 @@ const LINKABLE_EXPENSE_STATUSES = [
 const PAGE_SIZE = 10;
 
 // Only a disbursed advance takes expenses: the status alone (e.g. a wrongly marked OVERDUE) is not enough.
+// A company card request takes them once its card is issued (no cash is paid on it, so nothing is outstanding).
 const canSubmitLinkedExpenses = (adv) =>
-  isPaidOut(adv) &&
-  LINKABLE_EXPENSE_STATUSES.includes((adv.status || "").toUpperCase()) &&
-  Number(adv.outstandingBalance ?? 0) > 0;
+  isIssuedCardAdvance(adv) ||
+  (isPaidOut(adv) &&
+    LINKABLE_EXPENSE_STATUSES.includes((adv.status || "").toUpperCase()) &&
+    Number(adv.outstandingBalance ?? 0) > 0);
 
 /**
  * One row action icon. Every row shows the same icons in the same place; one that does not apply is greyed out and its
@@ -682,12 +684,17 @@ export default function MyAdvancesPage() {
                   const canCancel = isDraft || isSubmitted || statusUpper === "CARD_REQUESTED";
                   const canAddExpenses = canSubmitLinkedExpenses(adv);
                   const addReason = canAddExpenses
-                    ? activeLinkedReport(adv, f.reports) ? "Add expenses to the linked expense report" : "Add expenses for this advance"
-                    : !f.paidOut
+                    ? activeLinkedReport(adv, f.reports)
+                      ? "Add expenses to the linked expense report"
+                      : isIssuedCardAdvance(adv) ? "Add expenses for this company card trip" : "Add expenses for this advance"
+                    : statusUpper === "CARD_REQUESTED"
+                      ? "Available once Finance issues the card"
+                    : !f.paidOut && !f.cardDisbursed
                       ? "Available once the advance is disbursed"
                       : "Nothing left to account for on this advance";
                   const settleBy = getSettlementDueDate(adv);
-                  const card = cardByAdvance[advId];
+                  // The card from the employee's own card list, else the one the server reports on the advance.
+                  const card = cardByAdvance[advId] || adv.companyCard || null;
                   const cardTitle = card
                     ? [card.displayLabel, card.current ? `Usable from ${formatCardDate(card.assignedFrom)}` : `Returned ${formatCardDate(card.assignedTo)}`,
                       card.spendLimit != null ? `Limit ${formatCardMoney(card.spendLimit, card.limitCurrencyCode || cur)}` : "No limit set"].join(" · ")
@@ -730,11 +737,11 @@ export default function MyAdvancesPage() {
                       <td className="py-3 px-3 text-right whitespace-nowrap tabular-nums">
                         {loading ? (
                           <span className="text-gray-300">…</span>
-                        ) : !f.paidOut && card ? (
+                        ) : !f.paidOut && (card || f.cardDisbursed) ? (
                           <div className="text-right" title={cardTitle}>
                             <p className="text-[12px] font-semibold text-emerald-700">Disbursed · Corporate card</p>
                             <p className="mt-0.5 text-[11px] text-gray-400">
-                              {card.spendLimit != null ? `Limit ${formatCardMoney(card.spendLimit, card.limitCurrencyCode || cur)}` : "No limit set"}
+                              {card?.spendLimit != null ? `Limit ${formatCardMoney(card.spendLimit, card.limitCurrencyCode || cur)}` : card ? "No limit set" : "Card issued"}
                             </p>
                           </div>
                         ) : !f.paidOut ? (

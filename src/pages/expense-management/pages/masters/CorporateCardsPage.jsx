@@ -109,7 +109,8 @@ const VIEW_ALL_ROLES = [...MANAGE_ROLES, "Finance_Executive"];
 // Cancel and delete stay MANAGE_ROLES.
 const ASSIGN_ROLES = VIEW_ALL_ROLES;
 const HOTLIST_ROLES = VIEW_ALL_ROLES;
-const ADD_ROLES = VIEW_ALL_ROLES;
+// Onboarding a new card: Admin and Finance only, not Finance Executive (server: CorporateCardController.create).
+const ADD_ROLES = MANAGE_ROLES;
 
 const FILTERS = [
   { key: "ALL", label: "All" },
@@ -838,7 +839,7 @@ export default function CorporateCardsPage() {
                 {canManage
                   ? "Onboard company cards, issue them to cardholders and track what was spent."
                   : canAssign
-                    ? "Onboard, issue, return, hotlist and reactivate cards. Only Admin and Finance can cancel or delete them."
+                    ? "Issue, return, hotlist and reactivate cards. Only Admin and Finance can onboard, cancel or delete them."
                     : canViewAll
                     ? "Every company card and its cardholder. Only Admin and Finance can change cards."
                     : "The company cards issued to you. Choose one under “How did you pay?” when you add a company-card expense."}
@@ -2356,7 +2357,16 @@ function ReportCardRow({ card, rows, figures: f, actions, open, onToggle, onView
 }
 
 /** Under a card: every issue - who held it, when, their spending limit, what they spent on what (expand for each line). */
+/** Where a trip opens for Finance: a cash advance's settlement, or the Finance queue searched for the expense report. */
+const tripLinkPath = (trip) => {
+  if (!trip || trip.removed || !trip.id) return null;
+  if (trip.type === "CASH_ADVANCE") return `/expense-management/cash-advance/settlement/${trip.id}`;
+  if (trip.type === "EXPENSE_REPORT") return `/expense-management/finance?q=${encodeURIComponent(trip.reference || trip.title || "")}`;
+  return null;
+};
+
 function IssueHistory({ card, rows, figures: f, onViewSpend }) {
+  const navigate = useNavigate();
   const [open, setOpen] = useState(() => new Set());
   const toggle = (id) => setOpen((prev) => {
     const next = new Set(prev);
@@ -2400,7 +2410,15 @@ function IssueHistory({ card, rows, figures: f, onViewSpend }) {
                   </td>
                   <td className={myTd}><EmployeeCell name={r.employeeName} id={r.employeeId} /></td>
                   <td className={`${myTd} max-w-[200px]`}>
-                    {r.trip ? <p className="truncate text-indigo-700" title={tripTitle(r.trip)}>{tripTitle(r.trip)}</p> : <span className="text-gray-400">Not linked</span>}
+                    {r.trip ? (
+                      tripLinkPath(r.trip) ? (
+                        <button type="button" onClick={() => navigate(tripLinkPath(r.trip))}
+                          title={r.trip.type === "CASH_ADVANCE" ? `Open the settlement of ${tripTitle(r.trip)}` : `Open ${tripTitle(r.trip)} in Finance`}
+                          className="block max-w-full truncate text-left text-indigo-700 hover:underline focus:outline-none focus-visible:underline">
+                          {tripTitle(r.trip)}
+                        </button>
+                      ) : <p className="truncate text-indigo-700" title={tripTitle(r.trip)}>{tripTitle(r.trip)}</p>
+                    ) : <span className="text-gray-400">Not linked</span>}
                   </td>
                   <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(r.assignedFrom)}</td>
                   <td className={`${myTd} whitespace-nowrap text-gray-700`}>

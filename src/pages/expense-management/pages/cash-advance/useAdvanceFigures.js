@@ -14,6 +14,66 @@ const NOT_PAID_OUT = [
 const NOT_LIVE = ["DRAFT", "REJECTED", "CANCELLED"];
 
 /**
+ * A company card request (a cash advance of type CORPORATE_CARD) whose card Finance has issued. No cash is paid on it,
+ * yet it takes the trip's expense report: that report is what the issued card is charged on.
+ */
+export const isIssuedCardAdvance = (advance) =>
+  String(advance?.requestType || "").toUpperCase() === "CORPORATE_CARD" &&
+  String(advance?.status || "").toUpperCase() === "CARD_ISSUED";
+
+/**
+ * The company card Finance gave for this advance's trip ({@code companyCard} on the advance, from the server), or null.
+ */
+export const companyCardOf = (advance) => advance?.companyCard || null;
+
+/**
+ * True when the advance's money went out on a company card instead of cash: Finance gave a card for its trip, or it is a
+ * company card request whose card was issued. Giving the card is the disbursement, so such an advance is never shown as
+ * "Not disbursed" and is not paid again in cash. No cash is owed back on it (card spend is settled on the card).
+ */
+export const isCardDisbursed = (advance) => {
+  if (!advance || isPaidOut(advance)) return false;
+  if (companyCardOf(advance)) return true;
+  const type = String(advance.requestType || "").toUpperCase();
+  const status = String(advance.status || "").toUpperCase();
+  return type === "CORPORATE_CARD" && ["CARD_ISSUED", "SETTLEMENT_PENDING", "PARTIALLY_SETTLED", "OVERDUE", "CLOSED", "SETTLED"].includes(status);
+};
+
+/** A company card request (type CORPORATE_CARD) whose card was given: it is settled like a cash advance. */
+export const isSettlingCardRequest = (advance) =>
+  String(advance?.requestType || "").toUpperCase() === "CORPORATE_CARD" && isCardDisbursed(advance);
+
+/** True when the server's settlement figures should be loaded for the advance: cash paid out, or a card request given. */
+export const hasSettlementFigures = (advance) => isPaidOut(advance) || isSettlingCardRequest(advance);
+
+/**
+ * The settlement of a company card request, from the server's utilization ({@code utilization.card}): the card limit
+ * (accepted), what was charged, the excess over the limit (owed back), what was recovered (salary deduction or repaid),
+ * what Finance bypassed, and what is still owed. Null for anything else, or before the figures are loaded.
+ */
+export const cardSettlementOf = (advance, utilization) => {
+  const c = utilization?.card;
+  if (!c || String(advance?.requestType || "").toUpperCase() !== "CORPORATE_CARD") return null;
+  const n = (v) => Number(v) || 0;
+  return {
+    accepted: n(c.acceptedAmount),
+    spent: n(c.spentAmount),
+    excess: n(c.excessAmount),
+    recovered: n(c.recoveredAmount),
+    bypassed: n(c.bypassedAmount),
+    bypasses: Array.isArray(c.bypasses) ? c.bypasses : [],
+    cardGiven: Boolean(c.cardGiven),
+    cardReturned: Boolean(c.cardReturned),
+    outstanding: n(utilization.outstandingBalance),
+    settleable: n(utilization.settleableAmount),
+    inApproval: n(utilization.inApprovalAmount),
+  };
+};
+
+/** True when the advance's money went out at all: cash paid, or a company card given for it. */
+export const isDisbursedAnyWay = (advance) => isPaidOut(advance) || isCardDisbursed(advance);
+
+/**
  * True once cash has gone out on the advance, so disbursed, owed, consumed and the rest have a value. The disbursement
  * record decides when the advance carries it: a status alone (e.g. OVERDUE on an advance that was never disbursed) does
  * not mean the employee received any cash. Rows without disbursement fields fall back to the status.
@@ -37,20 +97,34 @@ export function figuresForAdvance(advance, utilization, salaryDeducted = 0) {
   // Cut by the approvers: asked for minus approved, once the approved amount is known.
   const cutOf = (approved) => Math.max(0, Math.round((f.requested - approved) * 100) / 100);
   if (isPaidOut(advance)) {
-    return { ...f, paidOut: true, approvedKnown: true, cut: cutOf(f.approved), awaitingDisbursement: 0 };
+    return { ...f, paidOut: true, cardDisbursed: false, card: companyCardOf(advance), approvedKnown: true, cut: cutOf(f.approved), awaitingDisbursement: 0 };
   }
   const approvedKnown =
     advance?.approvedAmount != null || String(advance?.status || "").toUpperCase() === "APPROVED";
+  const cardDisbursed = isCardDisbursed(advance);
+  // A company card request is settled like a cash advance: what it owes is its card spend above the limit.
+  const cardSettlement = cardDisbursed ? cardSettlementOf(advance, utilization) : null;
   return {
     ...f,
     paidOut: false,
+    // Disbursed by company card: nothing is waiting for a cash payout, and nothing is owed back in cash.
+    cardDisbursed,
+    card: cardDisbursed ? companyCardOf(advance) : null,
+    // The amount given on the company card (its trip's approved amount, else what was asked).
+    onCard: cardDisbursed ? (approvedKnown && f.approved > 0 ? f.approved : f.requested) : 0,
     approvedKnown,
     approved: approvedKnown ? f.approved : 0,
     cut: approvedKnown ? cutOf(f.approved) : 0,
     // Approved but not paid out yet: money the company still has to pay.
-    awaitingDisbursement: approvedKnown ? f.approved : 0,
+    awaitingDisbursement: approvedKnown && !cardDisbursed ? f.approved : 0,
     disbursed: 0, carriedIn: 0, owed: 0, consumed: 0, approvedConsumed: null, remaining: 0, owedToEmployee: 0,
     carriedForward: 0, held: 0, moved: 0, salaryDeducted: 0, otherRepaid: 0, outstanding: 0, reports: [],
+    cardSettlement,
+    ...(cardSettlement && {
+      outstanding: cardSettlement.outstanding,
+      salaryDeducted: cardSettlement.recovered,
+      reports: f.reports || [],
+    }),
   };
 }
 
@@ -64,7 +138,7 @@ export function useAdvanceFigures(advances) {
 
   useEffect(() => {
     let cancelled = false;
-    const ids = advances.filter(isPaidOut).map((a) => a.advanceId || a.id).filter(Boolean);
+    const ids = advances.filter(hasSettlementFigures).map((a) => a.advanceId || a.id).filter(Boolean);
     Promise.all(
       ids.map((id) =>
         Promise.all([
@@ -111,7 +185,7 @@ export function useAdvanceFigures(advances) {
     const usage = usageById[advance.advanceId || advance.id];
     return figuresForAdvance(advance, usage?.utilization ?? null, usage?.salaryDeducted ?? 0);
   };
-  const isLoaded = (advance) => !isPaidOut(advance) || Boolean(usageById[advance.advanceId || advance.id]);
+  const isLoaded = (advance) => !hasSettlementFigures(advance) || Boolean(usageById[advance.advanceId || advance.id]);
 
   return { figuresOf, isLoaded, usageById };
 }

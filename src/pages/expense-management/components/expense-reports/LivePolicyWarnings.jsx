@@ -14,8 +14,8 @@ const isBlock = (w) => (w?.enforcementType || "").toUpperCase() === "BLOCK";
  * since the authoritative check still runs on save.
  *
  * Waits until category, amount and currency are filled, so a half-typed form isn't judged.
- * MISSING_DESCRIPTION is held back until `descriptionTouched`, so it doesn't nag before the
- * employee has reached that field.
+ * MISSING_DESCRIPTION is not shown as a warning: it comes back as `descriptionRequired`, and the
+ * form makes Description a required field. `descriptionTouched` is still accepted but no longer used.
  */
 export function usePolicyPreview({ reportId, enabled, form, lineItemId, receiptAttached, descriptionTouched }) {
   const [warnings, setWarnings] = useState([]);
@@ -72,10 +72,13 @@ export function usePolicyPreview({ reportId, enabled, form, lineItemId, receiptA
     receiptAttached,
   ]);
 
-  const visible = warnings.filter((w) => descriptionTouched || w.ruleType !== "MISSING_DESCRIPTION");
+  // The policy wants a description: the form treats Description as a required field (an error on save)
+  // instead of a warning found later, so the warning itself is not listed here.
+  const descriptionRequired = warnings.some((w) => w.ruleType === "MISSING_DESCRIPTION");
+  const visible = warnings.filter((w) => w.ruleType !== "MISSING_DESCRIPTION");
   // Blocking rules first, so the one that needs an explanation is read first.
   visible.sort((a, b) => Number(isBlock(b)) - Number(isBlock(a)));
-  return { warnings: visible, loading };
+  return { warnings: visible, loading, descriptionRequired };
 }
 
 function PreviewRow({ warning }) {

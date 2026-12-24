@@ -135,7 +135,7 @@ import { useClientPagination } from "@/pages/expense-management/components/commo
 import Pagination from "@/components/Pagination/pagination";
 import { XMS_BASE_URL } from "@/pages/expense-management/api/xmsBaseUrl";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
-import PaymentMethodField, { companyCardChip, companyCardLabel, paymentMethodText, splitCardSkipReason, withCardSkipReason, companyCardMissingError } from "@/pages/expense-management/components/expense-reports/CorporateCardField";
+import PaymentMethodField, { CardCostCenterNote, companyCardChip, companyCardLabel, paymentMethodText, splitCardSkipReason, withCardSkipReason, companyCardMissingError } from "@/pages/expense-management/components/expense-reports/CorporateCardField";
 import CardLimitBanner from "@/pages/expense-management/components/expense-reports/CardLimitBanner";
 import { RECEIPT_ACCEPT, RECEIPT_EXTENSIONS, RECEIPT_TYPES_LABEL } from "@/pages/expense-management/components/common/receiptFileTypes";
 
@@ -985,7 +985,13 @@ export default function ExpenseReportDetailPage() {
           <TaxStatusBadge tax={li.tax} />
         </div>
       ),
-      policy: <PolicyStatusBadge lineStatus={li.lineStatus} policyWarnings={li.policyWarnings} />,
+      policy: (
+        <PolicyStatusBadge
+          lineStatus={li.lineStatus}
+          policyWarnings={li.policyWarnings}
+          onEdit={canManage && isReportEditable ? () => openEditLineItem(li) : undefined}
+        />
+      ),
       base: totalCell(li.baseAmount),
       costCenter: (() => {
         const splits = lineItemSplitsMap[li.lineItemId] || [];
@@ -1289,7 +1295,11 @@ export default function ExpenseReportDetailPage() {
           </ReportHeroCard>
 
           {/* Company card spend against the trip limit (nothing when no card on this report has a limit) */}
-          <CardLimitBanner reportId={reportId} version={`${report.totalAmount ?? ""}:${lineItems.length}`} />
+          <CardLimitBanner
+            reportId={reportId}
+            version={`${report.totalAmount ?? ""}:${lineItems.length}`}
+            canEditReason={["DRAFT", "PENDING_APPROVAL", "AWAITING_CORRECTION", "QUERY_RAISED", "POLICY_REJECTED"].includes(report.reportStatus)}
+          />
 
           {/* Line Items */}
           <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_1px_2px_rgba(10,0,130,0.04),0_10px_30px_-18px_rgba(10,0,130,0.18)] sm:p-5" data-line-items>
@@ -1495,6 +1505,15 @@ export default function ExpenseReportDetailPage() {
         error={justifyError}
         onConfirm={handleJustifyConfirm}
         onCancel={() => setJustifyDialog(null)}
+        onEditLine={
+          canManage && isReportEditable
+            ? (line) => {
+                setJustifyDialog(null);
+                const fresh = lineItems.find((li) => li.lineItemId === line.lineItemId) || line;
+                openEditLineItem(fresh);
+              }
+            : undefined
+        }
       />
 
       {isEditReportOpen && createPortal(
@@ -1982,6 +2001,16 @@ export function LineItemDrawer({
   // True while a company card was usable on the expense date but another payment method is chosen.
   const [needsCardSkipReason, setNeedsCardSkipReason] = useState(false);
   const [usableCardCount, setUsableCardCount] = useState(null);
+  // Paid by company card: the line is billed to the card's cost center, shown read-only and never split.
+  const [cardCostCenter, setCardCostCenter] = useState(null);
+  const cardCostCenterId = cardCostCenter?.costCenterId || null;
+  useEffect(() => {
+    if (!cardCostCenterId) return;
+    setFormData((prev) => (prev.costCenterId === cardCostCenterId ? prev : { ...prev, costCenterId: cardCostCenterId }));
+    setFormErrors((prev) => (prev.costCenterId ? { ...prev, costCenterId: "" } : prev));
+    if (split.enabled) split.toggle(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cardCostCenterId, formData.costCenterId, split.enabled]);
   useEffect(() => {
     if (isOpen) setDescriptionTouched(!!lineItem?.lineItemId);
   }, [isOpen, lineItem?.lineItemId]);
@@ -2336,6 +2365,11 @@ export function LineItemDrawer({
     if (needsCardSkipReason && !(formData.cardSkipReason || "").trim()) {
       errors.cardSkipReason = "A company card was issued to you for this date. Say why you paid another way.";
     }
+    // The expense policy requires a description: stop here rather than save a line that is flagged later.
+    if (policyPreview.descriptionRequired
+        && !withCardSkipReason(formData.description, needsCardSkipReason ? formData.cardSkipReason : "").trim()) {
+      errors.description = "Description is required.";
+    }
 
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
@@ -2601,20 +2635,23 @@ export function LineItemDrawer({
               placeholder="Select cost center..."
               isSearchable
               styles={compactSelectStyles}
-              isDisabled={submitting}
+              isDisabled={submitting || !!cardCostCenterId}
             />
+            {cardCostCenterId && <CardCostCenterNote />}
             {formErrors.costCenterId && <span className="text-[11px] text-red-600 block mt-0.5">{formErrors.costCenterId}</span>}
           </div>
         </div>
 
-        <SplitAllocationSection
-          split={split}
-          costCenterOptions={costCenterOptions}
-          selectStyles={compactSelectStyles}
-          disabled={submitting}
-          formatAmount={formatAmount}
-          currencyLabel={splitTotalCurrencyLabel}
-        />
+        {!cardCostCenterId && (
+          <SplitAllocationSection
+            split={split}
+            costCenterOptions={costCenterOptions}
+            selectStyles={compactSelectStyles}
+            disabled={submitting}
+            formatAmount={formatAmount}
+            currencyLabel={splitTotalCurrencyLabel}
+          />
+        )}
 
         {crossDepartmentCostCenters.length > 0 && (
           <div className="space-y-0.5 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
@@ -2664,10 +2701,11 @@ export function LineItemDrawer({
           skipReasonError={formErrors.cardSkipReason}
           onNeedsSkipReasonChange={setNeedsCardSkipReason}
           onUsableCountChange={setUsableCardCount}
+          onCardCostCenterChange={setCardCostCenter}
           disabled={submitting}
           selectClassName="sm:text-sm sm:py-2"
           onChange={({ method, cardId, card }) => {
-            // A newly chosen card brings its cost center (named: home; pooled: its own, else the trip's). Editable.
+            // A newly chosen card brings its cost center (named: home; pooled: its own, else the trip's), locked.
             const cardCostCenterId = card?.defaultCostCenter?.costCenterId;
             setFormData((prev) => ({
               ...prev,
@@ -2681,7 +2719,7 @@ export function LineItemDrawer({
 
         <div className="space-y-0.5">
           <label htmlFor="description" className="block text-xs font-semibold text-gray-600">
-            Description
+            Description {policyPreview.descriptionRequired && <span className="text-red-500">*</span>}
           </label>
           <textarea
             id="description"
@@ -2689,11 +2727,20 @@ export function LineItemDrawer({
             value={formData.description}
             onChange={handleInputChange}
             onBlur={() => setDescriptionTouched(true)}
-            placeholder="Optional notes about this expense..."
+            placeholder={policyPreview.descriptionRequired
+              ? "What this expense was for, e.g. hotel stay for client visit"
+              : "Optional notes about this expense..."}
             rows={2}
             disabled={submitting}
-            className="w-full rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs shadow-sm outline-none transition focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 disabled:bg-gray-100 disabled:cursor-not-allowed resize-none"
+            className={`w-full rounded-lg border px-2.5 py-1.5 text-xs shadow-sm outline-none transition focus:ring-1 disabled:bg-gray-100 disabled:cursor-not-allowed resize-none ${
+              formErrors.description
+                ? "border-red-300 focus:border-red-500 focus:ring-red-500"
+                : "border-gray-300 focus:border-indigo-500 focus:ring-indigo-500"
+            }`}
           />
+          {formErrors.description && (
+            <span className="text-[11px] text-red-600 block mt-0.5">{formErrors.description}</span>
+          )}
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

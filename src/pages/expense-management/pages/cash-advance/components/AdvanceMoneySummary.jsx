@@ -41,6 +41,42 @@ export default function AdvanceMoneySummary({ advance, figures: f }) {
   // settle now (the server's settleableAmount).
   const inApproval = openLinkedReports(f.reports).reduce((t, r) => t + Number(r.claimedAmount || 0), 0);
 
+  // A company card request, settled like a cash advance: the card limit, the spend on it, and what is owed back.
+  const cs = f.cardSettlement;
+  if (cs) {
+    return (
+      <section aria-label="Account summary" className="rounded-xl border border-gray-200 bg-white shadow-sm" data-card-summary>
+        <div className="flex items-center gap-2 border-b border-gray-100 px-4 py-3">
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#0A0082]/10 text-[#0A0082]">
+            <Wallet size={15} aria-hidden="true" />
+          </span>
+          <h3 className="text-sm font-bold text-[#0a174e]">Company card settlement</h3>
+        </div>
+        <div className="divide-y divide-dashed divide-gray-200 px-4">
+          <Row label="Card limit" value={money(cs.accepted)} note="Accepted amount for this trip" />
+          <Row label="Spent on card" value={money(cs.spent)} tone="text-sky-700" note={inApproval > 0 ? `${money(inApproval)} is on reports still in approval` : null} />
+          <Row label="Over the limit" value={money(cs.excess)} tone={cs.excess > 0 ? "text-rose-700" : "text-gray-400"} note="Owed back by the employee" />
+          {cs.recovered > 0 && <Row label="Recovered" value={`− ${money(cs.recovered)}`} tone="text-emerald-700" note="Salary deduction or repaid" />}
+          {cs.bypassed > 0 && (
+            <Row
+              label="Deduction bypassed by Finance"
+              value={`− ${money(cs.bypassed)}`}
+              tone="text-violet-700"
+              note={cs.bypasses.map((b) => b.reason).filter(Boolean).join(" · ") || null}
+            />
+          )}
+          <Row
+            label="Outstanding"
+            value={money(cs.outstanding)}
+            strong
+            tone={cs.outstanding > 0 ? "text-amber-700" : "text-emerald-700"}
+            note={cs.outstanding > 0 ? (cs.cardReturned ? "To recover from salary, or bypass" : "Settled after the card is returned") : "Nothing to recover"}
+          />
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section aria-label="Account summary" className="rounded-xl border border-gray-200 bg-white shadow-sm">
       <div className="flex items-center gap-2 border-b border-gray-100 px-4 py-3">
@@ -78,7 +114,7 @@ export default function AdvanceMoneySummary({ advance, figures: f }) {
                 : null
           }
         />
-        <Row label="Amount disbursed" value={later(f.disbursed)} muted={!f.paidOut} tone="text-indigo-700" note={f.paidOut ? null : "Pending disbursement"} />
+        <Row label="Amount disbursed" value={later(f.disbursed)} muted={!f.paidOut} tone="text-indigo-700" note={f.paidOut ? null : f.cardDisbursed ? `Given on company card${f.card?.maskedNumber ? ` ${f.card.maskedNumber}` : ""}: no cash paid` : "Pending disbursement"} />
 
         {f.carriedIn > 0 && (
           <Row label="Outstanding" value={later(f.owed)} muted={!f.paidOut} note={`incl. ${money(f.carriedIn)} brought forward`} />
