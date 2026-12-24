@@ -887,7 +887,7 @@ export default function ExpenseReportDetailPage() {
         </div>
       ),
       type: typeBadge(true),
-      date: formatDate(row.expenseDate),
+      date: <span className="whitespace-nowrap text-xs font-normal text-gray-700">{formatDate(row.expenseDate)}</span>,
       costCenter: <span className="text-xs text-gray-700">{row.costCenterName || "—"}</span>,
       policy: <span className="text-xs text-gray-400">—</span>,
       amount: (
@@ -969,7 +969,7 @@ export default function ExpenseReportDetailPage() {
         </div>
       ),
       type: typeBadge(false),
-      date: formatDate(li.expenseDate),
+      date: <span className="whitespace-nowrap text-xs font-normal text-gray-700">{formatDate(li.expenseDate)}</span>,
       amount: (
         <div className="whitespace-nowrap text-left">
           <p className="font-semibold tabular-nums text-gray-900">

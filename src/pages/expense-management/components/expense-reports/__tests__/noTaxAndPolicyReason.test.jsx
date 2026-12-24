@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const EXEMPT = { taxCodeId: "exempt", taxCode: "EXEMPT", taxName: "Exempt / Nil rated", taxType: "EXEMPT", ratePercent: 0 };
 const GST5 = { taxCodeId: "gst5", taxCode: "GST5", taxName: "GST 5%", taxType: "CGST_SGST", ratePercent: 5 };
@@ -43,6 +43,10 @@ describe("scanned bill tax: read from the bill, never assumed", () => {
     render(<Harness initial={taxValueFromOcr(null)} onValue={(v) => (latest = v)} />);
     await waitFor(() => expect(latest.taxCodeId).toBe("exempt"));
     expect(screen.getByText(/scanned bill shows no tax/i)).toBeInTheDocument();
+    // nothing to choose: no code list, the tax is 0
+    expect(screen.queryByLabelText("Tax code")).toBeNull();
+    expect(screen.getByText("No tax · 0.00")).toBeInTheDocument();
+    expect(screen.queryByText("Receipt shows different tax")).toBeNull();
   });
 
   it("never sends the category's assumed tax for a scanned bill saved before its code settled", () => {

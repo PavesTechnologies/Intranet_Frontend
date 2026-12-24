@@ -37,16 +37,27 @@ const ACCENT = {
 
 function Fact({ icon: Icon, label, value }) {
   return (
-    <div className="flex min-w-0 items-start gap-2.5">
-      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0A0082]/[0.06] text-[#0A0082]">
+    <div className="flex min-w-0 items-center gap-2.5">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#0A0082]/[0.06] text-[#0A0082]">
         <Icon size={15} aria-hidden="true" />
       </span>
       <div className="min-w-0">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
-        <p className="mt-0.5 break-words text-sm font-medium text-[#0a174e]">{value || "—"}</p>
+        <p className="text-[11px] font-semibold uppercase leading-4 tracking-wide text-slate-400">{label}</p>
+        <p className="mt-0.5 truncate text-sm font-medium leading-5 text-[#0a174e]" title={typeof value === "string" ? value : undefined}>
+          {value || "—"}
+        </p>
       </div>
     </div>
   );
+}
+
+/** "22 Dec 2026" for a one-day trip, else "12 Dec 2026 – 14 Dec 2026"; null when neither date is set. */
+function dateRange(from, to) {
+  const a = from ? fmtDate(from) : "";
+  const b = to ? fmtDate(to) : "";
+  if (!a && !b) return null;
+  if (!a || !b || a === b) return a || b;
+  return `${a} – ${b}`;
 }
 
 /** Five steps, done / current / to come, each with the date it happened when the report carries one; plus a sixth,
@@ -129,9 +140,9 @@ export default function ReportHeroCard({ report, statusPill, actions, deadline, 
   const currency = report.baseCurrencyCode || report.currencyCode;
   const trip =
     report.tripStartDate || report.tripEndDate
-      ? [fmtDate(report.tripStartDate), fmtDate(report.tripEndDate)].filter(Boolean).join(" – ")
+      ? dateRange(report.tripStartDate, report.tripEndDate)
       : report.reportingPeriodStart
-        ? [fmtDate(report.reportingPeriodStart), fmtDate(report.reportingPeriodEnd)].filter(Boolean).join(" – ")
+        ? dateRange(report.reportingPeriodStart, report.reportingPeriodEnd)
         : null;
 
   const copyNumber = async () => {
