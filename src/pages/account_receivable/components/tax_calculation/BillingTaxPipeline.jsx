@@ -233,10 +233,16 @@ export default function BillingTaxPipeline({
       {/* Toolbar: search + every filter on one row (same controls as Invoice Generation) */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-3 sm:px-5">
         <div className="min-w-[220px] flex-1 lg:max-w-sm">
+          {/* The console debounces `filters.search` itself before it queries
+              the server, so the box only reports each keystroke; a second
+              debounced `onSearch` here would write the same value twice. */}
           <SearchInput
             value={searchQuery}
+            // No onSearch: the console already debounces the search before it
+            // queries. SearchInput re-runs its timer whenever onSearch changes,
+            // and an inline one changes every render, so passing it here kept
+            // re-setting the filter and refetching the pipeline in a loop.
             onChange={(e) => setFilter("search")(e.target.value)}
-            onSearch={(val) => setFilter("search")(val)}
             placeholder="Search project, client, snapshot no..."
           />
         </div>

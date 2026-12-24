@@ -107,17 +107,17 @@ const formatAmount = (value) =>
 
 
 const DetailField = ({ icon, label, value }) => (
-  <div className="flex items-start gap-3 rounded-xl bg-gray-50 p-3">
-    <div className="mt-0.5 shrink-0 text-blue-700">
+  <div className="flex items-start gap-2 py-0.5">
+    <div className="mt-0.5 shrink-0 text-blue-700 [&>svg]:h-3.5 [&>svg]:w-3.5">
       {icon}
     </div>
 
     <div className="min-w-0 flex-1">
-      <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">
+      <p className="text-[10px] font-medium uppercase tracking-wide text-gray-400">
         {label}
       </p>
 
-      <p className="mt-1 text-xs font-semibold text-gray-800 break-words">
+      <p className="mt-0.5 text-[13px] font-medium leading-snug text-gray-800 break-words">
         {value ?? "—"}
       </p>
     </div>
@@ -732,7 +732,7 @@ export default function CreateExpensePage() {
     () =>
       categories.map((c) => ({
         value: c.categoryId,
-        label: `${c.categoryCode} - ${c.categoryName}`,
+        label: c.categoryName,
       })),
     [categories]
   );
@@ -3142,9 +3142,9 @@ export default function CreateExpensePage() {
             </div>
 
 
-            <div className="p-6 space-y-4 overflow-y-auto">
+            <div className="p-4 space-y-3 overflow-y-auto">
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-3 gap-x-4 gap-y-3 rounded-xl border border-gray-200 bg-white p-3.5">
 
                 <DetailField
                   icon={
@@ -3190,7 +3190,7 @@ export default function CreateExpensePage() {
                 />
 
 
-                <div className="col-span-2 grid grid-cols-3 gap-3 bg-gray-50 p-3 rounded-lg border border-gray-100">
+                <div className="col-span-3 grid grid-cols-3 gap-x-4 border-t border-gray-100 pt-3">
 
                   <div>
 
@@ -3276,7 +3276,7 @@ export default function CreateExpensePage() {
 
 
                 {lineItemToView.clientBillable && (
-                  <div className="col-span-2">
+                  <div className="col-span-3">
 
                     <DetailField
                       icon={
@@ -3293,7 +3293,7 @@ export default function CreateExpensePage() {
 
 
                 {lineItemToView.clientBillable && (
-                  <div className="col-span-2">
+                  <div className="col-span-3">
 
                     <DetailField
                       icon={
@@ -3309,7 +3309,7 @@ export default function CreateExpensePage() {
                 )}
 
 
-                <div className="col-span-2">
+                <div className="col-span-3">
 
                   <DetailField
                     icon={

@@ -1371,6 +1371,7 @@ export default function LineItemEntryFlow({
                         error={ocrReviewErrors.tax}
                         disabled={ocrSubmitting}
                         ocrTaxAmount={ocrReviewData.ocrTaxAmount}
+                        noTaxReceiptKey={ocrReviewData.ocrReceiptId && !(Number(ocrReviewData.ocrTaxAmount) > 0) ? ocrReviewData.ocrReceiptId : null}
                       />
                       {ocrTaxWarning && !ocrReviewErrors.tax && (
                         <span className="text-[11px] text-amber-700 block">{ocrTaxWarning}</span>

@@ -156,14 +156,16 @@ export default function PaymentMethodField({
             })}
           </>
         ) : (
-          <option value="COMPANY_CARD">Company card</option>
+          // No card issued for this date: "Company card" is not offered (kept only when the line was saved with it).
+          method === "COMPANY_CARD" && <option value="COMPANY_CARD">Company card</option>
         )}
-        <optgroup label="Paid yourself">
-          <option value="PERSONAL_CARD">Personal card</option>
-          <option value="CASH">Cash</option>
-          <option value="UPI">UPI</option>
-          <option value="OTHER">Other</option>
-        </optgroup>
+        {usable.length > 0 ? (
+          <optgroup label="Paid yourself">{PAID_YOURSELF_OPTIONS}</optgroup>
+        ) : (
+          PAID_YOURSELF_OPTIONS
+        )}
+        {/* A line saved earlier with "Other" keeps showing it; it is not offered for new choices. */}
+        {method === "OTHER" && <option value="OTHER">Other</option>}
       </select>
 
       <Hint
@@ -301,8 +303,8 @@ function Hint({ expenseDate, loading, loadError, method, usable, selected, prefi
           </span>
         ) : (
           <span>
-            No company card was issued to you on <b>{formatCardDate(expenseDate)}</b>. If you paid yourself, choose Personal
-            card, Cash or UPI. If you did use a company card, ask Finance to issue it to you from that date.
+            No company card was issued to you on <b>{formatCardDate(expenseDate)}</b>. If you paid yourself, choose Cash, UPI
+            or Credit / Debit card. If you did use a company card, ask Finance to issue it to you from that date.
           </span>
         )}
       </div>
@@ -371,6 +373,12 @@ function useUsableCards(reportId, expenseDate, keepCardId) {
   return { cards, usable, loading, loadError };
 }
 
+const PAID_YOURSELF_OPTIONS = [
+  <option key="CASH" value="CASH">Cash</option>,
+  <option key="UPI" value="UPI">UPI</option>,
+  <option key="PERSONAL_CARD" value="PERSONAL_CARD">Credit / Debit card</option>,
+];
+
 const isNamed = (c) => c?.cardType === "INDIVIDUAL";
 /** The card to prefill: the employee's named card when they hold one, else the first pooled card. */
 const preferredCard = (usable) => usable.find(isNamed) || usable[0];
@@ -430,7 +438,7 @@ export const companyCardMissingError = (usableCount) =>
 
 export const PAYMENT_METHOD_LABELS = {
   CASH: "Cash",
-  PERSONAL_CARD: "Personal card",
+  PERSONAL_CARD: "Credit / Debit card",
   UPI: "UPI",
   COMPANY_CARD: "Company card",
   OTHER: "Other",

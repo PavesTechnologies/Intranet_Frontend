@@ -146,7 +146,7 @@ export default function SupplementaryLineItemFields({
   const id = (key) => `${idPrefix}-${key}`;
   const categoryOptions = categories.map((c) => ({
     value: c.categoryId,
-    label: c.categoryCode ? `${c.categoryCode} - ${c.categoryName}` : c.categoryName,
+    label: c.categoryName,
   }));
   const permitted = periodStart || periodEnd ? `Permitted dates: ${fmtDate(periodStart)} to ${fmtDate(periodEnd)} (the report's trip dates).` : "";
 

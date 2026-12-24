@@ -24,6 +24,8 @@ import ReportFormFields, { validateBusinessPurpose } from "@/pages/expense-manag
 import { getSubmissionDeadlineInfo, validateTripDates } from "@/pages/expense-management/components/expense-reports/submissionDeadline";
 import Pagination from "@/components/Pagination/pagination";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
+import { supplementaryClaimService, SUPP_STATUS_LABEL, unwrapList as unwrapSuppList } from "@/pages/expense-management/api/supplementaryClaimApi";
+import { supplementaryTotal } from "@/pages/expense-management/pages/supplementary/reportSupplementary";
 import { useAdvanceFigures } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 import { advanceMoney, advanceMovementLines, myAdvancesLink } from "@/pages/expense-management/pages/cash-advance/advanceMovement";
 import RequestTypeBadge, { REQUEST_TYPES, reportTypeOf } from "@/pages/expense-management/components/common/RequestTypeBadge";
@@ -264,10 +266,10 @@ export function reportKpiCards(rows) {
   const mixed = currencies.length > 1 ? " · mixed currencies" : "";
 
   return [
-    { key: "claimed", label: "Gross Claims Submitted", value: amt(sum(submitted, (r) => Number(r.totalAmount) || 0)), hint: `${plural(submitted.length, "report")} · submitted for approval${mixed}`, icon: ReceiptText, tone: "bg-indigo-50 text-indigo-600" },
-    { key: "paid", label: "Reimbursement Credited", value: amt(sum(paid, (s) => s.paid)), hint: `${plural(paid.length, "report")} · credited to bank`, icon: BadgeCheck, tone: "bg-emerald-50 text-emerald-600" },
-    { key: "due", label: "Pending Disbursement", value: amt(sum(due, (s) => s.due)), hint: due.length ? `${plural(due.length, "report")} · awaiting AP release` : "0 reports · nil outstanding", icon: Clock3, tone: "bg-amber-50 text-amber-600" },
-    { key: "action", label: "Action Required", value: String(drafts + returned), hint: `${plural(drafts, "draft")} · ${returned} returned`, icon: Inbox, tone: "bg-rose-50 text-rose-600" },
+    { key: "claimed", label: "Total Claimed", value: amt(sum(submitted, (r) => Number(r.totalAmount) || 0)), hint: `${plural(submitted.length, "report")} · sent for approval${mixed}`, icon: ReceiptText, tone: "bg-indigo-50 text-indigo-600" },
+    { key: "paid", label: "Money Received", value: amt(sum(paid, (s) => s.paid)), hint: `${plural(paid.length, "report")} · paid to your bank`, icon: BadgeCheck, tone: "bg-emerald-50 text-emerald-600" },
+    { key: "due", label: "Payment Pending", value: amt(sum(due, (s) => s.due)), hint: due.length ? `${plural(due.length, "report")} · payment on the way` : "0 reports · nothing pending", icon: Clock3, tone: "bg-amber-50 text-amber-600" },
+    { key: "action", label: "Drafts & Returned", value: String(drafts + returned), hint: `${plural(drafts, "draft")} · ${returned} sent back`, icon: Inbox, tone: "bg-rose-50 text-rose-600" },
   ];
 }
 
@@ -287,20 +289,20 @@ export function moneySplitNote(report) {
 }
 
 const SPLIT_PART = {
-  againstAdvance: { label: "Adjusted against advance", dot: "advance" },
-  paid: { label: "Credited to bank account", dot: "paid" },
-  due: { label: "Pending disbursement", dot: "due" },
-  noPaymentDue: { label: "Non-reimbursable", dot: "none" },
+  againstAdvance: { label: "Advance adjusted", dot: "advance" },
+  paid: { label: "Bank credited", dot: "paid" },
+  due: { label: "Payment pending", dot: "due" },
+  noPaymentDue: { label: "Not reimbursable", dot: "none" },
 };
 
 // Before approval nothing has moved: the popup names the stage the whole claimed amount is at.
 const STAGE_PART = {
-  DRAFT: { label: "Draft · not yet submitted", dot: "none" },
-  REJECTED: { label: "Rejected · not payable", dot: "none" },
-  CANCELLED: { label: "Cancelled · not payable", dot: "none" },
+  DRAFT: { label: "Not submitted", dot: "none" },
+  REJECTED: { label: "Not payable", dot: "none" },
+  CANCELLED: { label: "Cancelled", dot: "none" },
 };
-const RETURNED_PART = { label: "Returned for correction", dot: "due" };
-const IN_APPROVAL_PART = { label: "Under approval · not yet payable", dot: "carried" };
+const RETURNED_PART = { label: "Needs correction", dot: "due" };
+const IN_APPROVAL_PART = { label: "Under approval", dot: "carried" };
 
 /**
  * Where a report's amount stands, for the info icon on every row. Approved reports list each part that moved (adjusted
@@ -324,16 +326,62 @@ export function amountBreakdown(report) {
  * The total, and when the money was split (part from the advance, part paid), the shared info icon beside it. Hovering or
  * focusing it shows where each part went, so the Status column keeps just the pill. Same popup as the Approvals table.
  */
-function TotalWithSplit({ report }) {
-  const parts = amountBreakdown(report);
+function TotalWithSplit({ report, claims = [] }) {
+  const supplementary = supplementaryTotal(claims);
+  // Each supplementary claim is paid on its own, so it gets its own line in the breakdown: credited once settled, else pending.
+  const suppParts = claims
+    .filter((c) => !["CANCELLED", "MANAGER_REJECTED", "FINANCE_REJECTED"].includes(c.status))
+    .map((c) => {
+      const amount = Number(c.totalAmount ?? supplementaryTotal([c])) || 0;
+      return c.status === "SETTLED"
+        ? { key: `supp-${c.claimId}`, amount, label: "Supplementary credited", dot: "paid" }
+        : { key: `supp-${c.claimId}`, amount, label: "Supplementary pending", dot: "due" };
+    })
+    .filter((p) => p.amount > 0);
+  const parts = [...amountBreakdown(report), ...suppParts];
   const settled = !!settlementOf(report);
+  // The report page adds the supplementary claims to the report total, so the list does too (one number everywhere).
+  const grand = (Number(report.totalAmount) || 0) + (Number(supplementary) || 0);
   return (
-    <span className="inline-flex items-center gap-0.5" data-money-split="">
-      <span className="font-mono text-xs font-semibold text-gray-900">{formatAmount(report.totalAmount)}</span>
-      <span className="inline-flex w-[18px] justify-center">
-        <SplitHint parts={parts} label={settled ? "Settlement breakdown" : "Claim status"} total={settled ? Number(report.totalAmount) || 0 : null} />
+    <span className="inline-flex flex-col items-center" data-money-split="">
+      <span className="inline-flex items-center gap-0.5">
+        <span className="font-mono text-xs font-semibold text-gray-900">{formatAmount(grand)}</span>
+        <span className="inline-flex w-[18px] justify-center">
+          <SplitHint parts={parts} label={settled ? "Settlement breakdown" : "Claim status"} total={settled ? grand : null} />
+        </span>
       </span>
+      {supplementary > 0 && (
+        <span className="text-[10px] font-medium leading-tight text-violet-600" data-supplementary-total="">
+          incl. {formatAmount(supplementary)} supplementary
+        </span>
+      )}
     </span>
+  );
+}
+
+/** The report's supplementary claims, one line each: number, status, items and amount. Shown under the row. */
+function SupplementaryPanel({ claims, reportId }) {
+  return (
+    <div className="mx-3 my-2 rounded-lg border border-violet-100 bg-violet-50/40 p-3" data-supplementary-panel="">
+      <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-violet-700">Supplementary claims on this report</p>
+      <ul className="divide-y divide-violet-100">
+        {claims.map((c) => (
+          <li key={c.claimId} className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-xs">
+            <span className="flex items-center gap-2">
+              <span className="font-mono font-semibold text-gray-800">{c.claimNumber || "Supplementary claim"}</span>
+              <span className="rounded-full border border-violet-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-violet-700">
+                {SUPP_STATUS_LABEL[c.status] || c.status}
+              </span>
+              <span className="text-gray-500">{(c.items || []).length} {(c.items || []).length === 1 ? "expense" : "expenses"}</span>
+            </span>
+            <span className="font-mono font-semibold text-gray-900">{formatAmount(c.totalAmount ?? supplementaryTotal([c]))}</span>
+          </li>
+        ))}
+      </ul>
+      <Link to={`/expense-management/expenses/reports/${reportId}`} className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 hover:underline">
+        Open report <ArrowRight size={12} />
+      </Link>
+    </div>
   );
 }
 
@@ -424,8 +472,25 @@ const MY_TYPE_LABEL = {
   SETTLEMENT: { label: "Cash advance", description: "Expense report settled against your cash advance. Open the arrow to see where the advance money went." },
 };
 
-function TypeCell({ report, expanded, onToggle }) {
+function TypeCell({ report, expanded, onToggle, hasSupplementary = false }) {
   const type = reportTypeOf(report);
+  if (!report.cashAdvanceId && hasSupplementary) {
+    return (
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); onToggle(); }}
+        aria-expanded={expanded}
+        title={expanded ? "Hide the supplementary claims" : "Show the supplementary claims on this report"}
+        className="group inline-flex items-center gap-1 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300"
+        data-supplementary-toggle
+      >
+        <RequestTypeBadge type={type} />
+        <span className={`flex h-5 w-5 items-center justify-center rounded-full border transition ${expanded ? "border-violet-300 bg-violet-100 text-violet-800" : "border-violet-200 bg-white text-violet-700 group-hover:bg-violet-50"}`}>
+          <ChevronDown size={13} className={`transition-transform ${expanded ? "rotate-180" : ""}`} aria-hidden="true" />
+        </span>
+      </button>
+    );
+  }
   if (!report.cashAdvanceId) return <RequestTypeBadge type={type} />;
   const custom = MY_TYPE_LABEL[type] || {};
   return (
@@ -566,6 +631,23 @@ export default function MyExpensesPage() {
         setAdvances(Array.isArray(data) ? data : data.content || data.items || []);
       })
       .catch(() => setAdvances([]));
+  }, []);
+
+  // Supplementary claims by report, so the list can show each report's full total and its claims.
+  const [suppByReport, setSuppByReport] = useState(() => new Map());
+  useEffect(() => {
+    supplementaryClaimService
+      .listMine()
+      .then((res) => {
+        const map = new Map();
+        unwrapSuppList(res).forEach((c) => {
+          if (!c.reportId || c.status === "CANCELLED") return;
+          const key = String(c.reportId);
+          map.set(key, [...(map.get(key) || []), c]);
+        });
+        setSuppByReport(map);
+      })
+      .catch(() => setSuppByReport(new Map()));
   }, []);
 
   // Only the advances some report is linked to; their settlement figures are loaded once for all rows.
@@ -747,18 +829,27 @@ export default function MyExpensesPage() {
     serial_no: ((currentPage - 1) * ITEMS_PER_PAGE + index + 1).toString(),
     reportNumber: <span className="font-mono text-[11px] font-semibold text-gray-700">{r.reportNumber || "—"}</span>,
     // A report linked to a cash advance settles that advance; every other report is an ordinary expense claim.
+    // Fixed-width, left-aligned slot: every badge starts at the same x whether or not it has a chevron beside it.
     type: (
-      <TypeCell
-        report={r}
-        expanded={expandedReportId === r.reportId}
-        onToggle={() => setExpandedReportId((id) => (id === r.reportId ? null : r.reportId))}
-      />
+      <div className="mx-auto flex w-[150px] items-center justify-start">
+        <TypeCell
+          report={r}
+          expanded={expandedReportId === r.reportId}
+          onToggle={() => setExpandedReportId((id) => (id === r.reportId ? null : r.reportId))}
+          hasSupplementary={(suppByReport.get(String(r.reportId)) || []).length > 0}
+        />
+      </div>
     ),
     title: <span className="font-medium text-xs text-gray-900">{r.title || "Untitled Report"}</span>,
     costCenter: <span className="text-xs">{r.costCenterName || "—"}</span>,
     currency: <span className="font-semibold text-xs text-gray-600">{r.currencyCode || "—"}</span>,
-    totalAmount: <TotalWithSplit report={r} />,
-    expandedContent: expandedReportId === r.reportId && r.cashAdvanceId ? <AdvanceFlowPanel report={r} linked={linkedOf(r)} /> : null,
+    totalAmount: <TotalWithSplit report={r} claims={suppByReport.get(String(r.reportId)) || []} />,
+    expandedContent: expandedReportId === r.reportId && (r.cashAdvanceId || suppByReport.has(String(r.reportId))) ? (
+      <>
+        {r.cashAdvanceId && <AdvanceFlowPanel report={r} linked={linkedOf(r)} />}
+        {suppByReport.has(String(r.reportId)) && <SupplementaryPanel claims={suppByReport.get(String(r.reportId))} reportId={r.reportId} />}
+      </>
+    ) : null,
     status: (
       <div className="flex flex-col items-center gap-1">
         {/* One pill: once approved, the payment state (Awaiting payment / Paid) says more than "Approved". */}

@@ -15,6 +15,8 @@ const ALL = {
   dueDate: "Due Date",
   invoiceAmount: "Invoice Amount",
   allocated: "Allocated Payments",
+  tds: "TDS Settled",
+  adjustments: "Adjustments",
   outstanding: "Outstanding",
   lastPayment: "Last Payment Date",
   daysOverdue: "Days Overdue",
@@ -49,6 +51,8 @@ export function AgingInvoiceTable({ rows, loading, emptyMessage, onOpen, asOfDat
     dueDate: r.dueDateMissing ? <span className="text-xs font-medium text-amber-700">No due date</span> : formatDisplayDate(r.dueDate),
     invoiceAmount: <Money amount={r.invoiceAmount} currency={r.currency} />,
     allocated: <Money amount={r.allocatedAmount} currency={r.currency} />,
+    tds: <Money amount={r.tdsSettledAmount} currency={r.currency} />,
+    adjustments: <Money amount={r.adjustmentAmount} currency={r.currency} />,
     outstanding: <Money amount={r.outstandingAmount} currency={r.currency} className="font-semibold text-slate-900" />,
     lastPayment: <LastPaymentDate value={r.lastPaymentDate} />,
     daysOverdue: (
@@ -112,7 +116,11 @@ export function AgingInvoiceDialog({ invoice, asOfDate, onClose }) {
         {item("Invoice date", formatDisplayDate(r.invoiceDate))}
         {item("Due date", r.dueDateMissing ? "Not set (never counted as overdue)" : formatDisplayDate(r.dueDate))}
         {item("Invoice amount", <Money amount={r.invoiceAmount} currency={r.currency} />)}
-        {item("Allocated payments", <Money amount={r.allocatedAmount} currency={r.currency} />)}
+        {item("Allocated payments (bank / cash)", <Money amount={r.allocatedAmount} currency={r.currency} />)}
+        {item("Accepted TDS (settled)", <Money amount={r.tdsSettledAmount} currency={r.currency} />)}
+        {r.tdsPendingVerificationAmount != null && item("— TDS awaiting confirmation", <Money amount={r.tdsPendingVerificationAmount} currency={r.currency} />)}
+        {r.tdsReconciledAmount != null && item("— TDS reconciled", <Money amount={r.tdsReconciledAmount} currency={r.currency} />)}
+        {item("Approved adjustments", <Money amount={r.adjustmentAmount} currency={r.currency} />)}
         {item("Outstanding", <Money amount={r.outstandingAmount} currency={r.currency} className="text-base font-bold" />)}
         {item("Last payment date", <LastPaymentDate value={r.lastPaymentDate} />)}
         {item("Days overdue", r.daysOverdue ?? "—")}

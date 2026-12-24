@@ -20,11 +20,11 @@ import {
 } from "../../components/reminders/ReminderUI";
 import { formatDisplayDate, formatDisplayDateTime } from "../../utils/format";
 import { getErrorMessage } from "../../services/incomingEmailService";
-import { listEligibleInvoices, reminderLabel, REMINDER_STAGE } from "../../services/paymentReminderService";
+import { listEligibleInvoices, reminderLabel, REMINDER_STAGE, ineligibleLabel, ineligibleShortLabel } from "../../services/paymentReminderService";
 
 const PAGE_SIZE = 20;
-const HEADERS = ["Invoice", "Customer", "Invoice Amount", "Outstanding", "Due Date", "Days Overdue", "Stage", "Commitment", "Eligibility", "Last Reminder", "Next Reminder", "Actions"];
-const COLUMNS = ["invoice", "customer", "amount", "outstanding", "due", "days", "stage", "commitment", "eligibility", "last", "next", "actions"];
+const HEADERS = ["Invoice", "Customer", "Invoice Amount", "Accounting Outstanding", "TDS Under Review", "Remindable", "Due Date", "Days Overdue", "Stage", "Commitment", "Eligibility", "Skip Reason", "Last Reminder", "Next Reminder", "Actions"];
+const COLUMNS = ["invoice", "customer", "amount", "outstanding", "tdsReview", "remindable", "due", "days", "stage", "commitment", "eligibility", "skip", "last", "next", "actions"];
 
 /** Outstanding sent invoices and their reminder position today (GET /eligible-invoices). */
 export default function ReminderInvoices() {
@@ -72,12 +72,21 @@ export default function ReminderInvoices() {
     customer: i.customerName || "—",
     amount: moneyText(i.invoiceAmount, i.currency),
     outstanding: <span className="font-semibold">{moneyText(i.outstandingAmount, i.currency)}</span>,
+    tdsReview: i.tdsClaimUnderReview > 0 ? <span className="text-amber-700">{moneyText(i.tdsClaimUnderReview, i.currency)}</span> : <span className="text-slate-400">—</span>,
+    remindable: i.remindableAmount != null ? moneyText(i.remindableAmount, i.currency) : <span className="text-slate-400">—</span>,
     due: formatDisplayDate(i.dueDate),
     days: i.daysOverdue ?? "—",
     stage: <ReminderPill value={i.stage} />,
     commitment: i.commitmentStatus ? <PromiseStatusPill value={i.commitmentStatus} /> : <span className="text-slate-400">—</span>,
     // Yes / No only — the reason (and any commitment date) is on the invoice's reminder details page.
     eligibility: <StatusPill value={i.eligible ? "YES" : "NO"} text={i.eligible ? "Yes" : "No"} tone={i.eligible ? "success" : "neutral"} />,
+    skip: i.ineligibleReason ? (
+      <span title={ineligibleLabel(i.ineligibleReason)} className={`text-xs ${i.ineligibleReason === "TDS_CLAIM_UNDER_REVIEW" ? "font-semibold text-amber-700" : "text-slate-600"}`}>
+        {ineligibleShortLabel(i.ineligibleReason)}
+      </span>
+    ) : (
+      <span className="text-slate-400">—</span>
+    ),
     last: i.lastReminderAt ? formatDisplayDateTime(i.lastReminderAt) : "—",
     next: i.nextReminderDate ? formatDisplayDate(i.nextReminderDate) : "—",
     // Clicking the row opens the invoice's reminder details (eligibility reason, reminders, history).
