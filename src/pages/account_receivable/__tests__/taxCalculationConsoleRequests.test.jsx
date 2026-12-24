@@ -118,6 +118,31 @@ describe("TaxCalculationConsole", () => {
     expect(lastCall()).toMatchObject({ page: 1, size: 10, stage: "ALL" });
   });
 
+  it("does not keep refetching while the page sits idle", async () => {
+    renderConsole();
+
+    await waitFor(() => expect(getTaxPipelinePage).toHaveBeenCalledTimes(1));
+    // Longer than the search debounce (SearchInput 300 ms, console 350 ms)
+    // several times over: an idle page must stay at one request.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(getTaxPipelinePage).toHaveBeenCalledTimes(1);
+  });
+
+  it("typing in search sends one request after the pause, not one per key", async () => {
+    renderConsole();
+    await waitFor(() => expect(getTaxPipelinePage).toHaveBeenCalledTimes(1));
+
+    const box = screen.getByPlaceholderText(/Search project, client/i);
+    fireEvent.change(box, { target: { value: "H" } });
+    fireEvent.change(box, { target: { value: "He" } });
+    fireEvent.change(box, { target: { value: "Hel" } });
+
+    await waitFor(() => expect(getTaxPipelinePage).toHaveBeenCalledTimes(2));
+    expect(lastCall()).toMatchObject({ search: "Hel", page: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(getTaxPipelinePage).toHaveBeenCalledTimes(2);
+  });
+
   it("renders the page the server returned, for both billing types", async () => {
     renderConsole();
 

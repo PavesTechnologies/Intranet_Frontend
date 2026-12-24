@@ -11,12 +11,25 @@ export default function SearchInput({
   const [query, setQuery] = useState(value || "");
   const isFirstRender = useRef(true);
 
+  // The debounce must restart when the typed text changes, never because the
+  // parent re-rendered. Callers routinely pass an inline arrow (`onSearch={(v)
+  // => setFilters({ ...filters, search: v })}`), which is a new function on
+  // every render; with that function in the effect's dependencies, each render
+  // rescheduled the callback, the callback set state, the new state rendered
+  // again, and the page sat in a permanent loop firing its list request every
+  // `delay` milliseconds. Holding it in a ref keeps the latest callback
+  // without making its identity a trigger.
+  const onSearchRef = useRef(onSearch);
+  useEffect(() => {
+    onSearchRef.current = onSearch;
+  }, [onSearch]);
+
   useEffect(() => {
     setQuery(value || "");
   }, [value]);
 
   useEffect(() => {
-    if (!onSearch) return;
+    if (!onSearchRef.current) return;
 
     if (isFirstRender.current) {
       isFirstRender.current = false;
@@ -24,11 +37,11 @@ export default function SearchInput({
     }
 
     const handler = setTimeout(() => {
-      onSearch(query.trim());
+      onSearchRef.current?.(query.trim());
     }, delay);
 
     return () => clearTimeout(handler);
-  }, [query, delay, onSearch]);
+  }, [query, delay]);
 
   const handleChange = (e) => {
     setQuery(e.target.value);

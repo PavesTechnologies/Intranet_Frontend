@@ -130,6 +130,8 @@ export default function TaxBreakdownPanel({
   /** A saved line's taxSource, to explain legacy lines. */
   savedTaxSource,
   savedTaxAmount,
+  /** Key of a scanned receipt that shows no tax (e.g. its id), or null. Such a bill is zero-rated, so the exempt code is preselected instead of the category default. */
+  noTaxReceiptKey = null,
 }) {
   const [options, setOptions] = useState([]);
   const [defaultCodeId, setDefaultCodeId] = useState(null);
@@ -158,18 +160,19 @@ export default function TaxBreakdownPanel({
     };
   }, [categoryId, expenseDate]);
 
-  // A scanned bill: the code comes from the bill (0% when it shows no tax), never the category's rate
-  // by assumption. Re-applied after a category change, which resets the code.
-  const zeroRated = zeroRatedOption(options);
-  const billTax = value.override && value.enteredTax !== "" ? Number(value.enteredTax) : 0;
-  // Re-read while the code is still the bill's (not one the employee picked): typing the bill's tax picks its rate.
-  const scanned = value.fromScan && (!value.taxCodeId || value.codeFromBill) ? scannedTaxOption(options, defaultCodeId, amount, billTax) : null;
+  // A scanned bill with no tax on it: start on the zero-rated code rather than the category default (which would invent GST).
+  // Applied once per receipt and category, so the employee can still pick another code afterwards.
+  const appliedExempt = useRef(null);
   useEffect(() => {
-    if (scanned && scanned.taxCodeId !== value.taxCodeId) set({ taxCodeId: scanned.taxCodeId, codeFromBill: true });
+    if (!noTaxReceiptKey || options.length === 0) return;
+    const key = `${noTaxReceiptKey}:${categoryId || ""}`;
+    if (appliedExempt.current === key) return;
+    const exempt = options.find((o) => o.taxType === "EXEMPT" || String(o.taxCode).toUpperCase() === "EXEMPT");
+    if (!exempt) return;
+    appliedExempt.current = key;
+    if (!value.taxCodeId && !value.override) onChange({ ...value, taxCodeId: exempt.taxCodeId });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scanned?.taxCodeId, value.taxCodeId]);
-  // A scanned bill with no tax: nothing to choose, the tax is 0.
-  const scannedNoTax = value.fromScan && !value.override && !!zeroRated && value.taxCodeId === zeroRated.taxCodeId;
+  }, [noTaxReceiptKey, options, categoryId]);
 
   // Server preview, debounced; stale responses are dropped.
   const enteredForPreview = value.override && value.enteredTax !== "" ? Number(value.enteredTax) : null;
