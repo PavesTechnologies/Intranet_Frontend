@@ -12,7 +12,7 @@ import { taxService } from "@/pages/expense-management/api/expenseReportsApi";
  * Use the helpers below to build the initial value, the request fields and the validation.
  */
 
-export const emptyTaxValue = { taxCodeId: null, override: false, enteredTax: "", overrideReason: "" };
+export const emptyTaxValue = { taxCodeId: null, override: false, enteredTax: "", overrideReason: "", fromScan: false, codeFromBill: false };
 
 /** Value for editing a saved line. Legacy lines start on the calculation (recalculated on save, per the tax design). */
 export const taxValueFromLine = (line) => {
@@ -26,9 +26,40 @@ export const taxValueFromLine = (line) => {
   };
 };
 
-/** Value pre-filled from OCR: the receipt's tax is the entered side and is compared with the code. */
+/**
+ * Value pre-filled from OCR: the receipt's tax is the entered side and is compared with the code.
+ * `fromScan`: the tax code is taken from the bill, never assumed (see scannedTaxOption).
+ */
 export const taxValueFromOcr = (ocrTax) =>
-  Number(ocrTax) > 0 ? { ...emptyTaxValue, override: true, enteredTax: String(ocrTax) } : { ...emptyTaxValue };
+  Number(ocrTax) > 0
+    ? { ...emptyTaxValue, override: true, enteredTax: String(ocrTax), fromScan: true }
+    : { ...emptyTaxValue, fromScan: true };
+
+/** The zero-rated code among the applicable options ("EXEMPT" / Nil rated), if the master has one. */
+export const zeroRatedOption = (options = []) =>
+  options.find((o) => String(o.taxType || "").toUpperCase() === "EXEMPT") ||
+  options.find((o) => Number(o.ratePercent) === 0) ||
+  null;
+
+const inclusiveTax = (amount, rate) => Math.round(((amount * rate) / (100 + rate)) * 100) / 100;
+
+/**
+ * The code for a scanned bill, from what the bill shows (same rule as the server's confirm):
+ * no tax on the bill -> the zero-rated code; tax on the bill -> the code whose rate gives that tax on
+ * this amount, the category's own code first; otherwise none (the bill's tax is kept as entered).
+ */
+export function scannedTaxOption(options = [], defaultCodeId, amount, billTax) {
+  const tax = Number(billTax) || 0;
+  if (tax <= 0) return zeroRatedOption(options);
+  const amt = Number(amount) || 0;
+  if (amt <= 0) return null;
+  const fits = options
+    .filter((o) => Number(o.ratePercent) > 0)
+    .map((o) => ({ o, diff: Math.abs(inclusiveTax(amt, Number(o.ratePercent)) - tax) }))
+    .filter(({ diff }) => diff <= 1)
+    .sort((a, b) => (a.o.taxCodeId === defaultCodeId ? 0 : 1) - (b.o.taxCodeId === defaultCodeId ? 0 : 1) || a.diff - b.diff);
+  return fits.length ? fits[0].o : null;
+}
 
 const noCodeApplies = (preview) => !!preview && !preview.taxCodeId;
 
@@ -48,7 +79,12 @@ export const taxRequestFields = (value, preview) => {
  */
 export const taxRequestFieldsForConfirm = (value, preview) => {
   const fields = taxRequestFields(value, preview);
-  return fields.taxAmount == null ? { ...fields, taxAmount: preview ? Number(preview.taxAmount) : 0 } : fields;
+  if (fields.taxAmount != null) return fields;
+  // A scanned bill's tax is what the bill shows. Until the code is settled (saved before the codes loaded)
+  // or while the preview is still for another code, the preview is the category's assumed rate: send no
+  // figure, and the server takes the bill's own tax (none -> 0%).
+  if (value.fromScan && (!value.taxCodeId || preview?.taxCodeId !== value.taxCodeId)) return { ...fields, taxAmount: null };
+  return { ...fields, taxAmount: preview ? Number(preview.taxAmount) : 0 };
 };
 
 /** Blocking errors (design §22): negative tax, tax above amount, missing reason. */
@@ -195,13 +231,17 @@ export default function TaxBreakdownPanel({
     <div className="rounded-lg border border-gray-200 bg-gray-50/60 p-3 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="text-xs font-semibold text-gray-700">Tax</label>
+        {scannedNoTax ? (
+          <span className="rounded-md border border-gray-200 bg-white px-2 py-1 text-xs font-medium text-gray-700">No tax · 0.00</span>
+        ) : (
         <select
           aria-label="Tax code"
           value={selectedCodeId}
           disabled={disabled || options.length === 0}
           onChange={(e) => {
             const id = e.target.value || null;
-            set({ taxCodeId: id && id !== defaultCodeId ? id : null });
+            // A scanned bill keeps the exact code chosen (null would mean "decide from the bill" again).
+            set({ taxCodeId: id && (id !== defaultCodeId || value.fromScan) ? id : null, codeFromBill: false });
           }}
           className="max-w-[60%] px-2 py-1 rounded-md border border-gray-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
         >
@@ -213,7 +253,15 @@ export default function TaxBreakdownPanel({
             </option>
           ))}
         </select>
+        )}
       </div>
+
+      {scannedNoTax && (
+        <p className="flex items-start gap-1.5 text-[11px] text-gray-500">
+          <Info size={12} className="mt-0.5 shrink-0" />
+          The scanned bill shows no tax, so the tax is 0.
+        </p>
+      )}
 
       {noCode && (
         <p className="flex items-start gap-1.5 text-[11px] text-gray-500">
@@ -222,7 +270,7 @@ export default function TaxBreakdownPanel({
         </p>
       )}
 
-      {!noCode && (
+      {!noCode && !scannedNoTax && (
         <label className="flex items-center gap-2 text-[11px] text-gray-700">
           <input
             type="checkbox"
@@ -231,7 +279,8 @@ export default function TaxBreakdownPanel({
             onChange={(e) =>
               set({
                 override: e.target.checked,
-                enteredTax: e.target.checked ? value.enteredTax || String(preview?.taxAmount ?? "") : "",
+                // A scanned bill: the employee types the bill's tax and its rate is picked from it.
+                enteredTax: e.target.checked ? value.enteredTax || (value.fromScan ? "" : String(preview?.taxAmount ?? "")) : "",
                 overrideReason: e.target.checked ? value.overrideReason : "",
               })
             }

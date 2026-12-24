@@ -887,7 +887,7 @@ export default function ExpenseReportDetailPage() {
         </div>
       ),
       type: typeBadge(true),
-      date: formatDate(row.expenseDate),
+      date: <span className="whitespace-nowrap text-xs font-normal text-gray-700">{formatDate(row.expenseDate)}</span>,
       costCenter: <span className="text-xs text-gray-700">{row.costCenterName || "—"}</span>,
       // Supplementary claims carry no policy results of their own (the backend does not evaluate them), so they show
       // the same neutral Active badge as a clean expense instead of a blank dash.
@@ -971,7 +971,7 @@ export default function ExpenseReportDetailPage() {
         </div>
       ),
       type: typeBadge(false),
-      date: formatDate(li.expenseDate),
+      date: <span className="whitespace-nowrap text-xs font-normal text-gray-700">{formatDate(li.expenseDate)}</span>,
       amount: (
         <div className="whitespace-nowrap text-left">
           <p className="font-semibold tabular-nums text-gray-900">
@@ -1098,6 +1098,7 @@ export default function ExpenseReportDetailPage() {
         <div className="lg:col-span-2 space-y-4">
           {/* Report header: status in plain words, total, actions, key facts and progress */}
           <ReportHeroCard
+            supplementaryClaims={suppClaims}
             report={{ ...report, totalAmount: lineItems.length ? lineItems.reduce((sum, li) => sum + (Number(li.baseAmount) || 0), 0) : report.totalAmount, lineItemCount: lineItems.length, supplementaryAmount: suppAmount, supplementaryCount: supplementaryCount(suppClaims) }}
             statusPill={
               <ApprovalStatusPill
