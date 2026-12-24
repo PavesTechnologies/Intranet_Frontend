@@ -248,6 +248,7 @@ export default function PendingApprovalsPage({
 
   const renderActions = (item) => {
     // The policy warning is already shown in the Status column, so the actions stay a single tidy row.
+    // Every action opens the report first: the approver checks it, and decides with the buttons at its bottom.
     return (
       <RowActions>
         <RowActionButton tone="view" icon={Eye} label="View" title="View the report" disabled={isMutating} onClick={() => setReviewingItem(item)} />
@@ -255,9 +256,9 @@ export default function PendingApprovalsPage({
           tone="approve"
           icon={CheckCircle2}
           label="Approve"
-          title={!item.eligibleForBulkApprove ? "Approve every line: give one justification for the policy warnings" : "Approve every line"}
+          title="Open the report: check every line, then approve at the bottom"
           disabled={isMutating}
-          onClick={() => (item.eligibleForBulkApprove ? handleBulkApprove(item.reportId) : setApprovingFlagged(item))}
+          onClick={() => setReviewingItem(item)}
         />
         <RowActionButton
           tone="clarify"
@@ -267,7 +268,7 @@ export default function PendingApprovalsPage({
           disabled={isMutating || item.reportStatus === "AWAITING_CORRECTION"}
           onClick={() => setReviewingItem(item)}
         />
-        <RowActionButton tone="reject" icon={XCircle} label="Reject" disabled={isMutating} onClick={() => setRejectingReport(item)} />
+        <RowActionButton tone="reject" icon={XCircle} label="Reject" title="Open the report: check it, then reject at the bottom" disabled={isMutating} onClick={() => setReviewingItem(item)} />
       </RowActions>
     );
   };

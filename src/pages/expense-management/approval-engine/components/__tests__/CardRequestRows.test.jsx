@@ -1,6 +1,10 @@
 import React from 'react';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
+
+function RequestPage() {
+  return <p>card request page {useParams().requestId}</p>;
+}
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CardRequestApprovals from '../CardRequestApprovals';
 import { corporateCardApi } from '../../../api/corporateCardApi';
@@ -27,7 +31,10 @@ const renderRows = (props = {}) => {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <table><CardRequestApprovals {...props} /></table>
+        <Routes>
+          <Route path="/" element={<table><CardRequestApprovals {...props} /></table>} />
+          <Route path="/expense-management/approvals/corporate-card/:requestId" element={<RequestPage />} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -53,22 +60,18 @@ describe('company card requests as rows of the approvals table', () => {
     await waitFor(() => expect(onRowCount).toHaveBeenCalledWith(1));
   });
 
-  it('approves from the row', async () => {
-    const onDecided = vi.fn();
-    renderRows({ onDecided });
+  it('approve and reject open the request first, to be checked and decided there', async () => {
+    renderRows();
     fireEvent.click(await screen.findByRole('button', { name: /approve card request from sindhu yanala/i }));
-    await waitFor(() => expect(corporateCardApi.approveRequest).toHaveBeenCalledWith('req-1'));
-    expect(onDecided).toHaveBeenCalled();
+    expect(await screen.findByText('card request page req-1')).toBeInTheDocument();
+    expect(corporateCardApi.approveRequest).not.toHaveBeenCalled();
   });
 
-  it('rejects with a reason', async () => {
+  it('reject on the row opens the request too', async () => {
     renderRows();
     fireEvent.click(await screen.findByRole('button', { name: /reject card request from sindhu yanala/i }));
-    fireEvent.click(screen.getByRole('button', { name: /reject request/i }));
-    expect(await screen.findByText(/say why/i)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/reason/i), { target: { value: 'Dates not confirmed' } });
-    fireEvent.click(screen.getByRole('button', { name: /reject request/i }));
-    await waitFor(() => expect(corporateCardApi.rejectRequest).toHaveBeenCalledWith('req-1', 'Dates not confirmed'));
+    expect(await screen.findByText('card request page req-1')).toBeInTheDocument();
+    expect(corporateCardApi.rejectRequest).not.toHaveBeenCalled();
   });
 
   it('is filtered by the page search', async () => {

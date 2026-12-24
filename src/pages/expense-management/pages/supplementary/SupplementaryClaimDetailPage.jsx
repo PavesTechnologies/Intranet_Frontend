@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Eye, CheckCircle2, ChevronDown, ChevronUp, History, Keyboard, Paperclip, Pencil, Plus, Receipt, Search, Sparkles, Trash2, XCircle, MessageSquareWarning } from "lucide-react";
+import { Eye, CheckCircle2, ChevronDown, ChevronUp, History, Paperclip, Pencil, Plus, Receipt, Search, Trash2, XCircle, MessageSquareWarning } from "lucide-react";
 import { showStatusToast } from "@/components/toastfy/toast";
 import Button from "@/components/Button/Button";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import ConfirmationModal from "@/components/confirmation_modal/ConfirmationModal";
 import Modal from "@/components/Modal/modal";
+import EntryModeOptions from "@/pages/expense-management/components/expense-reports/EntryModeOptions";
 import ApprovalStatusPill from "@/pages/expense-management/approval-engine/components/ApprovalStatusPill";
+import CommentPromptModal from "@/pages/expense-management/approval-engine/components/CommentPromptModal";
+import RowActionButton, { RowActions } from "@/pages/expense-management/approval-engine/components/RowActionButton";
 import FormSelect from "@/components/forms/FormSelect";
 import { fileInputClass } from "@/pages/expense-management/components/common/fileInputClass";
 import { lookupService } from "@/pages/expense-management/api/expenseReportsApi";
@@ -88,8 +91,8 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
   const [item, setItem] = useState(EMPTY_ITEM);
   const [itemError, setItemError] = useState("");
   const [itemErrors, setItemErrors] = useState({});
-  const [comment, setComment] = useState("");
-  const [commentError, setCommentError] = useState("");
+  // The reviewer's decision opened from a row's Actions: "approve" | "clarify" | "reject".
+  const [deciding, setDeciding] = useState(null);
   // The edited expense is tracked by id and read from the claim, so the drawer always shows the latest receipts.
   const [editingId, setEditingId] = useState(null);
   const [deletingItem, setDeletingItem] = useState(null);
@@ -175,13 +178,17 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
     if (ok) setDeletingItem(null);
   };
 
-  const review = async (decision, fn, successMessage) => {
-    setCommentError("");
-    if (decision !== "approve" && comment.trim().length < MIN_COMMENT_LENGTH) {
-      return setCommentError(`Give a reason (at least ${MIN_COMMENT_LENGTH} characters).`);
-    }
-    const ok = await runAction(fn, successMessage);
-    if (ok) setComment("");
+  // Supplementary decisions are made on the whole claim (there is no per-expense API).
+  const decide = async (decision, reason = "") => {
+    const svc = mode === "manager" ? managerClaimService : financeClaimService;
+    const calls = {
+      approve: [() => svc.approve(claimId), "Approved."],
+      clarify: [() => svc.clarify(claimId, reason.trim()), "Clarification requested."],
+      reject: [() => svc.reject(claimId, reason.trim()), "Rejected."],
+    };
+    const [fn, message] = calls[decision];
+    const ok = await runAction(fn, message);
+    if (ok) setDeciding(null);
   };
 
   if (loading) {
@@ -255,6 +262,34 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
         onCancel={() => setDeletingItem(null)}
         isLoading={busy}
         variant="danger"
+      />
+
+      <ConfirmationModal
+        isOpen={deciding === "approve"}
+        title="Approve claim"
+        message={`Approve ${claim.claimNumber || "this claim"}? This approves all ${claim.items.length} expense${claim.items.length === 1 ? "" : "s"} on it (${claim.currencyCode || "INR"} ${money2(claim.items.reduce((t, i) => t + Number(i.amount || 0), 0))}).`}
+        confirmText="Approve"
+        cancelText="Cancel"
+        onConfirm={() => decide("approve")}
+        onCancel={() => setDeciding(null)}
+        isLoading={busy}
+        variant="success"
+      />
+
+      <CommentPromptModal
+        isOpen={deciding === "clarify" || deciding === "reject"}
+        title={deciding === "reject" ? "Reject claim" : "Request correction"}
+        description={deciding === "reject"
+          ? "The whole claim is rejected and goes back to the employee closed."
+          : "The claim goes back to the employee to correct and resubmit."}
+        contextLabel={claim.claimNumber}
+        confirmLabel={deciding === "reject" ? "Reject" : "Request correction"}
+        confirmVariant={deciding === "reject" ? "danger" : "primary"}
+        placeholder={`Reason (at least ${MIN_COMMENT_LENGTH} characters)`}
+        minLength={MIN_COMMENT_LENGTH}
+        onConfirm={(reason) => decide(deciding, reason)}
+        onCancel={() => setDeciding(null)}
+        isLoading={busy}
       />
 
       <ConfirmationModal
@@ -382,6 +417,7 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
                         onClaimChanged={(res) => setClaim(unwrap(res))}
                         onEdit={() => setEditingId(it.claimItemId)}
                         onDelete={() => setDeletingItem(it)}
+                        onDecide={isReviewer ? setDeciding : null}
                       />
                     ))}
                   </tbody>
@@ -394,37 +430,6 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
         {/* Right: the totals, what can be done now, the review for the approver, and the history. */}
         <div className="space-y-4 lg:sticky lg:top-4 lg:self-start">
           <ClaimMoneySummary claim={claim} withReceipt={withReceipt} statusLabel={SUPP_STATUS_LABEL[claim.status] || claim.status} />
-
-          {isReviewer && (
-            <section className="space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
-              <h2 className="text-sm font-semibold text-gray-900">{mode === "manager" ? "Manager review" : "Finance review"}</h2>
-              <p className="text-xs text-gray-500">Approve to pass the claim on. A reason is required to reject or ask for clarification.</p>
-              <textarea
-                rows={3}
-                maxLength={2000}
-                aria-label="Reason"
-                placeholder="Reason (for reject or clarify)"
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-              />
-              {commentError && <p className="text-xs text-red-600" role="alert">{commentError}</p>}
-              <div className="grid grid-cols-1 gap-2">
-                <Button variant="success" size="small" disabled={busy}
-                  onClick={() => review("approve", () => (mode === "manager" ? managerClaimService.approve(claimId) : financeClaimService.approve(claimId)), "Approved.")}>
-                  <CheckCircle2 size={14} aria-hidden="true" /> Approve
-                </Button>
-                <Button variant="outline" size="small" disabled={busy}
-                  onClick={() => review("clarify", () => (mode === "manager" ? managerClaimService.clarify(claimId, comment.trim()) : financeClaimService.clarify(claimId, comment.trim())), "Clarification requested.")}>
-                  <MessageSquareWarning size={14} aria-hidden="true" /> Ask for clarification
-                </Button>
-                <Button variant="danger" size="small" disabled={busy}
-                  onClick={() => review("reject", () => (mode === "manager" ? managerClaimService.reject(claimId, comment.trim()) : financeClaimService.reject(claimId, comment.trim())), "Rejected.")}>
-                  <XCircle size={14} aria-hidden="true" /> Reject
-                </Button>
-              </div>
-            </section>
-          )}
 
           <div className="rounded-xl border border-gray-200 bg-white" data-claim-history>
             <button
@@ -468,29 +473,18 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
         onClose={closeAdd}
         title={addTitle}
         subtitle={claim.claimNumber}
-        size={reviewingScan ? "full" : addMode === null ? "4xl" : "lg"}
+        size={reviewingScan ? "full" : addMode === null ? "xl" : "lg"}
         // The receipt review takes the whole screen, like a report's receipt review: the receipt beside every field.
         className={reviewingScan ? "!fixed !inset-0 !max-w-none !rounded-none !border-0" : ""}
         maxHeight={reviewingScan ? "max-h-screen" : undefined}
       >
         {addMode === null && (
-          <div className="grid grid-cols-1 gap-6 p-2 md:grid-cols-2">
-            <AddModeCard
-              title="Manual Entry"
-              icon={Keyboard}
-              text="Type the merchant, amount, category and date yourself."
-              action="Start typing"
-              onClick={() => setAddMode("manual")}
-            />
-            <AddModeCard
-              title="Automatic (AI Scan)"
-              icon={Sparkles}
-              badge="AUTOMATIC"
-              text="Upload a receipt. Its date, amount and merchant are read for you."
-              action="Scan receipt"
-              onClick={() => setAddMode("auto")}
-            />
-          </div>
+          <EntryModeOptions
+            manualText="Type the merchant, amount, category and date yourself."
+            autoText="Upload a receipt. Its date, amount and merchant are read for you."
+            onManual={() => setAddMode("manual")}
+            onAuto={() => setAddMode("auto")}
+          />
         )}
 
         {addMode === "auto" && (
@@ -554,7 +548,7 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
 /** One expense row, with its receipts shown inline and the Fill-from-receipt action for rows that have one. */
 const money2 = (v) => (Number(v) || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function ExpenseRow({ claimId, item, categoryName, editable, busy, releasable, setBusy, onClaimChanged, onEdit, onDelete }) {
+function ExpenseRow({ claimId, item, categoryName, editable, busy, releasable, setBusy, onClaimChanged, onEdit, onDelete, onDecide }) {
   const [file, setFile] = useState(null);
   const [pick, setPick] = useState("");
   // GST on the bill: the saved tax, else what an older expense recorded in its notes. Not shown when none was recorded.
@@ -660,7 +654,15 @@ function ExpenseRow({ claimId, item, categoryName, editable, busy, releasable, s
           </span>
         </td>
         <td className="px-2 py-3 text-center">
-                      <div className="flex items-center justify-center gap-1">
+          {onDecide ? (
+            // Reviewer: decide the claim from here. Each opens a short confirm (or reason) prompt.
+            <RowActions>
+              <RowActionButton tone="approve" icon={CheckCircle2} label="Approve claim" title="Approve the claim" disabled={busy} onClick={() => onDecide("approve")} />
+              <RowActionButton tone="clarify" icon={MessageSquareWarning} label="Request correction" title="Send back to the employee to correct" disabled={busy} onClick={() => onDecide("clarify")} />
+              <RowActionButton tone="reject" icon={XCircle} label="Reject claim" title="Reject the claim" disabled={busy} onClick={() => onDecide("reject")} />
+            </RowActions>
+          ) : (
+            <div className="flex items-center justify-center gap-1">
               <button
                 type="button"
                 onClick={onEdit}
@@ -682,6 +684,7 @@ function ExpenseRow({ claimId, item, categoryName, editable, busy, releasable, s
                 <Trash2 size={16} aria-hidden="true" />
               </button>
             </div>
+          )}
         </td>
       </tr>
       {editable && (
@@ -735,25 +738,6 @@ function ExpenseRow({ claimId, item, categoryName, editable, busy, releasable, s
         </tr>
       )}
     </>
-  );
-}
-
-/** One of the two ways to add an expense, styled like the Add Line Item choice on the expense screen. */
-function AddModeCard({ title, icon: Icon, text, action, badge, onClick }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group relative flex min-h-[16rem] flex-col items-center justify-center overflow-hidden rounded-2xl border border-gray-200 bg-white px-8 py-10 text-center transition-all duration-300 hover:border-indigo-600 hover:shadow-lg"
-    >
-      {badge && <span className="absolute right-0 top-0 rounded-bl-lg bg-indigo-600 px-2.5 py-1 text-[10px] font-bold text-white">{badge}</span>}
-      <span className="mb-4 rounded-full bg-indigo-50 p-5 text-indigo-700 transition-colors group-hover:bg-indigo-100">
-        <Icon size={34} />
-      </span>
-      <span className="text-xl font-bold text-gray-900 group-hover:text-indigo-700">{title}</span>
-      <span className="mt-2 max-w-xs text-sm leading-relaxed text-gray-500">{text}</span>
-      <span className="mt-5 text-sm font-semibold text-indigo-700">{action} &rarr;</span>
-    </button>
   );
 }
 
