@@ -1,8 +1,44 @@
-import React, { useEffect, useRef, useState } from "react";
-import { AlertCircle, AlertTriangle, CheckCircle2, MessageSquareText } from "lucide-react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { AlertCircle, AlertTriangle, CheckCircle2, Lightbulb, MessageSquareText, Pencil } from "lucide-react";
 
 /** Whether the employee has explained this violation (the backend's PolicyViolation.isJustified). */
 export const isJustified = (warning) => !!(warning?.justification && String(warning.justification).trim());
+
+/**
+ * Violations stored before the wording change keep their old text until the line is saved
+ * again - show the current wording for those too.
+ */
+const LEGACY_MESSAGES = [
+  ["This expense is missing a description", "No description added - say briefly what this expense was for"],
+  [
+    "Another expense with the same category",
+    "Possible duplicate - you already claimed an expense in this category on the same date for the same amount",
+  ],
+  [
+    "Another expense with the same vendor",
+    "Possible duplicate - you already claimed an expense from this vendor on the same date for the same amount",
+  ],
+];
+
+export function violationMessage(warning) {
+  const message = warning?.message || "";
+  const legacy = LEGACY_MESSAGES.find(([prefix]) => message.startsWith(prefix));
+  if (legacy) return legacy[1];
+  return message || warning?.ruleType || "Policy violation";
+}
+
+/** What the employee can do about each kind of violation. */
+const FIX_HINTS = {
+  MISSING_DESCRIPTION: "Edit the line and add a description - this warning clears once you save.",
+  DUPLICATE_EXPENSE: "Added it twice? Edit or delete this line. A separate expense? Just explain it when you submit.",
+  CROSS_EMPLOYEE_DUPLICATE_EXPENSE: "A colleague claimed a matching bill. If you shared it, edit the amount to your share or explain it.",
+  RECEIPT_REQUIRED: "Edit the line and attach the receipt - this warning clears once you save.",
+  AMOUNT_LIMIT: "Lower the amount, or explain why it's higher when you submit.",
+  BACKDATED_DAYS: "Explain why it's being claimed late when you submit.",
+};
+
+export const violationHint = (warning) => FIX_HINTS[(warning?.ruleType || "").toUpperCase()] || null;
 
 /**
  * Enforcement, not severity, decides the line-item state — a backend can
@@ -108,12 +144,11 @@ export function ViolationFigures({ warning }) {
 
 function ViolationRow({ warning, audience = "employee" }) {
   const isBlock = (warning.enforcementType || "").toUpperCase() === "BLOCK";
+  const hint = audience === "employee" && !isJustified(warning) ? violationHint(warning) : null;
 
   return (
     <div className={`rounded-lg border px-3 py-2 ${isBlock ? "border-red-200 bg-red-50/60" : "border-amber-200 bg-amber-50/60"}`}>
-      <p className={`text-xs font-medium ${isBlock ? "text-red-700" : "text-amber-700"}`}>
-        {warning.message || warning.ruleType || "Policy violation"}
-      </p>
+      <p className={`text-xs font-medium ${isBlock ? "text-red-700" : "text-amber-700"}`}>{violationMessage(warning)}</p>
       <ViolationFigures warning={warning} />
       {(warning.severityTier || warning.enforcementType) && (
         <div className="mt-1 flex gap-1.5">
@@ -139,10 +174,17 @@ function ViolationRow({ warning, audience = "employee" }) {
           </p>
           <p className="mt-0.5 whitespace-pre-wrap break-words">{warning.justification}</p>
         </div>
+      ) : audience === "reviewer" ? (
+        <p className="mt-1.5 text-xs italic text-gray-500">No justification provided.</p>
       ) : (
-        <p className="mt-1.5 text-xs italic text-gray-500">
-          {audience === "reviewer" ? "No justification provided." : "Not explained yet - you'll be asked why when you submit."}
-        </p>
+        <>
+          {hint && (
+            <p className="mt-1.5 flex items-start gap-1 text-xs text-gray-600">
+              <Lightbulb className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-amber-500" />
+              <span>{hint}</span>
+            </p>
+          )}
+        </>
       )}
       {/* A SEPARATE, approver-side authorization - distinct from the employee's own justification
           above. Read-only here; the action itself lives in the approver's own review queue. */}
@@ -160,8 +202,8 @@ function ViolationRow({ warning, audience = "employee" }) {
 
 const BANNER_TEXT = {
   employee: {
-    BLOCKED: "This is over policy. You'll be asked to explain why when you submit; your approver and Finance decide whether to accept it.",
-    WARNING: "This exceeds the recommended limit. You can still save and submit; you'll be asked to explain it when you submit.",
+    BLOCKED: "This doesn't follow the expense policy. You'll be asked to explain why when you submit; your approver and Finance decide whether to accept it.",
+    WARNING: "This doesn't fully follow the expense policy. You can still save and submit; you'll be asked to explain it when you submit.",
     JUSTIFIED: "Explained. Your approver and Finance will see your justification when they review this line item.",
   },
   reviewer: {
@@ -204,22 +246,72 @@ export function PolicyResultBanner({ lineStatus, policyWarnings, audience = "emp
   );
 }
 
-/** Compact status badge for the line-item table — click to view violation details. */
-export default function PolicyStatusBadge({ lineStatus, policyWarnings, audience = "employee" }) {
+const POPOVER_WIDTH = 320;
+const POPOVER_GAP = 6;
+const VIEWPORT_MARGIN = 8;
+
+/**
+ * Compact status badge for the line-item table — click to view violation details.
+ * The popover is portalled to <body> with fixed positioning so the table's scroll container
+ * never clips it; it opens above the badge when there isn't room below, and closes on scroll.
+ * Pass onEdit (employee side, editable report) to offer "Edit line item" from each violation.
+ */
+export default function PolicyStatusBadge({ lineStatus, policyWarnings, audience = "employee", onEdit }) {
   const { status, warnings } = derivePolicyStatus(lineStatus, policyWarnings);
   const meta = STATUS_META[status];
   const hasDetails = warnings.length > 0;
   const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState(null);
   const ref = useRef(null);
+  const popoverRef = useRef(null);
+
+  useLayoutEffect(() => {
+    if (!open || !ref.current) return;
+    const rect = ref.current.getBoundingClientRect();
+    const left = Math.max(
+      VIEWPORT_MARGIN,
+      Math.min(rect.right - POPOVER_WIDTH, window.innerWidth - POPOVER_WIDTH - VIEWPORT_MARGIN)
+    );
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    const openUp = spaceBelow < 320 && spaceAbove > spaceBelow;
+    setPosition(
+      openUp
+        ? { left, bottom: window.innerHeight - rect.top + POPOVER_GAP, maxHeight: spaceAbove - POPOVER_GAP - VIEWPORT_MARGIN }
+        : { left, top: rect.bottom + POPOVER_GAP, maxHeight: spaceBelow - POPOVER_GAP - VIEWPORT_MARGIN }
+    );
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const handleClickOutside = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+      if (ref.current?.contains(e.target) || popoverRef.current?.contains(e.target)) return;
+      setOpen(false);
     };
+    const handleScroll = (e) => {
+      if (popoverRef.current?.contains(e.target)) return;
+      setOpen(false);
+    };
+    const handleKey = (e) => e.key === "Escape" && setOpen(false);
+    const close = () => setOpen(false);
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKey);
+    window.addEventListener("scroll", handleScroll, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKey);
+      window.removeEventListener("scroll", handleScroll, true);
+      window.removeEventListener("resize", close);
+    };
   }, [open]);
+
+  const handleEdit = onEdit
+    ? () => {
+        setOpen(false);
+        onEdit();
+      }
+    : undefined;
 
   return (
     <div className="relative inline-block" ref={ref}>
@@ -235,18 +327,55 @@ export default function PolicyStatusBadge({ lineStatus, policyWarnings, audience
         {meta.label}
       </button>
 
-      {open && hasDetails && (
-        <div className="absolute right-0 top-full z-50 mt-1.5 w-72 rounded-xl border border-gray-200 bg-white p-3 text-left shadow-2xl">
-          <p className={`text-xs font-semibold ${meta.text}`}>
-            {meta.emoji} {status === "JUSTIFIED" ? "Policy violations - explained" : status === "BLOCKED" ? "Policy Violations" : "Policy Warning"}
-          </p>
-          <div className="mt-2 max-h-64 space-y-1.5 overflow-y-auto">
-            {warnings.map((w, idx) => (
-              <ViolationRow key={w.violationId || idx} warning={w} audience={audience} />
-            ))}
-          </div>
-        </div>
-      )}
+      {open &&
+        hasDetails &&
+        position &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            role="dialog"
+            aria-label="Policy details"
+            style={{ position: "fixed", width: POPOVER_WIDTH, left: position.left, top: position.top, bottom: position.bottom }}
+            className="z-[1000] flex flex-col rounded-xl border border-gray-200 bg-white p-3 text-left shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className={`text-xs font-semibold ${meta.text}`}>
+                {meta.emoji}{" "}
+                {status === "JUSTIFIED"
+                  ? "Policy warnings - explained"
+                  : `${warnings.length} policy ${warnings.length > 1 ? "warnings" : "warning"}`}
+              </p>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Close"
+                className="rounded p-0.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+              >
+                ×
+              </button>
+            </div>
+            {audience === "employee" && status !== "JUSTIFIED" && (
+              <p className="mt-1 text-[11px] text-gray-500">
+                These don't stop you saving. Fix the line, or explain each one when you submit.
+              </p>
+            )}
+            <div className="mt-2 space-y-1.5 overflow-y-auto" style={{ maxHeight: Math.max(160, Math.min(position.maxHeight - 60, 360)) }}>
+              {warnings.map((w, idx) => (
+                <ViolationRow key={w.violationId || idx} warning={w} audience={audience} />
+              ))}
+            </div>
+            {handleEdit && status !== "JUSTIFIED" && (
+              <button
+                type="button"
+                onClick={handleEdit}
+                className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#0A0082] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#08006a]"
+              >
+                <Pencil className="h-3.5 w-3.5" /> Edit line item
+              </button>
+            )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

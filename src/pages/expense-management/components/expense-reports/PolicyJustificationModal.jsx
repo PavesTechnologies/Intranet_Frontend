@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle, Lightbulb, Pencil, X } from "lucide-react";
 import Button from "@/components/Button/Button";
-import { ViolationFigures } from "@/pages/expense-management/components/expense-reports/PolicyStatusBadge";
+import {
+  ViolationFigures,
+  violationHint,
+  violationMessage,
+} from "@/pages/expense-management/components/expense-reports/PolicyStatusBadge";
 
 /** Mirrors the backend's policy.justification.min-length default. */
 export const JUSTIFICATION_MIN_LENGTH = 20;
@@ -21,8 +25,11 @@ const formatMoney = (value, currencyCode) => {
  *
  * items: [{ lineItem, violation }] - the violations to explain, grouped here by line item.
  * onConfirm receives [{ lineItemId, violationId, justification }].
+ * onEditLine(lineItem), when given, closes nothing itself - the caller closes this dialog and opens
+ * the line item's edit drawer, so a fixable warning (no description, no receipt) can be fixed
+ * instead of explained.
  */
-export default function PolicyJustificationModal({ isOpen, items, mode = "submit", isSaving, error, onConfirm, onCancel }) {
+export default function PolicyJustificationModal({ isOpen, items, mode = "submit", isSaving, error, onConfirm, onCancel, onEditLine }) {
   const [drafts, setDrafts] = useState({});
 
   // Fresh drafts each time the dialog opens, pre-filled with any existing explanation.
@@ -65,11 +72,11 @@ export default function PolicyJustificationModal({ isOpen, items, mode = "submit
         <div className="flex items-start justify-between gap-3 border-b border-gray-100 px-5 py-4">
           <div>
             <h3 id="policy-justification-title" className="text-base font-semibold text-gray-900">
-              Explain {items.length > 1 ? `${items.length} policy violations` : "the policy violation"}
+              {items.length > 1 ? `${items.length} policy warnings to sort out` : "1 policy warning to sort out"}
             </h3>
             <p className="mt-1 text-sm text-gray-600">
-              {items.length > 1 ? "These expenses go" : "This expense goes"} over your company's expense policy. Say why, so your approver
-              and Finance can decide whether to accept {items.length > 1 ? "them" : "it"}.
+              Fix the line with <span className="font-medium">Edit line</span>, or write a short reason below. Your approver and Finance
+              see the reason and decide whether to accept it.
             </p>
           </div>
           <button
@@ -91,7 +98,19 @@ export default function PolicyJustificationModal({ isOpen, items, mode = "submit
                   {lineItem.merchantName || "Line item"}
                   {lineItem.categoryName && <span className="ml-2 text-xs font-normal text-gray-500">{lineItem.categoryName}</span>}
                 </p>
-                <p className="text-xs text-gray-500">{formatMoney(lineItem.amount, lineItem.currencyCode)}</p>
+                <div className="flex items-center gap-2">
+                  <p className="text-xs text-gray-500">{formatMoney(lineItem.amount, lineItem.currencyCode)}</p>
+                  {onEditLine && (
+                    <button
+                      type="button"
+                      onClick={() => onEditLine(lineItem)}
+                      disabled={isSaving}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#0A0082]/20 bg-white px-2 py-0.5 text-[11px] font-semibold text-[#0A0082] hover:bg-indigo-50 disabled:opacity-50"
+                    >
+                      <Pencil className="h-3 w-3" /> Edit line
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="space-y-3 p-3">
                 {violations.map((v) => {
@@ -102,9 +121,15 @@ export default function PolicyJustificationModal({ isOpen, items, mode = "submit
                     <div key={v.violationId}>
                       <p className="flex items-start gap-1.5 text-xs font-medium text-amber-800">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
-                        {v.message || v.ruleType || "Policy violation"}
+                        {violationMessage(v)}
                       </p>
                       <ViolationFigures warning={v} />
+                      {violationHint(v) && (
+                        <p className="mt-1 flex items-start gap-1 text-[11px] text-gray-500">
+                          <Lightbulb className="mt-0.5 h-3 w-3 flex-shrink-0 text-amber-500" />
+                          <span>{violationHint(v)}</span>
+                        </p>
+                      )}
                       <label htmlFor={inputId} className="sr-only">
                         Reason for this violation
                       </label>

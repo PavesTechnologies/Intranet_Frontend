@@ -100,6 +100,8 @@ export function lineItemErrors(form, { periodStart, periodEnd } = {}) {
   const taxError = validateTaxValue(form.tax || emptyTaxValue, form.taxPreview, form.amount);
   if (taxError) errors.tax = taxError;
   if (form.clientBillable && !form.clientId) errors.clientId = "Client is required when billable.";
+  // Set from the live policy check: the expense policy requires a description.
+  if (form.descriptionRequired && !String(form.description || "").trim()) errors.description = "Description is required.";
   return errors;
 }
 
@@ -208,6 +210,13 @@ export default function SupplementaryLineItemFields({
     lineItemId: null,
     receiptAttached,
   });
+  // Kept on the form, like taxPreview, so lineItemErrors can require a description when the policy does.
+  useEffect(() => {
+    if (Boolean(form.descriptionRequired) !== policy.descriptionRequired) {
+      onChange("descriptionRequired", policy.descriptionRequired);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [policy.descriptionRequired, form.descriptionRequired]);
 
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-line-item-fields>
@@ -298,9 +307,11 @@ export default function SupplementaryLineItemFields({
         disabled={disabled}
       />
 
-      <Field label="Description" htmlFor={id("description")} className="sm:col-span-2">
-        <input id={id("description")} type="text" placeholder="Optional notes about this expense..." maxLength={500}
-          value={form.description} onChange={set("description")} disabled={disabled} className={inputClass()} />
+      <Field label="Description" htmlFor={id("description")} className="sm:col-span-2"
+        required={policy.descriptionRequired} error={errors.description}>
+        <input id={id("description")} type="text" maxLength={500}
+          placeholder={policy.descriptionRequired ? "What this expense was for, e.g. hotel stay for client visit" : "Optional notes about this expense..."}
+          value={form.description} onChange={set("description")} disabled={disabled} className={inputClass(errors.description)} />
       </Field>
     </div>
   );

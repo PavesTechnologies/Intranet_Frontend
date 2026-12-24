@@ -1936,6 +1936,24 @@ export default function CreateExpensePage() {
     }
   };
 
+  const openEditLineItem = (li) => {
+    setEditingLineItem(li);
+    setLineItemFormData({
+      categoryId: li.categoryId || "",
+      expenseDate: li.expenseDate || toIsoDate(new Date()),
+      merchantName: li.merchantName || "",
+      description: li.description || "",
+      amount: li.amount || "",
+      currencyId: li.currencyId || "",
+      taxAmount: li.taxAmount || "0",
+      clientBillable: !!li.clientBillable,
+      projectId: li.projectId || "",
+    });
+    setReceiptFile(null);
+    setLineItemErrors({});
+    setIsLineItemDrawerOpen(true);
+  };
+
   // Setup GenericTable configurations for Step 2
   const headers = ["Category", "Merchant", "Date", "Amount", "Policy", "GST", "Net Amount", "Base Amount", "Billable", "Actions"];
   const columns = ["category", "merchant", "date", "amount", "policy", "gst", "net", "base", "billable", "actions"];
@@ -1955,7 +1973,7 @@ export default function CreateExpensePage() {
           {formatAmount(li.amount)} <span className="text-[10px] text-gray-400">{li.currencyCode}</span>
         </span>
       ),
-      policy: <PolicyStatusBadge lineStatus={li.lineStatus} policyWarnings={li.policyWarnings} />,
+      policy: <PolicyStatusBadge lineStatus={li.lineStatus} policyWarnings={li.policyWarnings} onEdit={() => openEditLineItem(li)} />,
       gst: (
         <span className="font-mono text-xs text-amber-600">
           {formatAmount(li.taxAmount)} {showCurrency && <span className="text-[10px] text-gray-400">{li.currencyCode}</span>}
@@ -1992,23 +2010,7 @@ export default function CreateExpensePage() {
             variant="link"
             size="icon"
             className="h-7 w-7 p-0 text-blue-600 hover:bg-blue-50 hover:text-blue-800 transition rounded-md"
-            onClick={() => {
-              setEditingLineItem(li);
-              setLineItemFormData({
-                categoryId: li.categoryId || "",
-                expenseDate: li.expenseDate || toIsoDate(new Date()),
-                merchantName: li.merchantName || "",
-                description: li.description || "",
-                amount: li.amount || "",
-                currencyId: li.currencyId || "",
-                taxAmount: li.taxAmount || "0",
-                clientBillable: !!li.clientBillable,
-                projectId: li.projectId || "",
-              });
-              setReceiptFile(null);
-              setLineItemErrors({});
-              setIsLineItemDrawerOpen(true);
-            }}
+            onClick={() => openEditLineItem(li)}
           >
             <Pencil size={13} />
           </Button>
@@ -3071,6 +3073,10 @@ export default function CreateExpensePage() {
         error={justifyError}
         onConfirm={handleJustifyConfirm}
         onCancel={() => setJustifyDialog(null)}
+        onEditLine={(line) => {
+          setJustifyDialog(null);
+          openEditLineItem(lineItems.find((li) => li.lineItemId === line.lineItemId) || line);
+        }}
       />
 
       {/* Add / edit line item: the same drawer the expense report detail page uses */}

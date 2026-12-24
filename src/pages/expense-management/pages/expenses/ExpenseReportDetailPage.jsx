@@ -983,7 +983,13 @@ export default function ExpenseReportDetailPage() {
           <TaxStatusBadge tax={li.tax} />
         </div>
       ),
-      policy: <PolicyStatusBadge lineStatus={li.lineStatus} policyWarnings={li.policyWarnings} />,
+      policy: (
+        <PolicyStatusBadge
+          lineStatus={li.lineStatus}
+          policyWarnings={li.policyWarnings}
+          onEdit={canManage && isReportEditable ? () => openEditLineItem(li) : undefined}
+        />
+      ),
       base: totalCell(li.baseAmount),
       costCenter: (() => {
         const splits = lineItemSplitsMap[li.lineItemId] || [];
@@ -1497,6 +1503,15 @@ export default function ExpenseReportDetailPage() {
         error={justifyError}
         onConfirm={handleJustifyConfirm}
         onCancel={() => setJustifyDialog(null)}
+        onEditLine={
+          canManage && isReportEditable
+            ? (line) => {
+                setJustifyDialog(null);
+                const fresh = lineItems.find((li) => li.lineItemId === line.lineItemId) || line;
+                openEditLineItem(fresh);
+              }
+            : undefined
+        }
       />
 
       {isEditReportOpen && createPortal(
@@ -2348,6 +2363,11 @@ export function LineItemDrawer({
     if (needsCardSkipReason && !(formData.cardSkipReason || "").trim()) {
       errors.cardSkipReason = "A company card was issued to you for this date. Say why you paid another way.";
     }
+    // The expense policy requires a description: stop here rather than save a line that is flagged later.
+    if (policyPreview.descriptionRequired
+        && !withCardSkipReason(formData.description, needsCardSkipReason ? formData.cardSkipReason : "").trim()) {
+      errors.description = "Description is required.";
+    }
 
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
@@ -2697,7 +2717,7 @@ export function LineItemDrawer({
 
         <div className="space-y-0.5">
           <label htmlFor="description" className="block text-xs font-semibold text-gray-600">
-            Description
+            Description {policyPreview.descriptionRequired && <span className="text-red-500">*</span>}
           </label>
           <textarea
             id="description"
@@ -2705,11 +2725,20 @@ export function LineItemDrawer({
             value={formData.description}
             onChange={handleInputChange}
             onBlur={() => setDescriptionTouched(true)}
-            placeholder="Optional notes about this expense..."
+            placeholder={policyPreview.descriptionRequired
+              ? "What this expense was for, e.g. hotel stay for client visit"
+              : "Optional notes about this expense..."}
             rows={2}
             disabled={submitting}
-            className="w-full rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs shadow-sm outline-none transition focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 disabled:bg-gray-100 disabled:cursor-not-allowed resize-none"
+            className={`w-full rounded-lg border px-2.5 py-1.5 text-xs shadow-sm outline-none transition focus:ring-1 disabled:bg-gray-100 disabled:cursor-not-allowed resize-none ${
+              formErrors.description
+                ? "border-red-300 focus:border-red-500 focus:ring-red-500"
+                : "border-gray-300 focus:border-indigo-500 focus:ring-indigo-500"
+            }`}
           />
+          {formErrors.description && (
+            <span className="text-[11px] text-red-600 block mt-0.5">{formErrors.description}</span>
+          )}
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

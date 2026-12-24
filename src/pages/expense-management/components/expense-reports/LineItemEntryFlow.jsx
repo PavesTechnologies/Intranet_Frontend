@@ -742,6 +742,10 @@ export default function LineItemEntryFlow({
     }
     if (ocrAmountMismatch?.needsReason && !(ocrReviewData.description || "").trim()) {
       errors.description = "Explain why you're claiming more than the receipt total.";
+    } else if (ocrPolicyPreview.descriptionRequired
+        && !withCardSkipReason(ocrReviewData.description, ocrNeedsCardSkipReason ? ocrReviewData.cardSkipReason : "").trim()) {
+      // The expense policy requires a description: stop here rather than save a line that is flagged later.
+      errors.description = "Description is required.";
     }
     const taxError = validateTaxValue(ocrReviewData.tax, ocrTaxPreview, ocrReviewData.amount);
     if (taxError) errors.tax = taxError;
@@ -1394,14 +1398,16 @@ export default function LineItemEntryFlow({
                     {/* Description */}
                     <div className="col-span-2 space-y-1">
                       <label className="block text-xs font-semibold text-gray-600">
-                        Description {ocrAmountMismatch?.needsReason && <span className="text-red-500">*</span>}
+                        Description {(ocrAmountMismatch?.needsReason || ocrPolicyPreview.descriptionRequired) && <span className="text-red-500">*</span>}
                       </label>
                       <input
                         type="text"
                         name="description"
                         placeholder={ocrAmountMismatch?.needsReason
                           ? "Why the claim is more than the receipt total, e.g. tip paid in cash"
-                          : "Optional notes about this expense..."}
+                          : ocrPolicyPreview.descriptionRequired
+                            ? "What this expense was for, e.g. hotel stay for client visit"
+                            : "Optional notes about this expense..."}
                         value={ocrReviewData.description}
                         onChange={handleOcrInputChange}
                         onBlur={() => setOcrDescriptionTouched(true)}
