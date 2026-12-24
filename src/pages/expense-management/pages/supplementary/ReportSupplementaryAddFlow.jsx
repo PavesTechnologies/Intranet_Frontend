@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { Keyboard, Sparkles } from "lucide-react";
 import Modal from "@/components/Modal/modal";
+import EntryModeOptions from "@/pages/expense-management/components/expense-reports/EntryModeOptions";
 import Button from "@/components/Button/Button";
 import FormSelect from "@/components/forms/FormSelect";
 import { showStatusToast } from "@/components/toastfy/toast";
@@ -19,23 +19,6 @@ import { draftClaim } from "./reportSupplementary";
 const EMPTY_ITEM = EMPTY_LINE_ITEM;
 const RECEIPT_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 const RECEIPT_MAX_BYTES = 10 * 1024 * 1024;
-
-function ModeCard({ title, text, icon: Icon, badge, onClick }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex flex-col items-start gap-2 rounded-xl border border-gray-200 bg-white p-5 text-left transition hover:border-indigo-400 hover:shadow-md"
-    >
-      <span className="flex w-full items-center justify-between">
-        <span className="rounded-lg bg-indigo-50 p-2 text-indigo-700"><Icon size={18} aria-hidden="true" /></span>
-        {badge && <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">{badge}</span>}
-      </span>
-      <span className="text-sm font-semibold text-gray-900">{title}</span>
-      <span className="text-xs text-gray-500">{text}</span>
-    </button>
-  );
-}
 
 /**
  * Adds a missed expense to a paid report from the report page itself. The expense goes on a supplementary claim, never
@@ -140,7 +123,7 @@ export default function ReportSupplementaryAddFlow({ isOpen, onClose, reportId, 
       onClose={busy ? undefined : onClose}
       title={title}
       subtitle={claim ? `Added to supplementary claim ${claim.claimNumber}` : "Claimed separately; this report is not changed."}
-      size={step === "choose" ? "4xl" : reviewingScan ? "full" : "2xl"}
+      size={step === "choose" ? "xl" : reviewingScan ? "full" : "2xl"}
     >
       {step === "reason" && (
         <form onSubmit={openClaim} noValidate className="space-y-4 text-sm">
@@ -178,12 +161,12 @@ export default function ReportSupplementaryAddFlow({ isOpen, onClose, reportId, 
       )}
 
       {step === "choose" && claim && (
-        <div className="grid grid-cols-1 gap-6 p-2 md:grid-cols-2">
-          <ModeCard title="Manual Entry" icon={Keyboard} text="Type the merchant, amount, category and date yourself, and attach the receipt."
-            onClick={() => setStep("manual")} />
-          <ModeCard title="Automatic (AI Scan)" icon={Sparkles} badge="AUTOMATIC"
-            text="Upload a receipt. Its date, amount and merchant are read for you." onClick={() => setStep("auto")} />
-        </div>
+        <EntryModeOptions
+          manualText="Type the merchant, amount, category and date yourself, and attach the receipt."
+          autoText="Upload a receipt. Its date, amount and merchant are read for you."
+          onManual={() => setStep("manual")}
+          onAuto={() => setStep("auto")}
+        />
       )}
 
       {step === "manual" && claim && (

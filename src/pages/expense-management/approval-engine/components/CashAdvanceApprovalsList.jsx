@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import CashAdvanceApprovalPanel from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceApprovalPanel";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, XCircle, Eye, DollarSign, Calendar, Send, AlertCircle, ChevronRight, MessageSquareWarning, CreditCard } from "lucide-react";
 import { ApprovalStatusBadge, cashStatusKey } from "@/pages/expense-management/approval-engine/components/approvalStatus";
@@ -487,6 +487,24 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
   // with the Approvals page cards, so the cards and the list cost one request per status, not two.
   const advancesQuery = useQuery(cashAdvanceApprovalsQuery(tabToCashStatus(activeTab)));
   const advances = advancesQuery.data?.list ?? EMPTY_LIST;
+
+  // Approve / Reject chosen at the bottom of an advance's page (after checking it) come back here as
+  // ?decide=<id>&action=approve|reject and open the same decision dialog, with all its checks.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const decideId = searchParams.get("decide");
+  const decideAction = searchParams.get("action");
+  useEffect(() => {
+    if (!decideId || !advances.length) return;
+    const adv = advances.find((a) => String(a.advanceId || a.id) === decideId);
+    if (!adv) return;
+    if (decideAction === "reject") setRejectingAdvance(adv);
+    else handleApprove(adv);
+    const next = new URLSearchParams(searchParams);
+    next.delete("decide");
+    next.delete("action");
+    setSearchParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [decideId, decideAction, advances]);
   const loading = advancesQuery.isPending;
   // A failed load (with nothing cached to show) is an error, not an empty queue.
   const loadFailed = advancesQuery.isError && !advancesQuery.data;
@@ -779,7 +797,7 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
                             label={`Approve ${adv.title || "cash advance"}`}
                             title={!showActions ? "Already decided" : isActionable ? "Approve" : "Not yet your turn to approve"}
                             disabled={actionLoading || !showActions || !isActionable}
-                            onClick={() => handleApprove(adv)}
+                            onClick={() => navigate(`/expense-management/approvals/cash-advance/${advId}`)}
                           />
                           <RowActionButton
                             tone="clarify"
@@ -794,7 +812,7 @@ export default function CashAdvanceApprovalsList({ rowFilter = null, activeTab =
                             label={`Reject ${adv.title || "cash advance"}`}
                             title={!showActions ? "Already decided" : isActionable ? "Reject" : "Not yet your turn to reject"}
                             disabled={actionLoading || !showActions || !isActionable}
-                            onClick={() => setRejectingAdvance(adv)}
+                            onClick={() => navigate(`/expense-management/approvals/cash-advance/${advId}`)}
                           />
                         </RowActions>
                       </td>

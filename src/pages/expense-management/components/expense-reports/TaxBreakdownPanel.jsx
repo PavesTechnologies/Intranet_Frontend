@@ -174,6 +174,19 @@ export default function TaxBreakdownPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noTaxReceiptKey, options, categoryId]);
 
+  // A scanned bill: the code comes from the bill (0% when it shows no tax), never the category's rate
+  // by assumption. Re-applied after a category change, which resets the code.
+  const zeroRated = zeroRatedOption(options);
+  const billTax = value.override && value.enteredTax !== "" ? Number(value.enteredTax) : 0;
+  // Re-read while the code is still the bill's (not one the employee picked): typing the bill's tax picks its rate.
+  const scanned = value.fromScan && (!value.taxCodeId || value.codeFromBill) ? scannedTaxOption(options, defaultCodeId, amount, billTax) : null;
+  useEffect(() => {
+    if (scanned && scanned.taxCodeId !== value.taxCodeId) set({ taxCodeId: scanned.taxCodeId, codeFromBill: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanned?.taxCodeId, value.taxCodeId]);
+  // A scanned bill with no tax: nothing to choose, the tax is 0.
+  const scannedNoTax = value.fromScan && !value.override && !!zeroRated && value.taxCodeId === zeroRated.taxCodeId;
+
   // Server preview, debounced; stale responses are dropped.
   const enteredForPreview = value.override && value.enteredTax !== "" ? Number(value.enteredTax) : null;
   const numericAmount = Number(amount);

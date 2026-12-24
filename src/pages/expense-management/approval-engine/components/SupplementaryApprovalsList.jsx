@@ -260,12 +260,13 @@ export default function SupplementaryApprovalsList({
               <RowActions>
                 <RowActionButton tone="view" icon={Eye} label={`View ${c.claimNumber}`} title="View the claim" onClick={() => openClaim(c)} />
                 {/* The same four icons on every row; once decided they stay, greyed out, like the other approval rows. */}
-                <RowActionButton tone="approve" icon={CheckCircle2} label={`Approve ${c.claimNumber}`} title={isPending ? "Approve" : "Already decided"}
-                  disabled={!isPending || busy} onClick={() => approve(c)} />
-                <RowActionButton tone="clarify" icon={MessageSquareWarning} label={`Ask for clarification on ${c.claimNumber}`} title={isPending ? "Ask for clarification" : "Already decided"}
-                  disabled={!isPending || busy} onClick={() => setPending({ claim: c, decision: "clarify" })} />
-                <RowActionButton tone="reject" icon={XCircle} label={`Reject ${c.claimNumber}`} title={isPending ? "Reject" : "Already decided"}
-                  disabled={!isPending || busy} onClick={() => setPending({ claim: c, decision: "reject" })} />
+                {/* Each decision opens the claim first: it is checked there and decided with the buttons at its bottom. */}
+                <RowActionButton tone="approve" icon={CheckCircle2} label={`Approve ${c.claimNumber}`} title={isPending ? "Open the claim to check and approve it" : "Already decided"}
+                  disabled={!isPending || busy} onClick={() => openClaim(c)} />
+                <RowActionButton tone="clarify" icon={MessageSquareWarning} label={`Ask for clarification on ${c.claimNumber}`} title={isPending ? "Open the claim to ask for clarification" : "Already decided"}
+                  disabled={!isPending || busy} onClick={() => openClaim(c)} />
+                <RowActionButton tone="reject" icon={XCircle} label={`Reject ${c.claimNumber}`} title={isPending ? "Open the claim to check and reject it" : "Already decided"}
+                  disabled={!isPending || busy} onClick={() => openClaim(c)} />
               </RowActions>
             </td>
           </tr>

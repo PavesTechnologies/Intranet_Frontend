@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, ArrowLeft, DollarSign, Send } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, DollarSign, Send, XCircle } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import Button from "@/components/Button/Button";
 import LoadingSpinner from "@/components/LoadingSpinner";
@@ -473,6 +473,31 @@ export default function CashAdvanceDetailPage() {
                   ? "Stage 4: Add Expenses to Linked Report"
                   : "Stage 4: Submit Linked Expenses"}
               </Button>
+            </div>
+          )}
+          {/* Approver: decide here, after checking the request above. The decision dialog (with its balance checks)
+              opens on the approvals list. */}
+          {isApprovalView && canApproveAdvance(advance, user, hasRole) && (
+            <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
+              <p className="text-xs text-gray-500">Checked the request? Decide it here.</p>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="danger"
+                  size="small"
+                  className="whitespace-nowrap"
+                  onClick={() => navigate(`${APPROVALS_PATH}?decide=${encodeURIComponent(advance.advanceId || advance.id || advanceId)}&action=reject`)}
+                >
+                  <XCircle size={14} className="mr-1" /> Reject
+                </Button>
+                <Button
+                  variant="success"
+                  size="small"
+                  className="whitespace-nowrap"
+                  onClick={() => navigate(`${APPROVALS_PATH}?decide=${encodeURIComponent(advance.advanceId || advance.id || advanceId)}&action=approve`)}
+                >
+                  <CheckCircle2 size={14} className="mr-1" /> Approve
+                </Button>
+              </div>
             </div>
           )}
         </div>

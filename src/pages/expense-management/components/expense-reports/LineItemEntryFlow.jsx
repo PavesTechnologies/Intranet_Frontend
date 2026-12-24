@@ -2,13 +2,14 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Select from "react-select";
 import { compactSelectStyles } from "./compactSelectStyles";
-import { AlertCircle, AlertTriangle, CheckCircle2, FileText, Keyboard, Loader2, RotateCcw, RotateCw, Sparkles, UploadCloud, X, ZoomIn, ZoomOut } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, FileText, Loader2, RotateCcw, RotateCw, Sparkles, UploadCloud, X, ZoomIn, ZoomOut } from "lucide-react";
 import Button from "@/components/Button/Button";
 import Modal from "@/components/Modal/modal";
 import { showStatusToast } from "@/components/toastfy/toast";
 import api from "@/api/axiosInstance";
 import { XMS_BASE_URL } from "@/pages/expense-management/api/xmsBaseUrl";
 import { lookupService } from "@/pages/expense-management/api/expenseReportsApi";
+import EntryModeOptions from "@/pages/expense-management/components/expense-reports/EntryModeOptions";
 import TaxBreakdownPanel, {
   emptyTaxValue,
   taxRequestFieldsForConfirm,
@@ -858,55 +859,7 @@ export default function LineItemEntryFlow({
         showCloseButton={selectionStep !== "scanning"}
       >
         {selectionStep === "options" && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 py-4">
-            {/* Manual Entry */}
-            <button
-              type="button"
-              onClick={handleSelectManual}
-              className="flex flex-col items-center justify-between p-6 rounded-2xl border border-gray-200 bg-white hover:border-indigo-600 hover:shadow-lg transition-all duration-300 group text-center"
-            >
-              <div className="flex flex-col items-center">
-                <div className="p-4 rounded-full bg-indigo-50 text-indigo-700 group-hover:bg-indigo-100 transition-colors mb-4">
-                  <Keyboard size={28} />
-                </div>
-                <h3 className="text-base font-bold text-gray-900 group-hover:text-indigo-700 transition-colors">
-                  Manual Entry
-                </h3>
-                <p className="text-xs text-gray-400 mt-2 leading-relaxed">
-                  Fill out merchant, amount, category, date, and project information yourself. Best for quick entries.
-                </p>
-              </div>
-              <div className="mt-6 text-xs font-semibold text-indigo-700 group-hover:translate-x-1 transition-transform flex items-center gap-1">
-                Start typing &rarr;
-              </div>
-            </button>
-
-            {/* Automatic Scan */}
-            <button
-              type="button"
-              onClick={() => setSelectionStep("upload")}
-              className="flex flex-col items-center justify-between p-6 rounded-2xl border border-gray-200 bg-white hover:border-indigo-600 hover:shadow-lg transition-all duration-300 group text-center relative overflow-hidden"
-            >
-              <div className="absolute top-0 right-0 bg-indigo-600 text-white text-[9px] font-bold px-2 py-0.5 rounded-bl-lg">
-                AUTOMATIC
-              </div>
-
-              <div className="flex flex-col items-center">
-                <div className="p-4 rounded-full bg-indigo-50 text-indigo-700 group-hover:bg-indigo-100 transition-colors mb-4">
-                  <Sparkles size={28} className="animate-pulse" />
-                </div>
-                <h3 className="text-base font-bold text-gray-900 group-hover:text-indigo-700 transition-colors">
-                  Automatic (AI Scan)
-                </h3>
-                <p className="text-xs text-gray-400 mt-2 leading-relaxed">
-                  Upload a receipt. Our AI automatically extracts merchant, date, amount, and GST calculations in seconds.
-                </p>
-              </div>
-              <div className="mt-6 text-xs font-semibold text-indigo-700 group-hover:translate-x-1 transition-transform flex items-center gap-1">
-                Scan receipt &rarr;
-              </div>
-            </button>
-          </div>
+          <EntryModeOptions onManual={handleSelectManual} onAuto={() => setSelectionStep("upload")} />
         )}
 
         {selectionStep === "upload" && (
