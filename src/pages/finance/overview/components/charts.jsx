@@ -18,7 +18,7 @@ import {
 
 /** Intranet brand colour — the default accent used across the app. */
 export const BRAND = "#0A0082";
-import { formatUsdCompact } from "../utils/currency";
+import { formatInrCompact } from "../utils/currency";
 
 const AXIS_TICK = { fontSize: 11, fill: "#64748b" };
 const GRID = "#eef2f7";
@@ -81,10 +81,10 @@ function MonthlyTooltip({ active, payload, series, stacked, footer }) {
   return (
     <TooltipShell
       title={monthTitle(row)}
-      footer={footer ? footer(row) : stacked ? <TooltipRow label="Total" value={formatUsdCompact(total)} bold /> : null}
+      footer={footer ? footer(row) : stacked ? <TooltipRow label="Total" value={formatInrCompact(total)} bold /> : null}
     >
       {series.map((s) => (
-        <TooltipRow key={s.key} color={s.color} label={s.name} value={formatUsdCompact(row[s.key] ?? 0)} />
+        <TooltipRow key={s.key} color={s.color} label={s.name} value={formatInrCompact(row[s.key] ?? 0)} />
       ))}
       {!row.selected && <p className="mt-1.5 text-[11px] text-slate-400">Outside the selected period</p>}
     </TooltipShell>
@@ -104,7 +104,7 @@ export function MonthlyBarChart({ data, series, stacked = false, height = 240, a
         <BarChart data={data} margin={{ top: 8, right: 4, left: 0, bottom: 0 }} barGap={2} barCategoryGap="28%" onMouseMove={onMove} onMouseLeave={() => setHovered(null)}>
           <CartesianGrid vertical={false} stroke={GRID} />
           <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} dy={6} interval="preserveStartEnd" minTickGap={8} />
-          <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={56} tickFormatter={(v) => formatUsdCompact(v)} />
+          <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={56} tickFormatter={(v) => formatInrCompact(v)} />
           <Tooltip cursor={CURSOR} content={<MonthlyTooltip series={series} stacked={stacked} footer={footer} />} />
           {series.map((s, i) => (
             <Bar isAnimationActive={false}
@@ -135,16 +135,16 @@ export function MonthlyBarChart({ data, series, stacked = false, height = 240, a
 function CashFlowTooltip({ active, payload, colors }) {
   if (!active || !payload?.length) return null;
   const row = payload[0].payload;
-  const netText = formatUsdCompact(row.net, { signed: true });
+  const netText = formatInrCompact(row.net, { signed: true });
   return (
     <TooltipShell
       title={monthTitle(row)}
       footer={!row.selected ? <p className="text-[11px] text-slate-400">Outside the selected period</p> : null}
     >
-      <TooltipRow color={colors.inflow} label="Collections (in)" value={formatUsdCompact(row.inflow)} />
-      <TooltipRow color={colors.outflow} label="Payments (out)" value={formatUsdCompact(row.outflow)} />
+      <TooltipRow color={colors.inflow} label="Collections (in)" value={formatInrCompact(row.inflow)} />
+      <TooltipRow color={colors.outflow} label="Payments (out)" value={formatInrCompact(row.outflow)} />
       <p className="pl-3.5 text-[11px] text-slate-400">
-        Vendors {formatUsdCompact(row.vendorPayments)} · Reimbursements {formatUsdCompact(row.reimbursements)}
+        Vendors {formatInrCompact(row.vendorPayments)} · Reimbursements {formatInrCompact(row.reimbursements)}
       </p>
       {/* Net cash flow, shown like the rows above, with the calculation underneath. */}
       <p className="mt-1.5 flex items-center justify-between gap-4 border-t border-slate-100 pt-1.5 font-semibold">
@@ -155,7 +155,7 @@ function CashFlowTooltip({ active, payload, colors }) {
         <span className={`tabular-nums ${row.net >= 0 ? "text-emerald-700" : "text-red-600"}`}>{netText}</span>
       </p>
       <p className="pl-4 text-[11px] text-slate-400">
-        {formatUsdCompact(row.inflow)} − {formatUsdCompact(row.outflow)}
+        {formatInrCompact(row.inflow)} − {formatInrCompact(row.outflow)}
       </p>
     </TooltipShell>
   );
@@ -188,7 +188,7 @@ export function CashFlowChart({ data, colors, height = 240 }) {
         <LineChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
           <CartesianGrid vertical={false} stroke={GRID} />
           <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} dy={6} interval="preserveStartEnd" minTickGap={8} />
-          <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={56} tickFormatter={(v) => formatUsdCompact(v)} />
+          <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={56} tickFormatter={(v) => formatInrCompact(v)} />
           <ReferenceLine y={0} stroke="#cbd5e1" />
           <Tooltip cursor={LINE_CURSOR} content={<CashFlowTooltip colors={colors} />} />
           {line("inflow", "Collections", colors.inflow)}
@@ -209,7 +209,7 @@ function DonutTooltip({ active, payload, total }) {
   if (d.empty) return null;
   return (
     <TooltipShell title={d.label}>
-      <TooltipRow color={d.color} label="Amount" value={formatUsdCompact(d.value)} />
+      <TooltipRow color={d.color} label="Amount" value={formatInrCompact(d.value)} />
       <TooltipRow label="Share of chart" value={`${total ? ((d.value / total) * 100).toFixed(1) : 0}%`} />
     </TooltipShell>
   );
@@ -250,7 +250,7 @@ export function DonutChart({ segments, size = 128, ariaLabel, centerLabel = "Tot
       </ResponsiveContainer>
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center" aria-hidden="true">
         <span className={`${size < 110 ? "text-[9px]" : "text-[10px]"} font-medium uppercase tracking-wider text-slate-400`}>{centerLabel}</span>
-        <span className={`font-heading ${centerValue ? "text-[10px]" : size < 110 ? "text-[11px]" : "text-sm"} font-semibold tabular-nums text-slate-900`}>{centerValue ?? formatUsdCompact(total)}</span>
+        <span className={`${centerValue ? "text-[10px]" : size < 110 ? "text-[11px]" : "text-sm"} font-semibold tabular-nums text-slate-900`}>{centerValue ?? formatInrCompact(total)}</span>
       </div>
     </div>
   );
@@ -316,7 +316,7 @@ function RankedTooltip({ active, payload, segments, formatValue }) {
  * Horizontal stacked bar chart, largest first: one bar per row split into
  * `segments` (e.g. not yet due + overdue), with the total written at the bar end.
  */
-export function RankedBarChart({ rows, segments, valueOf, formatValue = formatUsdCompact, onRowClick, rowActionLabel = "View", max = 8, ariaLabel }) {
+export function RankedBarChart({ rows, segments, valueOf, formatValue = formatInrCompact, onRowClick, rowActionLabel = "View", max = 8, ariaLabel }) {
   const shown = rows.slice(0, max).map((r) => ({ ...r, total: valueOf(r) }));
   const select = onRowClick ? (i) => shown[i] && onRowClick(shown[i]) : undefined;
   const lastKey = segments[segments.length - 1].key;
@@ -394,8 +394,8 @@ function BulletShape({ x, y, width, height, payload }) {
   const k = width / payload.extent;
   const budgetW = payload.budget * k;
   const spentW = payload.actual * k;
-  const trackH = Math.min(height, 9);
-  const barH = Math.max(4, Math.round(trackH * 0.5));
+  const trackH = Math.min(height, 14);
+  const barH = Math.max(6, Math.round(trackH * 0.6));
   const cy = y + height / 2;
   const color = BUDGET_STATUS[budgetStatus(payload.usedPct)].color;
   return (
@@ -422,9 +422,9 @@ function BudgetTooltip({ active, payload }) {
         </p>
       }
     >
-      <TooltipRow color={st.color} label="Spent" value={formatUsdCompact(r.actual)} />
-      <TooltipRow color={BUDGET_TRACK} label="Budget" value={formatUsdCompact(r.budget)} />
-      <TooltipRow label={diff > 0 ? "Over by" : "Remaining"} value={formatUsdCompact(Math.abs(diff))} />
+      <TooltipRow color={st.color} label="Spent" value={formatInrCompact(r.actual)} />
+      <TooltipRow color={BUDGET_TRACK} label="Budget" value={formatInrCompact(r.budget)} />
+      <TooltipRow label={diff > 0 ? "Over by" : "Remaining"} value={formatInrCompact(Math.abs(diff))} />
       {r.claims !== undefined && <TooltipRow label="Claims" value={r.claims.toLocaleString("en-US")} />}
     </TooltipShell>
   );

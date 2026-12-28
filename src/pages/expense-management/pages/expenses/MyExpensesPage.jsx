@@ -290,7 +290,7 @@ export function moneySplitNote(report) {
 
 const SPLIT_PART = {
   againstAdvance: { label: "Advance adjusted", dot: "advance" },
-  paid: { label: "Bank credited", dot: "paid" },
+  paid: { label: "Expense credited", dot: "paid" },
   due: { label: "Payment pending", dot: "due" },
   noPaymentDue: { label: "Not reimbursable", dot: "none" },
 };

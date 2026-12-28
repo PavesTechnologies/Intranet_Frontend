@@ -1286,6 +1286,7 @@ const Sidebar = ({ isCollapsed, activeApplication = APPLICATIONS.INTRANET }) => 
               <li key={child.label} className="group relative" role={childMenuOwner === "ar" ? "none" : undefined}>
                 <NavLink
                   to={child.to}
+                  end={Boolean(child.end)}
                   role={childMenuOwner === "ar" ? "menuitem" : undefined}
                   aria-current={arActive ? "page" : undefined}
                   className={({ isActive }) =>

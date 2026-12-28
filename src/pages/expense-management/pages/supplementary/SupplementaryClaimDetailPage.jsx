@@ -10,7 +10,7 @@ import EntryModeOptions from "@/pages/expense-management/components/expense-repo
 import ApprovalStatusPill from "@/pages/expense-management/approval-engine/components/ApprovalStatusPill";
 import CommentPromptModal from "@/pages/expense-management/approval-engine/components/CommentPromptModal";
 import RowActionButton, { RowActions } from "@/pages/expense-management/approval-engine/components/RowActionButton";
-import FormSelect from "@/components/forms/FormSelect";
+import SortHeader, { SEARCH_FROM, sortExpenses, useColumnSort } from "@/pages/expense-management/components/expense-reports/SortHeader";
 import { fileInputClass } from "@/pages/expense-management/components/common/fileInputClass";
 import { lookupService } from "@/pages/expense-management/api/expenseReportsApi";
 import {
@@ -100,7 +100,8 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   // Search and sort over the claim's expenses, as on the expense report.
   const [itemSearch, setItemSearch] = useState("");
-  const [itemSort, setItemSort] = useState("date-desc");
+  // Sorted by clicking the Expense, Date or Total header (newest first to start).
+  const [itemSort, toggleItemSort] = useColumnSort();
   const [historyOpen, setHistoryOpen] = useState(false);
 
   const listPath = {
@@ -213,17 +214,10 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
 
   const workflow = employeeActionStates(claim);
   const query = itemSearch.trim().toLowerCase();
-  const visibleItems = claim.items
-    .filter((it) => !query || `${it.merchantName || ""} ${categoryName(it.categoryId)} ${it.description || ""}`.toLowerCase().includes(query))
-    .sort((a, b) => {
-      switch (itemSort) {
-        case "date-asc": return String(a.expenseDate).localeCompare(String(b.expenseDate));
-        case "amount-desc": return Number(b.amount) - Number(a.amount);
-        case "amount-asc": return Number(a.amount) - Number(b.amount);
-        case "merchant": return String(a.merchantName || "").localeCompare(String(b.merchantName || ""));
-        default: return String(b.expenseDate).localeCompare(String(a.expenseDate));
-      }
-    });
+  const visibleItems = sortExpenses(
+    claim.items.filter((it) => !query || `${it.merchantName || ""} ${categoryName(it.categoryId)} ${it.description || ""}`.toLowerCase().includes(query)),
+    itemSort
+  );
   const withReceipt = claim.items.filter((i) => (i.receipts || []).length > 0).length;
   const reviewingScan = addMode === "auto" && scanPhase !== "idle";
   const addTitle =addMode === "manual" ? "Enter the expense" : addMode === "auto" ? "Add from a receipt" : "Add an expense";
@@ -352,32 +346,19 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
                 </Button>
               )}
             </div>
-            {claim.items.length > 0 && (
-              <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <label className="relative sm:col-span-2">
-                  <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
-                  <input
-                    type="search"
-                    value={itemSearch}
-                    onChange={(e) => setItemSearch(e.target.value)}
-                    placeholder="Search by merchant, category, description..."
-                    aria-label="Search expenses"
-                    className="h-10 w-full rounded-lg border border-gray-300 bg-white pl-9 pr-3 text-sm focus:border-[#0A0082] focus:outline-none focus:ring-2 focus:ring-[#0A0082]/15"
-                  />
-                </label>
-                <FormSelect
-                  name="itemSort"
-                  value={itemSort}
-                  onChange={(e) => setItemSort(e.target.value)}
-                  options={[
-                    { value: "date-desc", label: "Date (Newest first)" },
-                    { value: "date-asc", label: "Date (Oldest first)" },
-                    { value: "amount-desc", label: "Amount (High to Low)" },
-                    { value: "amount-asc", label: "Amount (Low to High)" },
-                    { value: "merchant", label: "Merchant (A-Z)" },
-                  ]}
+            {/* Search only when the list is long enough to need it; sort by clicking a column header. */}
+            {claim.items.length >= SEARCH_FROM && (
+              <label className="relative mb-3 block sm:ml-auto sm:max-w-xs">
+                <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={itemSearch}
+                  onChange={(e) => setItemSearch(e.target.value)}
+                  placeholder="Search merchant, category…"
+                  aria-label="Search expenses"
+                  className="h-9 w-full rounded-lg border border-gray-300 bg-white pl-9 pr-3 text-sm focus:border-[#0A0082] focus:outline-none focus:ring-2 focus:ring-[#0A0082]/15"
                 />
-              </div>
+              </label>
             )}
             {claim.items.length === 0 ? (
               <div className="flex flex-col items-center gap-1 rounded-lg border border-dashed border-gray-200 px-4 py-10 text-center">
@@ -392,11 +373,11 @@ export default function SupplementaryClaimDetailPage({ mode = "employee" }) {
                   <thead>
                     <tr className="bg-gradient-to-r from-blue-900 to-indigo-900 text-sm text-white">
                       {/* Same columns as an expense report's line item table. */}
-                      <th className="px-3 py-3 text-left font-semibold">Expense</th>
-                      <th className="px-2 py-3 text-center font-semibold">Date</th>
+                      <th className="px-3 py-3 text-left font-semibold"><SortHeader label="Expense" sortKey="merchant" sort={itemSort} onSort={toggleItemSort} /></th>
+                      <th className="px-2 py-3 text-center font-semibold"><SortHeader label="Date" sortKey="date" sort={itemSort} onSort={toggleItemSort} /></th>
                       <th className="px-2 py-3 text-center font-semibold">Receipt</th>
                       <th className="px-2 py-3 text-left font-semibold">Net &amp; GST</th>
-                      <th className="px-2 py-3 text-left font-semibold">Total ({claim.currencyCode || "INR"})</th>
+                      <th className="px-2 py-3 text-left font-semibold"><SortHeader label={`Total (${claim.currencyCode || "INR"})`} sortKey="amount" sort={itemSort} onSort={toggleItemSort} /></th>
                       <th className="px-2 py-3 text-center font-semibold">Actions</th>
                     </tr>
                   </thead>

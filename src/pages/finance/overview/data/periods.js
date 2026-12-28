@@ -10,8 +10,8 @@
 export const AS_OF = "2026-12-11";
 /** First date with sample records (history kept for period comparisons). */
 export const DATA_START = "2024-10-01";
-/** First date that can be selected (earlier data exists only for comparisons). */
-export const SELECTABLE_START = "2025-04-01";
+/** First date that can be selected: only 2026 is offered (earlier data exists only for comparisons). */
+export const SELECTABLE_START = "2026-01-01";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -82,6 +82,11 @@ function clip(period) {
   return { ...period, end, partial: end < period.naturalEnd };
 }
 
+// The first financial year that starts on or after SELECTABLE_START (FY 2026-27, not FY 2025-26).
+// Quarters and years start here, so none of them carries a 2025 FY label.
+const FIRST_FY = fyStartYear(SELECTABLE_START) + (`${fyStartYear(SELECTABLE_START)}-04-01` < SELECTABLE_START ? 1 : 0);
+const FIRST_FY_START = `${FIRST_FY}-04-01`;
+
 function buildMonthPeriods() {
   return monthsBetween(SELECTABLE_START, AS_OF)
     .map((start) => clip({ id: `m-${start.slice(0, 7)}`, label: monthLabel(start), start, naturalEnd: monthEnd(start) }))
@@ -90,7 +95,7 @@ function buildMonthPeriods() {
 
 function buildQuarterPeriods() {
   const out = [];
-  for (let start = SELECTABLE_START; start <= AS_OF; start = addMonths(start, 3)) {
+  for (let start = FIRST_FY_START; start <= AS_OF; start = addMonths(start, 3)) {
     const fy = fyStartYear(start);
     const q = Math.floor(((Number(start.slice(5, 7)) + 8) % 12) / 3) + 1;
     out.push(
@@ -107,7 +112,7 @@ function buildQuarterPeriods() {
 
 function buildYearPeriods() {
   const out = [];
-  for (let fy = fyStartYear(SELECTABLE_START); fy <= fyStartYear(AS_OF); fy += 1) {
+  for (let fy = FIRST_FY; fy <= fyStartYear(AS_OF); fy += 1) {
     out.push(clip({ id: `y-${fy}`, label: fyLabel(fy), start: `${fy}-04-01`, naturalEnd: `${fy + 1}-03-31` }));
   }
   return out.reverse();
@@ -126,7 +131,7 @@ export const PERIODS = {
   year: buildYearPeriods(),
 };
 
-export const DEFAULT_GRANULARITY = "year";
+export const DEFAULT_GRANULARITY = "month";
 
 export function findPeriod(granularity, id) {
   const list = PERIODS[granularity] ?? [];
