@@ -49,11 +49,11 @@ describe("Finance page: company card requests", () => {
       .toBe("/expense-management/corporate-cards?cardRequestFor=5100014&tripType=CASH_ADVANCE&tripId=a1");
   });
 
-  it("shows a Card requests tile that lists approved requests with Assign and Decline", async () => {
+  it("lists waiting card requests under To verify, with Assign and Decline", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={["/expense-management/finance?tab=CARDS"]}>
+        <MemoryRouter initialEntries={["/expense-management/finance?tab=ALL"]}>
           <FinancePage />
         </MemoryRouter>
       </QueryClientProvider>,
@@ -70,5 +70,21 @@ describe("Finance page: company card requests", () => {
 
     fireEvent.click(within(row).getByRole("button", { name: /Decline card request/ }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("has no Card requests tile: waiting card requests are counted and listed under To verify", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/expense-management/finance?tab=PENDING"]}>
+          <FinancePage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const row = (await screen.findByText("visit to kk")).closest("tr");
+    expect(within(row).getByRole("button", { name: /Assign a card to Sindhu Yanala/ })).toBeTruthy();
+    expect(screen.queryByText("pune visit")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Card requests/ })).toBeNull();
+    expect(within(screen.getByRole("button", { name: /To verify/ })).getByText("1")).toBeTruthy();
   });
 });

@@ -11,15 +11,19 @@ export const isJustified = (warning) => !!(warning?.justification && String(warn
  */
 const LEGACY_MESSAGES = [
   ["This expense is missing a description", "No description added - say briefly what this expense was for"],
-  [
-    "Another expense with the same category",
-    "Possible duplicate - you already claimed an expense in this category on the same date for the same amount",
-  ],
-  [
-    "Another expense with the same vendor",
-    "Possible duplicate - you already claimed an expense from this vendor on the same date for the same amount",
-  ],
 ];
+
+/**
+ * The same-employee "possible duplicate" check was removed from the backend. Violations of that
+ * type already stored are dropped on the next save/submit; hide them until then.
+ */
+const RETIRED_RULE_TYPES = new Set(["DUPLICATE_EXPENSE"]);
+
+/** The policy warnings still in force on a line item. */
+export const activePolicyWarnings = (policyWarnings) =>
+  (Array.isArray(policyWarnings) ? policyWarnings : []).filter(
+    (w) => !RETIRED_RULE_TYPES.has((w?.ruleType || "").toUpperCase())
+  );
 
 export function violationMessage(warning) {
   const message = warning?.message || "";
@@ -31,7 +35,6 @@ export function violationMessage(warning) {
 /** What the employee can do about each kind of violation. */
 const FIX_HINTS = {
   MISSING_DESCRIPTION: "Edit the line and add a description - this warning clears once you save.",
-  DUPLICATE_EXPENSE: "Added it twice? Edit or delete this line. A separate expense? Just explain it when you submit.",
   CROSS_EMPLOYEE_DUPLICATE_EXPENSE: "A colleague claimed a matching bill. If you shared it, edit the amount to your share or explain it.",
   RECEIPT_REQUIRED: "Edit the line and attach the receipt - this warning clears once you save.",
   AMOUNT_LIMIT: "Lower the amount, or explain why it's higher when you submit.",
@@ -48,7 +51,7 @@ export const violationHint = (warning) => FIX_HINTS[(warning?.ruleType || "").to
  * Priority: unexplained BLOCK > unexplained WARN > all explained > no violation.
  */
 export function derivePolicyStatus(lineStatus, policyWarnings) {
-  const warnings = Array.isArray(policyWarnings) ? policyWarnings : [];
+  const warnings = activePolicyWarnings(policyWarnings);
   const isBlock = (w) => (w?.enforcementType || "").toUpperCase() === "BLOCK";
   const blocking = warnings.filter((w) => isBlock(w) && !isJustified(w));
   const warning = warnings.filter((w) => !isBlock(w) && !isJustified(w));

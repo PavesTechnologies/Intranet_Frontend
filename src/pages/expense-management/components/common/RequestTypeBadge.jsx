@@ -29,6 +29,11 @@ export const REQUEST_TYPES = {
     description: "Supplementary claim - expenses missed from a report that is already settled",
     className: "bg-violet-100 text-violet-800",
   },
+  CARD_SETTLEMENT: {
+    label: "Corporate card",
+    description: "Expense report for a trip paid on a company card - charges are set against the card's trip limit",
+    className: "bg-fuchsia-100 text-fuchsia-800",
+  },
   CARD_REQUEST: {
     label: "Card request",
     description: "Company card request - approved by the manager; Finance assigns a card or declines it",
@@ -36,8 +41,14 @@ export const REQUEST_TYPES = {
   },
 };
 
-/** Type of an expense report: a settlement when it is linked to a cash advance, otherwise a plain expense. */
-export const reportTypeOf = (report) => (report?.cashAdvanceId ? "SETTLEMENT" : "EXPENSE");
+/**
+ * Type of an expense report: "Corporate card" when its linked advance is a company card request (the server's
+ * cashAdvanceType CORPORATE_CARD), an advance settlement for any other linked advance, otherwise a plain expense.
+ */
+export const reportTypeOf = (report) => {
+  if (!report?.cashAdvanceId) return "EXPENSE";
+  return String(report.cashAdvanceType || "").toUpperCase() === "CORPORATE_CARD" ? "CARD_SETTLEMENT" : "SETTLEMENT";
+};
 
 // `label` / `description` override the wording on one page only. My Expenses calls a settlement report "Cash advance",
 // because advance requests never appear there; pages that list both (e.g. Finance) keep the two names apart.

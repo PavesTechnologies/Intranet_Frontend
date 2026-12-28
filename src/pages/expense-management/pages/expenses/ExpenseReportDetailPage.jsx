@@ -116,6 +116,7 @@ import CurrencyConversionCard from "@/pages/expense-management/components/expens
 import ReceiptDropzone from "@/pages/expense-management/components/expense-reports/ReceiptDropzone";
 import PolicyStatusBadge, {
   PolicyResultBanner,
+  activePolicyWarnings,
   derivePolicyStatus,
   isJustified,
 } from "@/pages/expense-management/components/expense-reports/PolicyStatusBadge";
@@ -301,7 +302,7 @@ export default function ExpenseReportDetailPage() {
   const unexplainedViolations = useMemo(
     () =>
       lineItems.flatMap((li) =>
-        (li.policyWarnings || [])
+        activePolicyWarnings(li.policyWarnings)
           .filter((w) => w.violationId && !isJustified(w))
           .map((violation) => ({ lineItem: li, violation }))
       ),

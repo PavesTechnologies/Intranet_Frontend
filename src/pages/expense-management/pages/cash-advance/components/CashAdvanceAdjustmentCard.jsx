@@ -27,7 +27,11 @@ export default function CashAdvanceAdjustmentCard({
   salaryDeductedAmount = 0,
   expenseReport = null,
   className = "",
+  // A company card trip (figures from cardFigures()): no cash was paid, so the employee owes only what was charged above
+  // the card limit. Shown in the same layout as a cash advance, with the card's calculation.
+  card = null,
 }) {
+  if (card) return <CardAdjustment card={card} currencyCode={currencyCode} status={status} className={className} />;
   const A = Number(advanceAmount) || 0;
   const E = Number(verifiedExpenseAmount) || 0;
   const ready = Number(carryForwardReady) || 0;
@@ -118,6 +122,70 @@ export default function CashAdvanceAdjustmentCard({
         </p>
       </div>
 
+    </div>
+  );
+}
+
+function Badge({ tone, children }) {
+  const tones = {
+    amber: "bg-amber-50 text-amber-700 border-amber-200",
+    emerald: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    sky: "bg-sky-50 text-sky-700 border-sky-200",
+  };
+  return <span className={`px-2.5 py-1 text-xs font-bold rounded-full border ${tones[tone]}`}>{children}</span>;
+}
+
+/** Stage 6 for a company card trip: card limit − spend, and the part over the limit the employee pays back. */
+function CardAdjustment({ card: f, currencyCode, status, className }) {
+  const money = (v) => formatMoney(v, currencyCode);
+  const closed = ["SETTLED", "CLOSED"].includes(String(status || "").toUpperCase());
+  const cleared = f.recovered + f.bypassed;
+  const owes = f.outstanding > 0;
+  const badge = closed ? (
+    <Badge tone="emerald">Settled & Closed</Badge>
+  ) : f.excess <= 0 ? (
+    <Badge tone="emerald">Within card limit</Badge>
+  ) : !owes ? (
+    <Badge tone="emerald">Fully Recovered</Badge>
+  ) : f.inApproval > 0 ? (
+    <Badge tone="sky">Expenses in approval</Badge>
+  ) : (
+    <Badge tone="amber">Pending Recovery</Badge>
+  );
+
+  return (
+    <div className={`rounded-xl border border-gray-200 bg-white p-4 shadow-sm space-y-4 ${className}`}>
+      <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+        <div className="flex items-center gap-2">
+          <div className="p-2 bg-indigo-50 text-indigo-700 rounded-lg">
+            <Calculator size={18} />
+          </div>
+          <div>
+            <h4 className="text-xs font-bold text-[#0a174e] uppercase tracking-wider">Stage 6 – Advance Adjustment Details</h4>
+            <p className="text-[11px] text-gray-500">Company card spend set against the card limit & amount to recover</p>
+          </div>
+        </div>
+        {badge}
+      </div>
+
+      <div className={`flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between ${owes ? "bg-amber-50/60 border-amber-200" : "bg-emerald-50/40 border-emerald-200"}`}>
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Settlement result</p>
+          <p className={`text-sm font-bold mt-0.5 ${owes ? "text-amber-700" : "text-emerald-700"}`}>
+            {owes
+              ? `Employee returns ${money(f.outstanding)} (spent over the card limit)`
+              : f.excess > 0
+                ? "Amount over the card limit fully recovered"
+                : "Spend within the card limit, nothing to return"}
+          </p>
+        </div>
+        <p className="text-[11px] text-gray-500">
+          {money(f.spent)} spent − {money(f.accepted)} card limit
+          {cleared > 0 ? <> − {money(cleared)} recovered</> : null} ={" "}
+          {money(Math.max(0, f.spent - f.accepted - cleared))}
+          {f.spent < f.accepted ? <> ({money(f.accepted - f.spent)} of the limit unused, not charged)</> : null}
+        </p>
+      </div>
     </div>
   );
 }

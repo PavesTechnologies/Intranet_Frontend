@@ -54,7 +54,7 @@ import OverLimitReasonModal, { overLimitRowsNeedingReason } from "@/pages/expens
 import CardOverBudgetReasonModal, { cardOverBudgetMessage } from "@/pages/expense-management/components/expense-reports/CardOverBudgetReasonModal";
 
 import api from "@/api/axiosInstance";
-import { isJustified } from "@/pages/expense-management/components/expense-reports/PolicyStatusBadge";
+import { activePolicyWarnings, isJustified } from "@/pages/expense-management/components/expense-reports/PolicyStatusBadge";
 import PolicyJustificationModal from "@/pages/expense-management/components/expense-reports/PolicyJustificationModal";
 import { LineItemDrawer } from "./ExpenseReportDetailPage";
 import { advanceExpenseDeadline } from "@/pages/expense-management/components/expense-reports/expenseDateRange";
@@ -253,7 +253,7 @@ export default function CreateExpensePage() {
   const unexplainedViolations = useMemo(
     () =>
       lineItems.flatMap((li) =>
-        (li.policyWarnings || [])
+        activePolicyWarnings(li.policyWarnings)
           .filter((w) => w.violationId && !isJustified(w))
           .map((violation) => ({ lineItem: li, violation }))
       ),

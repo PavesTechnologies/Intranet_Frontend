@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import Modal from "@/components/Modal/modal";
 import Button from "@/components/Button/Button";
-import { corporateCardApi, formatCardMoney, tripLabel } from "@/pages/expense-management/api/corporateCardApi";
+import { corporateCardApi, formatCardMoney, tripTitle } from "@/pages/expense-management/api/corporateCardApi";
 
 /** Matches the backend's minimum (ApprovalWorkflowServiceImpl.MIN_OVER_LIMIT_REASON_LENGTH). */
 export const MIN_OVER_LIMIT_REASON_LENGTH = 10;
@@ -76,7 +76,7 @@ export default function OverLimitReasonModal({ isOpen, rows = [], submitting = f
             {rows.map((r) => (
               <li key={r.assignmentId}>
                 <span className="font-medium">{r.cardLabel}</span>
-                {r.trip && <span className="opacity-80"> · {tripLabel(r.trip)}</span>}
+                {r.trip && <span className="opacity-80"> · {tripTitle(r.trip)}</span>}
                 <span className="tabular-nums">
                   {" "}
                   · {formatCardMoney(r.spent, r.currencyCode)} spent of {formatCardMoney(r.spendLimit, r.currencyCode)}, over by{" "}

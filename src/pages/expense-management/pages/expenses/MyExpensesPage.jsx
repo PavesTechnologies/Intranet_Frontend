@@ -202,7 +202,7 @@ export function reportFilters(rows) {
     },
     {
       key: "type", label: "Type", type: "select",
-      options: [{ label: "All types", value: "" }, { label: REQUEST_TYPES.EXPENSE.label, value: "EXPENSE" }, { label: "Cash advance", value: "SETTLEMENT" }],
+      options: [{ label: "All types", value: "" }, { label: REQUEST_TYPES.EXPENSE.label, value: "EXPENSE" }, { label: "Cash advance", value: "SETTLEMENT" }, { label: "Corporate card", value: "CARD_SETTLEMENT" }],
       match: (r, v) => reportTypeOf(r) === v,
     },
     {
@@ -470,10 +470,14 @@ function AdvanceFlowPanel({ report, linked }) {
 // On My Expenses a report settled against a cash advance is labelled "Cash advance" (advance requests are not listed here).
 const MY_TYPE_LABEL = {
   SETTLEMENT: { label: "Cash advance", description: "Expense report settled against your cash advance. Open the arrow to see where the advance money went." },
+  CARD_SETTLEMENT: { description: "Expense report for a trip on a company card. Open the arrow to see what was charged to the card." },
 };
 
-function TypeCell({ report, expanded, onToggle, hasSupplementary = false }) {
-  const type = reportTypeOf(report);
+/** A report linked to a company card request (an advance of type CORPORATE_CARD) is labelled "Corporate card". */
+const isCardAdvance = (advance) => String(advance?.requestType || "").toUpperCase() === "CORPORATE_CARD";
+
+function TypeCell({ report, expanded, onToggle, hasSupplementary = false, cardAdvance = false }) {
+  const type = report.cashAdvanceId && cardAdvance ? "CARD_SETTLEMENT" : reportTypeOf(report);
   if (!report.cashAdvanceId && hasSupplementary) {
     return (
       <button
@@ -837,6 +841,7 @@ export default function MyExpensesPage() {
           expanded={expandedReportId === r.reportId}
           onToggle={() => setExpandedReportId((id) => (id === r.reportId ? null : r.reportId))}
           hasSupplementary={(suppByReport.get(String(r.reportId)) || []).length > 0}
+          cardAdvance={isCardAdvance(linkedOf(r)?.advance)}
         />
       </div>
     ),

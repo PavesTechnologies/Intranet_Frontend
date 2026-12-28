@@ -20,6 +20,9 @@ import { InstallmentPlanForm, InstallmentSchedule } from "@/pages/expense-manage
 const formatMoney = (amount, currency) =>
   `${currency || "INR"} ${Number(amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+// Statuses of a request still waiting for Payroll.
+const OPEN_REQUEST_STATUSES = ["PENDING_SEND", "SENT_TO_PAYROLL"];
+
 const EMPTY_RESULT = {
   actualAmount: "",
   payrollMonthProcessed: "",
@@ -72,6 +75,12 @@ export default function SalaryDeductionPanel({ advanceId, outstanding, currencyC
       .catch(() => setMaxInstallments(null));
   }, []);
   const planActive = plan?.status === "ACTIVE";
+  // A request still waiting for Payroll: only one can be open at a time, so no new deduction is offered until it is
+  // cancelled or Payroll's result is recorded.
+  const pendingRequest = requests.find(
+    (r) => !r.outcomeRecorded && OPEN_REQUEST_STATUSES.includes(String(r.status || "").toUpperCase()),
+  );
+  const canRequest = !planActive && !pendingRequest;
 
   useEffect(() => {
     load();
@@ -172,6 +181,12 @@ export default function SalaryDeductionPanel({ advanceId, outstanding, currencyC
     <div className="space-y-4">
       {planActive ? (
         <InstallmentSchedule plan={plan} canCancel onCancelled={() => notify("Installment plan cancelled.")} />
+      ) : pendingRequest ? (
+        <p className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+          {pendingRequest.payrollRequestId} asks Payroll to deduct {formatMoney(pendingRequest.requestedAmount, currencyCode)} in
+          payroll {pendingRequest.payrollMonth}. The balance goes down once Payroll&apos;s result is recorded. A new deduction
+          can be requested only if this one is cancelled or nothing is deducted.
+        </p>
       ) : (
         <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-1 text-sm" role="radiogroup" aria-label="Recovery mode">
           {[
@@ -192,7 +207,7 @@ export default function SalaryDeductionPanel({ advanceId, outstanding, currencyC
         </div>
       )}
 
-      {!planActive && mode === "INSTALLMENTS" && (
+      {canRequest && mode === "INSTALLMENTS" && (
         <InstallmentPlanForm
           advanceId={advanceId}
           outstanding={outstanding}
@@ -203,7 +218,7 @@ export default function SalaryDeductionPanel({ advanceId, outstanding, currencyC
         />
       )}
 
-      {!planActive && mode === "SINGLE" && (
+      {canRequest && mode === "SINGLE" && (
       <form onSubmit={handleCreate} noValidate className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Field id="salary-amount" label={`Amount to deduct (max ${formatMoney(outstanding, currencyCode)})`} error={errors.amount}>
           <input

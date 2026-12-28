@@ -97,13 +97,15 @@ export function figuresForAdvance(advance, utilization, salaryDeducted = 0) {
   // Cut by the approvers: asked for minus approved, once the approved amount is known.
   const cutOf = (approved) => Math.max(0, Math.round((f.requested - approved) * 100) / 100);
   if (isPaidOut(advance)) {
-    return { ...f, paidOut: true, cardDisbursed: false, card: companyCardOf(advance), approvedKnown: true, cut: cutOf(f.approved), awaitingDisbursement: 0 };
+    // A company card request is still settled on its card spend, even when a payout date is on record.
+    const paidCard = cardSettlementOf(advance, utilization);
+    return { ...f, paidOut: true, cardDisbursed: false, card: companyCardOf(advance), approvedKnown: true, cut: cutOf(f.approved), awaitingDisbursement: 0, ...(paidCard && { cardSettlement: paidCard }) };
   }
   const approvedKnown =
     advance?.approvedAmount != null || String(advance?.status || "").toUpperCase() === "APPROVED";
   const cardDisbursed = isCardDisbursed(advance);
   // A company card request is settled like a cash advance: what it owes is its card spend above the limit.
-  const cardSettlement = cardDisbursed ? cardSettlementOf(advance, utilization) : null;
+  const cardSettlement = cardDisbursed || companyCardOf(advance) ? cardSettlementOf(advance, utilization) : null;
   return {
     ...f,
     paidOut: false,
