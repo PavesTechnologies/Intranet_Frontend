@@ -77,8 +77,8 @@ describe("FinancialOverview", () => {
     renderAt();
     const before = kpi("Net Cash Flow").textContent;
     openFilters();
-    fireEvent.click(within(filterBar()).getByRole("button", { name: "Monthly" }));
-    expect(location()).toContain("view=month");
+    fireEvent.click(within(filterBar()).getByRole("button", { name: "Quarterly" }));
+    expect(location()).toContain("view=quarter");
     expect(kpi("Net Cash Flow").textContent).not.toBe(before);
   });
 
@@ -120,8 +120,15 @@ describe("FinancialOverview", () => {
     expect(within(depts).getByText(/No departments match/)).toBeInTheDocument();
   });
 
+  it("opens on Monthly with only 2026 months to pick", () => {
+    renderAt();
+    openFilters();
+    expect(within(filterBar()).getByRole("button", { name: "Monthly" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(filterBar()).getByRole("button", { name: /^Filters/ })).not.toHaveTextContent(/\d/);
+  });
+
   it("Reset clears every filter and is off when nothing is filtered", () => {
-    renderAt("/finance/overview?view=month&customer=C-1001");
+    renderAt("/finance/overview?view=quarter&customer=C-1001");
     fireEvent.click(within(filterBar()).getByRole("button", { name: "Reset" }));
     expect(location()).toBe("/finance/overview");
     expect(within(filterBar()).getByRole("button", { name: "Reset" })).toBeDisabled();
