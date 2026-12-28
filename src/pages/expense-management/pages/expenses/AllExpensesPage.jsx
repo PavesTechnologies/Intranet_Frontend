@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { createPortal } from "react-dom";
+import { useSearchParams } from "react-router-dom";
 import { AlertCircle, AlertTriangle, Eye, Layers, Users, X } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import { PageCard, PageCardContent } from "@/components/Cards/PageCard";
@@ -13,6 +14,7 @@ import Pagination from "@/components/Pagination/pagination";
 import { DEFAULT_PAGE_SIZE } from "@/pages/expense-management/components/common/pagination";
 import { formatMoney, formatDate } from "@/pages/expense-management/approval-engine/constants/approvalLabels";
 import { useTeamExpenseReports, useTeamMembers } from "@/pages/expense-management/api/useTeamExpenses";
+import ExpenseReviewPanel from "@/pages/expense-management/approval-engine/components/ExpenseReviewPanel";
 
 const breadcrumbs = [
   { label: "Expense Management", to: "/expense-management/dashboard" },
@@ -50,7 +52,6 @@ const headers = ["Report No.", "Title", "Employee", "Cost Center", "Submitted", 
 const columns = ["reportNumber", "title", "employee", "costCenter", "submitted", "amount", "status", "actions"];
 
 export default function AllExpensesPage() {
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const employeeFilter = searchParams.get("employeeId") || "";
 
@@ -120,7 +121,10 @@ export default function AllExpensesPage() {
     setEmployeeFilter("");
   };
 
-  const openReport = (reportId) => navigate(`/expense-management/expenses/reports/${reportId}`);
+  // A team member's report opens read-only in the same viewer approvers use for past decisions: no edit, delete or
+  // submit, and no approve/reject (those stay in Approvals). The owner's own report page is not used here.
+  const [viewing, setViewing] = useState(null);
+  const openReport = (report) => setViewing(report);
 
   const tableRows = reports.map((r) => ({
     reportNumber: <span className="font-mono text-[11px] font-semibold text-gray-700">{r.reportNumber || "—"}</span>,
@@ -158,13 +162,13 @@ export default function AllExpensesPage() {
         className="h-7 w-7 p-0 text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition rounded-md"
         onClick={(e) => {
           e.stopPropagation();
-          openReport(r.reportId);
+          openReport(r);
         }}
       >
         <Eye size={14} />
       </Button>
     ),
-    onRowClick: () => openReport(r.reportId),
+    onRowClick: () => openReport(r),
   }));
 
   const errorMessage = error?.response?.data?.message || "Something went wrong while fetching data. Please try again.";
@@ -298,6 +302,16 @@ export default function AllExpensesPage() {
             )}
           </div>
         </>
+      )}
+      {createPortal(
+        <ExpenseReviewPanel
+          isOpen={!!viewing}
+          onClose={() => setViewing(null)}
+          reportId={viewing?.reportId}
+          mode="history"
+          historyItem={viewing}
+        />,
+        document.body,
       )}
     </div>
   );

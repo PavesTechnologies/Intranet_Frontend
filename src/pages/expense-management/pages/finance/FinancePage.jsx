@@ -813,44 +813,71 @@ export default function FinancePage() {
         <HeroQuickActions actions={FINANCE_QUICK_ACTIONS} />
       </section>
 
-      {/* Summary cards; each also filters the list below */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-4 xl:grid-cols-7">
-        {[
-          { key: "ALL", label: "All", caption: "Every report, advance and card request", icon: Layers, value: countFor("ALL"), tone: "bg-[#0A0082]/10 text-[#0A0082]", text: "text-[#0a174e]", active: "border-indigo-300 bg-indigo-50/40", isActive: activeTab === "ALL", onClick: () => switchTab("ALL") },
-          { key: "PENDING", label: "To verify", caption: "Reports waiting on you", icon: ClipboardCheck, value: pendingReportCount, tone: "bg-amber-50 text-amber-600", text: "text-amber-600", active: "border-amber-300 bg-amber-50/40", isActive: activeTab === "PENDING", onClick: () => switchTab("PENDING"), dot: pendingReportCount > 0 },
-          { key: "ADVANCES", label: "Advances", caption: "Cash advances to approve", icon: Wallet, value: pendingAdvanceCount, tone: "bg-[#ff3d72]/10 text-[#e0245e]", text: "text-[#e0245e]", active: "border-[#ff3d72]/40 bg-[#ff3d72]/[0.04]", isActive: isAdvancesTab, onClick: () => switchTab("ADVANCES"), dot: pendingAdvanceCount > 0 },
-          { key: "CARDS", label: "Card requests", caption: pendingCardCount > 0 ? `${pendingCardCount} to assign` : "Company cards asked for", icon: CreditCard, value: allCardCount, tone: "bg-amber-50 text-amber-700", text: "text-amber-700", active: "border-amber-300 bg-amber-50/40", isActive: isCardsTab, onClick: () => switchTab("CARDS"), dot: pendingCardCount > 0 },
-          { key: "QUERIED", label: "Queried", caption: "Back with the employee", icon: MessageSquareWarning, value: queriedQuery.data?.totalElements ?? 0, tone: "bg-rose-50 text-rose-600", text: "text-rose-600", active: "border-rose-300 bg-rose-50/40", isActive: activeTab === "QUERIED", onClick: () => switchTab("QUERIED") },
-          { key: "WITH_AP", label: "With AP", caption: "Verified, not yet paid", icon: Hourglass, value: paymentSummary?.awaitingPaymentCount ?? 0, tone: "bg-indigo-50 text-indigo-600", text: "text-indigo-600", active: "border-indigo-300 bg-indigo-50/40", isActive: activeTab === "VERIFIED" && paymentFilter === "APPROVED_FOR_PAYMENT", onClick: () => switchTab("VERIFIED", "APPROVED_FOR_PAYMENT") },
-          { key: "PAID", label: "Paid", caption: "Employee reimbursed", icon: BadgeCheck, value: paymentSummary?.paidCount ?? 0, tone: "bg-emerald-50 text-emerald-600", text: "text-emerald-600", active: "border-emerald-300 bg-emerald-50/40", isActive: activeTab === "VERIFIED" && paymentFilter === "PAYMENT_COMPLETED", onClick: () => switchTab("VERIFIED", "PAYMENT_COMPLETED") },
-        ].map((card) => {
-          const Icon = card.icon;
-          return (
-            <button
-              key={card.key}
-              type="button"
-              aria-pressed={card.isActive}
-              onClick={card.onClick}
-              className={`relative flex items-center gap-3 rounded-xl border bg-white p-4 text-left shadow-sm transition hover:border-slate-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/40 ${card.isActive ? card.active : "border-slate-200"}`}
-            >
-              {card.dot && (
-                <span className="absolute right-3 top-3 flex h-2.5 w-2.5" aria-label="Needs your action">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
-                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-amber-500" />
-                </span>
-              )}
-              <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${card.tone}`}>
-                <Icon size={18} aria-hidden="true" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500">{card.label}</span>
-                <span className={`block text-xl font-bold tabular-nums ${card.value > 0 ? card.text : "text-[#0a174e]"}`}>{card.value}</span>
-                <span className="block truncate text-[11px] text-slate-400">{card.caption}</span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {/* Stage bar: one compact row instead of seven cards. Each stage filters the list below; the caption is its
+          tooltip. Stages are grouped by who has the next move: Finance, someone else, or nobody. */}
+      {(() => {
+        const stages = [
+
+          { key: "ALL", group: "all", label: "All", caption: "Every report, advance and card request", icon: Layers, value: countFor("ALL"), tone: "bg-[#0A0082]/10 text-[#0A0082]", text: "text-[#0a174e]", active: "border-indigo-300 bg-indigo-50/40", isActive: activeTab === "ALL", onClick: () => switchTab("ALL") },
+          { key: "PENDING", group: "act", label: "To verify", caption: "Reports waiting on you", icon: ClipboardCheck, value: pendingReportCount, tone: "bg-amber-50 text-amber-600", text: "text-amber-600", active: "border-amber-300 bg-amber-50/40", isActive: activeTab === "PENDING", onClick: () => switchTab("PENDING"), dot: pendingReportCount > 0 },
+          { key: "ADVANCES", group: "act", label: "Advances", caption: "Cash advances to approve", icon: Wallet, value: pendingAdvanceCount, tone: "bg-[#ff3d72]/10 text-[#e0245e]", text: "text-[#e0245e]", active: "border-[#ff3d72]/40 bg-[#ff3d72]/[0.04]", isActive: isAdvancesTab, onClick: () => switchTab("ADVANCES"), dot: pendingAdvanceCount > 0 },
+          { key: "CARDS", group: "act", label: "Card requests", caption: pendingCardCount > 0 ? `${pendingCardCount} to assign` : "Company cards asked for", icon: CreditCard, value: allCardCount, tone: "bg-amber-50 text-amber-700", text: "text-amber-700", active: "border-amber-300 bg-amber-50/40", isActive: isCardsTab, onClick: () => switchTab("CARDS"), dot: pendingCardCount > 0 },
+          { key: "QUERIED", group: "flow", label: "Queried", caption: "Back with the employee", icon: MessageSquareWarning, value: queriedQuery.data?.totalElements ?? 0, tone: "bg-rose-50 text-rose-600", text: "text-rose-600", active: "border-rose-300 bg-rose-50/40", isActive: activeTab === "QUERIED", onClick: () => switchTab("QUERIED") },
+          { key: "WITH_AP", group: "flow", label: "With AP", caption: "Verified, not yet paid", icon: Hourglass, value: paymentSummary?.awaitingPaymentCount ?? 0, tone: "bg-indigo-50 text-indigo-600", text: "text-indigo-600", active: "border-indigo-300 bg-indigo-50/40", isActive: activeTab === "VERIFIED" && paymentFilter === "APPROVED_FOR_PAYMENT", onClick: () => switchTab("VERIFIED", "APPROVED_FOR_PAYMENT") },
+          { key: "PAID", group: "done", label: "Paid", caption: "Employee reimbursed", icon: BadgeCheck, value: paymentSummary?.paidCount ?? 0, tone: "bg-emerald-50 text-emerald-600", text: "text-emerald-600", active: "border-emerald-300 bg-emerald-50/40", isActive: activeTab === "VERIFIED" && paymentFilter === "PAYMENT_COMPLETED", onClick: () => switchTab("VERIFIED", "PAYMENT_COMPLETED") },
+        ];
+        const GROUPS = [
+          { id: "all", label: null },
+          { id: "act", label: "Needs you" },
+          { id: "flow", label: "In progress" },
+          { id: "done", label: "Done" },
+        ];
+        return (
+          <nav aria-label="Stages" className="overflow-x-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm">
+            <div className="flex min-w-max items-center gap-1">
+              {GROUPS.map((g, gi) => (
+                <React.Fragment key={g.id}>
+                  {gi > 0 && <span className="mx-1.5 h-8 w-px shrink-0 bg-slate-200" aria-hidden="true" />}
+                  {g.label && (
+                    <span className="px-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{g.label}</span>
+                  )}
+                  {stages.filter((st) => st.group === g.id).map((card) => {
+                    const Icon = card.icon;
+                    const urgent = card.dot && !card.isActive;
+                    return (
+                      <button
+                        key={card.key}
+                        type="button"
+                        aria-pressed={card.isActive}
+                        onClick={card.onClick}
+                        title={card.caption}
+                        className={`inline-flex items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/40 ${
+                          card.isActive ? "bg-[#0A0082] text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                        }`}
+                      >
+                        <Icon size={15} className={card.isActive ? "text-white" : card.text} aria-hidden="true" />
+                        {card.label}
+                        <span
+                          className={`min-w-[1.5rem] rounded-full px-1.5 py-0.5 text-center text-xs font-semibold tabular-nums ${
+                            card.isActive
+                              ? "bg-white/20 text-white"
+                              : urgent
+                                ? "bg-amber-100 text-amber-800 ring-1 ring-amber-300"
+                                : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {card.value}
+                        </span>
+                        {urgent && <span className="sr-only">, needs your action</span>}
+                      </button>
+                    );
+                  })}
+                </React.Fragment>
+              ))}
+            </div>
+          </nav>
+        );
+      })()}
 
       {/* Filters: the same bar as My Expenses and My Approvals. The cards above choose the stage. */}
       <TableFilterBar

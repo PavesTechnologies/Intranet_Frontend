@@ -49,6 +49,7 @@ export const MODES = {
     outColumn: "Debit",
     outHint: "You paid back",
     settledHint: "Debit: trip bills spent",
+    companyBooks: false,
     directions: { IN: "Credit (company paid you)", OUT: "Debit (you paid back)", MEMO: "Settled: trip bills spent (no cash)" },
     types: { ADVANCE_DISBURSED: "Advance received" },
     searchPlaceholder: "Reference or title",
@@ -56,21 +57,23 @@ export const MODES = {
   },
   team: {
     title: "Team Ledger",
-    subtitle: "Credit: the company paid the employee. Debit: the employee paid back in cash. Settled: trip bills spent from an advance (a debit, no cash). Balance Dr: what the employee still needs to settle; Cr: what the company needs to give the employee.",
-    recordSubtitle: "Credit: what the company paid them. Debit: what the employee spent or paid back. Balance Dr: employee needs to settle · Cr: the company owes them.",
-    debitHint: "Employee spent / paid back",
-    creditHint: "Company paid employee",
+    subtitle: "Kept as the company's books. Debit: paid to the employee (advance, reimbursement). Credit: paid back by the employee (cash returned, salary deduction). Settled: trip bills set off against an advance (a credit, no cash). Balance Dr: the employee still has to settle it; Cr: the company owes the employee.",
+    recordSubtitle: "Kept as the company's books. Debit: what the company paid the employee. Credit: what the employee accounted for with trip bills or paid back. Balance Dr: employee needs to settle · Cr: the company owes them.",
+    debitHint: "Company paid employee",
+    creditHint: "Employee accounted for / paid back",
     balanceHint: "Dr = employee needs to settle · Cr = company owes employee",
     advanceHint: "Paid to employee",
     reimbursedHint: "Paid to employee's bank",
     billsHint: "Spent on the trip",
     returnedHint: "Cash · salary · carry fwd",
-    inColumn: "Credit",
-    inHint: "Company paid employee",
-    outColumn: "Debit",
-    outHint: "Employee paid back",
-    settledHint: "Debit: trip bills spent",
-    directions: { IN: "Credit (company paid employee)", OUT: "Debit (employee paid back)", MEMO: "Settled: trip bills spent (no cash)" },
+    inColumn: "Debit",
+    inHint: "Paid to employee",
+    outColumn: "Credit",
+    outHint: "Paid back by employee",
+    settledHint: "Credit: trip bills, no cash",
+    directions: { IN: "Debit (paid to employee)", OUT: "Credit (paid back by employee)", MEMO: "Settled: trip bills (a credit, no cash)" },
+    // The company's books: money paid to the employee is the Debit side and comes first.
+    companyBooks: true,
     types: { ADVANCE_DISBURSED: "Advance paid out" },
     searchPlaceholder: "Employee, reference or description",
     balanceNote: "Balance shows the running figure of the whole team ledger at each entry",
@@ -953,6 +956,10 @@ const COLUMNS = [
 
 const lineTone = (l) => (l.credit ? "text-emerald-700" : "text-rose-600");
 
+// recordLedger() keeps money paid to the employee in `credit` (the employee's side). In the company's books (Team
+// Ledger) that same line is a Debit. Returns the side to print, "Dr" or "Cr"; ledger lines read "To …" on the debit side.
+export const shownSide = (l, cfg) => ((l.credit ? !cfg.companyBooks : !!cfg.companyBooks) ? "Cr" : "Dr");
+
 // The record view: a ledger with one row per record (Debit / Credit / Balance). Opening a record lists its dated lines
 // right under it, in the same Debit / Credit / Balance columns, like the page of a ledger book.
 function RecordLedger({ records, mode, currency, me, expanded, onToggle, emptyText, footer }) {
@@ -1022,8 +1029,14 @@ function RecordLedger({ records, mode, currency, me, expanded, onToggle, emptyTe
             <tr className="text-[11px] font-semibold uppercase tracking-wider">
               <th rowSpan={2} className="px-3 py-3 pl-5 align-middle">Record</th>
               <th rowSpan={2} className="px-3 py-3 align-middle">Type</th>
-              <th colSpan={2} className="border-b border-l border-white/15 px-3 pb-1.5 pt-2.5 text-center" data-group="credit" title={cfg.creditHint}>Credit</th>
-              <th colSpan={2} className="border-b border-l border-white/15 px-3 pb-1.5 pt-2.5 text-center" data-group="debit" title={cfg.debitHint}>Debit</th>
+              {/* First pair (Advance, Reimbursed) is money paid to the employee: Credit on the employee's side, Debit in
+                  the company's books. The second pair (Trip bills, Returned) is the other side. */}
+              {[
+                { side: cfg.companyBooks ? "Debit" : "Credit", hint: cfg.companyBooks ? cfg.debitHint : cfg.creditHint },
+                { side: cfg.companyBooks ? "Credit" : "Debit", hint: cfg.companyBooks ? cfg.creditHint : cfg.debitHint },
+              ].map((g) => (
+                <th key={g.side} colSpan={2} className="border-b border-l border-white/15 px-3 pb-1.5 pt-2.5 text-center" data-group={g.side.toLowerCase()} title={g.hint}>{g.side}</th>
+              ))}
               <th rowSpan={2} className="border-l border-white/15 px-3 py-3 text-right align-middle" title={cfg.balanceHint}>Balance</th>
               <th rowSpan={2} className="px-3 py-3 pr-5 align-middle">Status</th>
             </tr>
@@ -1070,7 +1083,7 @@ function RecordLedger({ records, mode, currency, me, expanded, onToggle, emptyTe
                         <div className="grid grid-cols-[92px_minmax(0,1fr)] gap-3">
                           <span className="whitespace-nowrap tabular-nums text-gray-500">{l.date ? formatDate(l.date) : l.step?.synthetic ? "Carry fwd" : "-"}</span>
                           <span className="min-w-0">
-                            <span className="font-medium text-gray-800">{l.debit ? "To " : "By "}{l.particulars}</span>
+                            <span className="font-medium text-gray-800">{shownSide(l, cfg) === "Dr" ? "To " : "By "}{l.particulars}</span>
                             {noteOf(l) && <span className="block text-[10.5px] text-gray-400">{noteOf(l)}</span>}
                             {processed(l.step)}
                           </span>
@@ -1159,11 +1172,11 @@ function RecordLedger({ records, mode, currency, me, expanded, onToggle, emptyTe
                     <li key={l.key} data-line={l.key} className="flex items-start justify-between gap-3 text-xs">
                       <span className="min-w-0">
                         <span className="block tabular-nums text-slate-400">{l.date ? formatDate(l.date) : "-"}</span>
-                        <span className="text-slate-700">{l.debit ? "To " : "By "}{l.particulars}</span>
+                        <span className="text-slate-700">{shownSide(l, cfg) === "Dr" ? "To " : "By "}{l.particulars}</span>
                         {noteOf(l) && <span className="block text-[10.5px] text-slate-400">{noteOf(l)}</span>}
                       </span>
                       <span className={`shrink-0 whitespace-nowrap text-right font-semibold tabular-nums ${lineTone(l)}`}>
-                        {formatMoney(l.debit || l.credit, currency)} {l.debit ? "Dr" : "Cr"}
+                        {formatMoney(l.debit || l.credit, currency)} {shownSide(l, cfg)}
                         {l.balance != null && <span className="block text-[10.5px] font-normal text-slate-400">Bal {formatBalance(l.balance, currency)}</span>}
                       </span>
                     </li>
@@ -1264,7 +1277,9 @@ export default function MyLedgerPage({ mode = "employee", initialView }) {
   const entries = allEntries;
   const filterDefs = useMemo(() => ledgerFilters(entries, mode), [entries, mode]);
   const filtered = useMemo(() => applyTableFilters(entries, filterDefs, filterValues), [entries, filterDefs, filterValues]);
-  const sorted = useMemo(() => [...filtered].sort((SORTS[sortBy] || SORTS[DEFAULT_SORT]).compare), [filtered, sortBy]);
+  // By date is the ledger itself, always in date order (oldest first) so the running balance reads down the page.
+  // Sorting is offered only in By record, where it orders whole records.
+  const sorted = useMemo(() => [...filtered].sort(SORTS[DEFAULT_SORT].compare), [filtered]);
   // Record view: a record is listed when any of its lines passes the filters; its totals always cover all its lines.
   const records = useMemo(() => ledgerRecords(allEntries, ledger?.advances), [allEntries, ledger]);
   const listedRecords = useMemo(() => {
@@ -1323,7 +1338,7 @@ export default function MyLedgerPage({ mode = "employee", initialView }) {
   // Opening and closing rows only make sense around the full ledger in date order: at the top of the first page and
   // the bottom of the last one. With filters or another sort they are left out.
   const filtersActive = filtered.length !== allEntries.length || (byRecord && Boolean(statusFilter));
-  const ledgerOrder = sortBy === "DATE_ASC" && !filtersActive;
+  const ledgerOrder = !filtersActive;
   const showOpening = ledgerOrder && currentPage === 1;
   const showClosing = ledgerOrder && currentPage === totalPages;
   // An account whose login has no employee ID has no ledger of its own (the server returns it empty); say why.
@@ -1466,10 +1481,11 @@ export default function MyLedgerPage({ mode = "employee", initialView }) {
                       </button>
                     ))}
                   </div>
+                  {byRecord && (
                   <div className="relative w-52">
                     <ArrowUpDown size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
                     <select
-                      aria-label="Sort entries"
+                      aria-label="Sort records"
                       value={sortBy}
                       onChange={(e) => setSortBy(e.target.value)}
                       className={`${inputClass} w-full cursor-pointer appearance-none !border-gray-300 pl-9 pr-9`}
@@ -1482,12 +1498,13 @@ export default function MyLedgerPage({ mode = "employee", initialView }) {
                     </select>
                     <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
                   </div>
+                  )}
                 </>
               }
             />
             {!byRecord && !ledgerOrder && entries.length > 0 && (
               <p className="px-1 text-xs text-slate-500">
-                {cfg.balanceNote}, so it does not add up down a filtered or re-sorted list.
+                {cfg.balanceNote}, so it does not add up down a filtered list.
               </p>
             )}
             <section className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
@@ -1527,14 +1544,14 @@ export default function MyLedgerPage({ mode = "employee", initialView }) {
                       Linked item
                       <span className="block text-[10px] font-normal normal-case tracking-normal text-white/70">Click to go to the entry</span>
                     </th>
-                    <th className="px-3 py-3 text-right">
-                      {cfg.outColumn}
-                      <span className="block text-[10px] font-normal normal-case tracking-normal text-white/70">{cfg.outHint}</span>
-                    </th>
-                    <th className="px-3 py-3 text-right">
-                      {cfg.inColumn}
-                      <span className="block text-[10px] font-normal normal-case tracking-normal text-white/70">{cfg.inHint}</span>
-                    </th>
+                    {/* Money out of / back to the company, in the order its side is read: the company's books put
+                        Debit (paid to the employee) first; the employee's view keeps Debit (paid back) first. */}
+                    {(cfg.companyBooks ? [[cfg.inColumn, cfg.inHint], [cfg.outColumn, cfg.outHint]] : [[cfg.outColumn, cfg.outHint], [cfg.inColumn, cfg.inHint]]).map(([label, hint]) => (
+                      <th key={label} className="px-3 py-3 text-right">
+                        {label}
+                        <span className="block text-[10px] font-normal normal-case tracking-normal text-white/70">{hint}</span>
+                      </th>
+                    ))}
                     <th className="px-3 py-3 text-right">
                       Settled
                       <span className="block text-[10px] font-normal normal-case tracking-normal text-white/70">{cfg.settledHint}</span>
@@ -1569,8 +1586,11 @@ export default function MyLedgerPage({ mode = "employee", initialView }) {
                         <td className="whitespace-nowrap px-3 py-3 pl-5 tabular-nums text-gray-700">{e.date ? formatDate(e.date) : "-"}</td>
                         <td className="px-3 py-3"><TitleCell entry={e} mode={mode} me={me} currency={currency} /></td>
                         <td className="px-3 py-3"><LinkedCell entry={e} links={links.get(e.seq)} bySeq={bySeq} currency={currency} onJump={goToEntry} /></td>
-                        <td className="whitespace-nowrap px-3 py-3 text-right text-[13px] font-semibold tabular-nums text-rose-600">{e.amountOut != null ? formatMoney(e.amountOut, currency) : ""}</td>
-                        <td className="whitespace-nowrap px-3 py-3 text-right text-[13px] font-semibold tabular-nums text-emerald-700">{e.amountIn != null ? formatMoney(e.amountIn, currency) : ""}</td>
+                        {(() => {
+                          const out = <td key="out" className="whitespace-nowrap px-3 py-3 text-right text-[13px] font-semibold tabular-nums text-rose-600">{e.amountOut != null ? formatMoney(e.amountOut, currency) : ""}</td>;
+                          const paid = <td key="in" className="whitespace-nowrap px-3 py-3 text-right text-[13px] font-semibold tabular-nums text-emerald-700">{e.amountIn != null ? formatMoney(e.amountIn, currency) : ""}</td>;
+                          return cfg.companyBooks ? [paid, out] : [out, paid];
+                        })()}
                         <td className="whitespace-nowrap px-3 py-3 text-right text-[13px] font-semibold tabular-nums text-sky-700" data-settled>{e.memoAmount != null ? formatMoney(e.memoAmount, currency) : ""}</td>
                         {keepsOutstanding(e) ? (
                           <td className="whitespace-nowrap px-3 py-3 pr-5 text-right text-[13px] font-semibold tabular-nums text-gray-400" data-outstanding-unchanged>

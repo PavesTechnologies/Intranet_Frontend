@@ -1,7 +1,7 @@
 import { PieChart as PieIcon } from "lucide-react";
 import FinanceSectionCard from "./SectionCard";
 import { NEUTRAL } from "./primitives";
-import { formatUsdCompact } from "../utils/currency";
+import { formatInrCompact } from "../utils/currency";
 
 /** Fixed categorical order (validated palette); "Other" is always neutral grey. */
 const COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
@@ -20,12 +20,13 @@ export default function SpendingByCategory({ spending, className = "" }) {
     share: total ? (c.amount / total) * 100 : 0,
     hint: c.other ? `${c.count} smaller categories` : c.sources.join(" + "),
   }));
+  const maxAmount = Math.max(1, ...rows.map((r) => r.amount));
   const pct = (v) => `${v < 1 && v > 0 ? "<1" : Math.round(v)}%`;
 
   return (
     <FinanceSectionCard
       title="Where the money goes"
-      subtitle={`Vendor bills + employee expenses by category · ${formatUsdCompact(total)} in the period`}
+      subtitle={`Vendor bills + employee expenses by category · ${formatInrCompact(total)} in the period`}
       icon={PieIcon}
       className={className}
     >
@@ -34,24 +35,31 @@ export default function SpendingByCategory({ spending, className = "" }) {
           <div
             className="flex h-3 w-full gap-[2px] overflow-hidden rounded-full bg-slate-100"
             role="img"
-            aria-label={`Spending by category: ${rows.map((r) => `${r.name} ${formatUsdCompact(r.amount)} (${pct(r.share)})`).join(", ")}`}
+            aria-label={`Spending by category: ${rows.map((r) => `${r.name} ${formatInrCompact(r.amount)} (${pct(r.share)})`).join(", ")}`}
           >
             {rows.map((r) => (
               <div
                 key={r.name}
                 className="h-full transition-opacity hover:opacity-80"
                 style={{ width: `${r.share}%`, backgroundColor: r.color }}
-                title={`${r.name}: ${formatUsdCompact(r.amount)} (${pct(r.share)}) · ${r.hint}`}
+                title={`${r.name}: ${formatInrCompact(r.amount)} (${pct(r.share)}) · ${r.hint}`}
               />
             ))}
           </div>
-          <ul className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-2">
+          {/* Ranked: one row per category, its bar scaled to the largest category. */}
+          <ul className="mt-4 space-y-3">
             {rows.map((r) => (
-              <li key={r.name} className="flex min-w-0 items-center gap-2 text-xs" title={r.hint}>
-                <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: r.color }} aria-hidden="true" />
-                <span className="min-w-0 truncate text-slate-600">{r.name}</span>
-                <span className="ml-auto shrink-0 font-semibold tabular-nums text-slate-900">{formatUsdCompact(r.amount)}</span>
-                <span className="w-8 shrink-0 text-right tabular-nums text-slate-400">{pct(r.share)}</span>
+              <li key={r.name} className="min-w-0">
+                <div className="flex items-baseline gap-2 text-xs">
+                  <span className="h-2.5 w-2.5 shrink-0 self-center rounded-[3px]" style={{ backgroundColor: r.color }} aria-hidden="true" />
+                  <span className="min-w-0 truncate font-medium text-slate-700">{r.name}</span>
+                  <span className="hidden min-w-0 truncate text-[11px] text-slate-400 sm:inline">{r.hint}</span>
+                  <span className="ml-auto shrink-0 font-semibold tabular-nums text-slate-900">{formatInrCompact(r.amount)}</span>
+                  <span className="w-9 shrink-0 text-right tabular-nums text-slate-400">{pct(r.share)}</span>
+                </div>
+                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+                  <div className="h-full rounded-full" style={{ width: `${(r.amount / maxAmount) * 100}%`, backgroundColor: r.color }} />
+                </div>
               </li>
             ))}
           </ul>

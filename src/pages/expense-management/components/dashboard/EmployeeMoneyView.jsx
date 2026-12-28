@@ -7,8 +7,6 @@ import {
   CartesianGrid,
   LabelList,
   Legend,
-  Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -18,6 +16,7 @@ import { ArrowLeft, ArrowRight, BadgeCheck, Building2, Users, X, PiggyBank, Rece
 import MultiSelectFilter from "@/pages/expense-management/components/common/MultiSelectFilter";
 import { employeeMoneyReportApi } from "@/pages/expense-management/pages/reports/reportsApi";
 import { useDepartmentNames } from "@/pages/expense-management/pages/reports/useExpenseSummaryReport";
+import StatCard from "@/components/Cards/StatCard";
 import { CHROME, SERIES, formatMoney } from "./dashboardTheme";
 
 /**
@@ -64,17 +63,11 @@ export function periodRange(key, today = new Date()) {
 
 // ---------------------------------------------------------------- figures
 
-function Kpi({ icon: Icon, label, value, hint, tone }) {
+/** One headline figure, drawn with the intranet's shared dashboard card (the same card as the Financial Dashboard). */
+function Kpi({ icon, label, value, hint, accent }) {
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3" data-money-kpi={label}>
-      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${tone}`}>
-        <Icon size={18} aria-hidden="true" />
-      </span>
-      <div className="min-w-0">
-        <p className="truncate text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</p>
-        <p className="truncate text-base font-bold tabular-nums text-[#0a174e]">{value}</p>
-        {hint && <p className="truncate text-[11px] text-slate-500">{hint}</p>}
-      </div>
+    <div className="min-w-0" data-money-kpi={label}>
+      <StatCard variant="detailed" title={label} value={value} subtitle={hint} icon={icon} accent={accent} textColor="text-slate-900" />
     </div>
   );
 }
@@ -84,14 +77,14 @@ function ScopeKpis({ group, budget, budgetLabel, cur }) {
   const a = group.advances;
   const e = group.expenses;
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" data-money-kpis>
-      <Kpi icon={Wallet} tone="bg-blue-50 text-blue-600" label="Advances disbursed" value={money(a.paidOut, cur)}
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" data-money-kpis>
+      <Kpi icon={Wallet} accent={ADVANCE_COLOR} label="Advances disbursed" value={money(a.paidOut, cur)}
         hint={num(a.outstanding) > 0 ? `${short(a.outstanding)} still with employees` : `${plural(a.count, "advance")} · nothing outstanding`} />
-      <Kpi icon={ReceiptText} tone="bg-orange-50 text-orange-600" label="Expenses claimed" value={money(e.claimed, cur)}
+      <Kpi icon={ReceiptText} accent={EXPENSE_COLOR} label="Expenses claimed" value={money(e.claimed, cur)}
         hint={num(e.inApproval) > 0 ? `${short(e.inApproval)} in approval · ${plural(e.reportCount, "report")}` : plural(e.reportCount, "report")} />
-      <Kpi icon={BadgeCheck} tone="bg-emerald-50 text-emerald-600" label="Amount reimbursed" value={money(e.paid, cur)}
+      <Kpi icon={BadgeCheck} accent="#059669" label="Amount reimbursed" value={money(e.paid, cur)}
         hint={num(e.due) > 0 ? `${short(e.due)} approved, still due` : "No dues"} />
-      <Kpi icon={PiggyBank} tone="bg-teal-50 text-teal-600" label={budgetLabel} value={budget ? money(budget.effectiveAvailable, cur) : "No budget set"}
+      <Kpi icon={PiggyBank} accent="#0d9488" label={budgetLabel} value={budget ? money(budget.effectiveAvailable, cur) : "No budget set"}
         hint={budget ? `${pct(budget.used, budget.budget)}% used of ${short(budget.budget)}` : "Set one under Cost Center & Budget"} />
     </div>
   );
@@ -116,11 +109,26 @@ function ChartTooltip({ title, rows }) {
   );
 }
 
-function ChartCard({ title, subtitle, children, ...rest }) {
+/** Chart card: title and subtitle on the left, the legend on the right, then the chart. */
+function ChartCard({ title, subtitle, legend, children, ...rest }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4" {...rest}>
-      <p className="text-sm font-semibold text-[#0a174e]">{title}</p>
-      <p className="mb-3 text-[11px] text-slate-500">{subtitle}</p>
+    <div className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-sm" {...rest}>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0">
+          <p className="text-base font-semibold text-slate-900">{title}</p>
+          <p className="text-xs text-slate-500">{subtitle}</p>
+        </div>
+        {legend && (
+          <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600" aria-label="Legend">
+            {legend.map(([label, color]) => (
+              <li key={label} className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: color }} aria-hidden="true" />
+                {label}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
       {children}
     </div>
   );
@@ -128,23 +136,31 @@ function ChartCard({ title, subtitle, children, ...rest }) {
 
 const STEP_WORD = { DAY: "day", WEEK: "week", MONTH: "month" };
 
-/** Advances paid out and expenses claimed per day, week or month: one chart, two lines. */
+/**
+ * Advances paid out and expenses claimed per day, week or month, as a pair of columns per period. Columns read well
+ * when most periods are empty (a line would sit on zero and spike); the busiest period stands out at once.
+ */
 function FlowChart({ points, cur }) {
   const data = (points || []).map((p) => ({ ...p, advances: num(p.advancesPaidOut), expenses: num(p.expensesClaimed) }));
   const step = STEP_WORD[data[0]?.granularity] || "period";
   const empty = !data.some((p) => p.advances > 0 || p.expenses > 0);
   return (
-    <ChartCard title="Cash advances vs expenses" subtitle={`Advances disbursed and expenses claimed per ${step}`} data-money-flow-chart>
+    <ChartCard
+      title="Cash advances vs expenses"
+      subtitle={`Advances disbursed and expenses claimed per ${step}`}
+      legend={[["Advances disbursed", ADVANCE_COLOR], ["Expenses claimed", EXPENSE_COLOR]]}
+      data-money-flow-chart
+    >
       {empty ? (
-        <p className="flex h-[260px] items-center justify-center text-xs text-slate-400">No advances disbursed or expenses claimed in this period.</p>
+        <p className="flex h-[240px] items-center justify-center rounded-lg bg-slate-50 text-xs text-slate-400">No advances disbursed or expenses claimed in this period.</p>
       ) : (
-        <ResponsiveContainer width="100%" height={260}>
-          <LineChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
-            <CartesianGrid vertical={false} stroke={CHROME.grid} />
-            <XAxis dataKey="label" {...axisProps} minTickGap={16} />
-            <YAxis {...axisProps} axisLine={false} width={64} tickFormatter={(v) => formatMoney(v, cur, { compact: true })} />
+        <ResponsiveContainer width="100%" height={240}>
+          <BarChart data={data} margin={{ top: 4, right: 4, left: 0, bottom: 0 }} barGap={2} barCategoryGap="24%">
+            <CartesianGrid vertical={false} stroke="#eef2f7" />
+            <XAxis dataKey="label" tick={{ fill: "#64748b", fontSize: 11 }} tickLine={false} axisLine={{ stroke: "#e2e8f0" }} minTickGap={12} />
+            <YAxis tick={{ fill: "#64748b", fontSize: 11 }} tickLine={false} axisLine={false} width={60} tickFormatter={(v) => formatMoney(v, cur, { compact: true })} />
             <Tooltip
-              cursor={{ stroke: CHROME.axis, strokeDasharray: "3 3" }}
+              cursor={{ fill: "rgba(10,0,130,0.04)" }}
               content={({ active, payload }) => {
                 if (!active || !payload?.length) return null;
                 const p = payload[0].payload;
@@ -159,12 +175,9 @@ function FlowChart({ points, cur }) {
                 );
               }}
             />
-            <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: "#52514e" }} />
-            <Line type="monotone" dataKey="advances" name="Advances disbursed" stroke={ADVANCE_COLOR} strokeWidth={2}
-              dot={data.length <= 31 ? { r: 3, fill: ADVANCE_COLOR, stroke: CHROME.surface, strokeWidth: 2 } : false} activeDot={{ r: 5 }} />
-            <Line type="monotone" dataKey="expenses" name="Expenses claimed" stroke={EXPENSE_COLOR} strokeWidth={2}
-              dot={data.length <= 31 ? { r: 3, fill: EXPENSE_COLOR, stroke: CHROME.surface, strokeWidth: 2 } : false} activeDot={{ r: 5 }} />
-          </LineChart>
+            <Bar dataKey="advances" name="Advances disbursed" fill={ADVANCE_COLOR} radius={[3, 3, 0, 0]} maxBarSize={14} />
+            <Bar dataKey="expenses" name="Expenses claimed" fill={EXPENSE_COLOR} radius={[3, 3, 0, 0]} maxBarSize={14} />
+          </BarChart>
         </ResponsiveContainer>
       )}
     </ChartCard>
@@ -173,9 +186,14 @@ function FlowChart({ points, cur }) {
 
 const MAX_COST_CENTERS = 8;
 
-/** Advances paid out and expenses claimed per cost center (the busiest ones), with the budget left in the tooltip. */
+/**
+ * Advances paid out and expenses claimed per cost center (the busiest first), as a ranked list: the name, a bar for
+ * each flow on one shared scale, the amounts, and how much of the budget is used.
+ */
 function CostCenterChart({ groups, cur }) {
-  const active = groups.filter((g) => num(g.advances.paidOut) > 0 || num(g.expenses.claimed) > 0);
+  const active = groups
+    .filter((g) => num(g.advances.paidOut) > 0 || num(g.expenses.claimed) > 0)
+    .sort((x, y) => num(y.expenses.claimed) + num(y.advances.paidOut) - (num(x.expenses.claimed) + num(x.advances.paidOut)));
   const data = active.slice(0, MAX_COST_CENTERS).map((g) => ({
     name: g.name || "No cost center",
     advances: num(g.advances.paidOut),
@@ -183,39 +201,46 @@ function CostCenterChart({ groups, cur }) {
     budget: g.budget,
   }));
   const more = active.length - data.length;
+  const scale = Math.max(1, ...data.map((d) => Math.max(d.advances, d.expenses)));
+  const bar = (v, color) => (
+    <span className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+      <span className="block h-full rounded-full" style={{ width: `${v > 0 ? Math.max(2, (v / scale) * 100) : 0}%`, background: color }} />
+    </span>
+  );
   return (
     <ChartCard
       title="Cost center flows"
       subtitle={more > 0 ? `The ${data.length} busiest cost centers · ${more} more in the table below` : "Advances disbursed and expenses claimed per cost center"}
+      legend={[["Advances disbursed", ADVANCE_COLOR], ["Expenses claimed", EXPENSE_COLOR]]}
       data-money-cost-center-chart
     >
       {!data.length ? (
-        <p className="flex h-[260px] items-center justify-center text-xs text-slate-400">No cost center activity in this period.</p>
+        <p className="flex h-[240px] items-center justify-center rounded-lg bg-slate-50 text-xs text-slate-400">No cost center activity in this period.</p>
       ) : (
-        <ResponsiveContainer width="100%" height={Math.max(180, data.length * 44 + 50)}>
-          <BarChart data={data} layout="vertical" margin={{ top: 0, right: 8, left: 4, bottom: 0 }} barGap={2} barCategoryGap="28%">
-            <CartesianGrid horizontal={false} stroke={CHROME.grid} />
-            <XAxis type="number" {...axisProps} tickFormatter={(v) => formatMoney(v, cur, { compact: true })} />
-            <YAxis type="category" dataKey="name" {...axisProps} axisLine={false} width={120}
-              tickFormatter={(v) => (v.length > 16 ? `${v.slice(0, 15)}…` : v)} />
-            <Tooltip
-              cursor={{ fill: "rgba(42,120,214,0.06)" }}
-              content={({ active: on, payload }) => {
-                if (!on || !payload?.length) return null;
-                const p = payload[0].payload;
-                const rows = [
-                  ["Advances disbursed", money(p.advances, cur), ADVANCE_COLOR],
-                  ["Expenses claimed", money(p.expenses, cur), EXPENSE_COLOR],
-                ];
-                if (p.budget) rows.push(["Budget left", `${money(p.budget.effectiveAvailable, cur)} (${pct(p.budget.used, p.budget.budget)}% used)`]);
-                return <ChartTooltip title={p.name} rows={rows} />;
-              }}
-            />
-            <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: "#52514e" }} />
-            <Bar dataKey="advances" name="Advances disbursed" fill={ADVANCE_COLOR} radius={[0, 4, 4, 0]} maxBarSize={14} />
-            <Bar dataKey="expenses" name="Expenses claimed" fill={EXPENSE_COLOR} radius={[0, 4, 4, 0]} maxBarSize={14} />
-          </BarChart>
-        </ResponsiveContainer>
+        <ul className="divide-y divide-slate-100">
+          {data.map((d) => (
+            <li key={d.name} className="py-3 first:pt-0 last:pb-0">
+              <div className="mb-1.5 flex items-baseline justify-between gap-3">
+                <span className="truncate text-[13px] font-semibold text-slate-800" title={d.name}>{d.name}</span>
+                <span className="shrink-0 text-[11px] text-slate-500">
+                  {d.budget ? `${pct(d.budget.used, d.budget.budget)}% of budget used · ${short(d.budget.effectiveAvailable)} left` : "No budget set"}
+                </span>
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center gap-3">
+                  <span className="w-20 shrink-0 text-[11px] text-slate-500">Advances</span>
+                  {bar(d.advances, ADVANCE_COLOR)}
+                  <span className="w-24 shrink-0 text-right text-xs font-semibold tabular-nums text-slate-800">{short(d.advances)}</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="w-20 shrink-0 text-[11px] text-slate-500">Expenses</span>
+                  {bar(d.expenses, EXPENSE_COLOR)}
+                  <span className="w-24 shrink-0 text-right text-xs font-semibold tabular-nums text-slate-800">{short(d.expenses)}</span>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
     </ChartCard>
   );
@@ -429,21 +454,25 @@ function EmployeeDetail({ group, departmentName, cur, onBack }) {
 function MoneyTable({ rows, columns, total, onRow, empty, caption }) {
   if (!rows.length) return <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">{empty}</p>;
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200">
+    <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-sm">
       <table className="w-full min-w-[48rem] text-sm">
         <caption className="sr-only">{caption}</caption>
-        <thead className="bg-slate-50 text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">
+        <thead className="bg-gradient-to-r from-blue-900 to-indigo-900 text-xs font-semibold text-white">
           <tr>
             {columns.map((c) => (
-              <th key={c.key} scope="col" className={`whitespace-nowrap px-3 py-2.5 ${c.num ? "text-right" : "text-left"}`}>{c.label}</th>
+              <th key={c.key} scope="col" className={`whitespace-nowrap px-4 py-3 ${c.num ? "text-right" : "text-left"}`}>{c.label}</th>
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
-          {rows.map((r) => (
-            <tr key={r.key} onClick={onRow ? () => onRow(r) : undefined} className={onRow ? "cursor-pointer transition hover:bg-[#0A0082]/[0.03]" : ""}>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr
+              key={r.key}
+              onClick={onRow ? () => onRow(r) : undefined}
+              className={`${i % 2 ? "bg-gray-50" : "bg-white"} ${onRow ? "cursor-pointer transition hover:bg-indigo-50" : ""}`}
+            >
               {columns.map((c) => (
-                <td key={c.key} className={`whitespace-nowrap px-3 py-2.5 ${c.num ? "text-right tabular-nums text-slate-800" : "text-left text-slate-700"}`}>
+                <td key={c.key} className={`whitespace-nowrap px-4 py-2.5 ${c.num ? "text-right tabular-nums text-slate-800" : "text-left text-slate-700"}`}>
                   {c.cell(r)}
                 </td>
               ))}
@@ -451,10 +480,10 @@ function MoneyTable({ rows, columns, total, onRow, empty, caption }) {
           ))}
         </tbody>
         {total && (
-          <tfoot className="border-t-2 border-slate-200 bg-slate-50/70 font-semibold">
+          <tfoot className="border-t-2 border-slate-200 bg-indigo-50/60 font-semibold">
             <tr>
               {columns.map((c, i) => (
-                <td key={c.key} className={`whitespace-nowrap px-3 py-2.5 ${c.num ? "text-right tabular-nums text-[#0a174e]" : "text-left text-[#0a174e]"}`}>
+                <td key={c.key} className={`whitespace-nowrap px-4 py-3 ${c.num ? "text-right tabular-nums text-[#0a174e]" : "text-left text-[#0a174e]"}`}>
                   {i === 0 ? "Total" : c.num && !c.noTotal ? c.cell(total) : ""}
                 </td>
               ))}

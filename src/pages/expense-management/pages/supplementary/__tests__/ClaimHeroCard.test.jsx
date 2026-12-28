@@ -13,7 +13,7 @@ const claim = (o = {}) => ({
 describe("Supplementary claim header, like the expense report's", () => {
   it("a draft: shows the claim, its words, the facts and the five steps with Draft current", () => {
     const { container } = render(<ClaimHeroCard claim={claim()} />);
-    expect(container.querySelector("[data-claim-journey]").textContent).toMatch(/Draft - not submitted/);
+    expect(container.querySelector("[data-claim-journey]").textContent).toMatch(/Add the missed expenses with receipts and submit/);
     expect(container.querySelector("[data-claim-total]").textContent).toMatch(/0\.00/);
     expect(container.textContent).toMatch(/EXP-2026-2027-1D7BF814/);
     expect(container.textContent).toMatch(/Forgot to submit it in the report/);

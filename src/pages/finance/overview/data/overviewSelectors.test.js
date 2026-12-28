@@ -5,8 +5,11 @@ import { findPeriod, previousRange } from "./periods";
 
 const sum = (list, pick) => list.reduce((s, x) => s + pick(x), 0);
 
+// FY 2025-26 is no longer offered in the period picker (only 2026 is), but the selectors still handle it.
+const UNLISTED = { "y-2025": { start: "2025-04-01", end: "2026-03-31" } };
+
 function modelFor(granularity, periodId, filters = {}) {
-  const p = findPeriod(granularity, periodId);
+  const p = UNLISTED[periodId] ?? findPeriod(granularity, periodId);
   const range = { start: p.start, end: p.end };
   return buildOverviewModel(OVERVIEW_DATA, {
     range,

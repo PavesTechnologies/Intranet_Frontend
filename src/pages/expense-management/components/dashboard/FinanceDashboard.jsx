@@ -245,50 +245,54 @@ function FinanceHero({ m, currency, quickActions }) {
 
 // ---------------------------------------------------------------- insights
 
+// Each level: a colour bar on the left edge, a tinted icon tile and a small tag, so urgency reads before the words.
 const INSIGHT_STYLE = {
-  critical: { icon: AlertOctagon, box: "border-rose-200 bg-rose-50/70", tile: "bg-rose-100 text-rose-600", tag: "Urgent" },
-  warning: { icon: AlertTriangle, box: "border-amber-200 bg-amber-50/70", tile: "bg-amber-100 text-amber-700", tag: "Attention" },
-  info: { icon: Info, box: "border-sky-100 bg-sky-50/60", tile: "bg-sky-100 text-sky-700", tag: "Note" },
-  good: { icon: CheckCircle2, box: "border-emerald-200 bg-emerald-50/60", tile: "bg-emerald-100 text-emerald-700", tag: "Good" },
+  critical: { icon: AlertOctagon, edge: "bg-rose-500", tile: "bg-rose-50 text-rose-600", tag: "Urgent", tagClass: "bg-rose-50 text-rose-700 ring-rose-200" },
+  warning: { icon: AlertTriangle, edge: "bg-amber-400", tile: "bg-amber-50 text-amber-700", tag: "Attention", tagClass: "bg-amber-50 text-amber-800 ring-amber-200" },
+  info: { icon: Info, edge: "bg-sky-400", tile: "bg-sky-50 text-sky-700", tag: "Note", tagClass: "bg-sky-50 text-sky-700 ring-sky-200" },
+  good: { icon: CheckCircle2, edge: "bg-emerald-500", tile: "bg-emerald-50 text-emerald-700", tag: "Good", tagClass: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
 };
 
+/** Desk insights as one compact list: one row per insight, most urgent first; a row with a page behind it opens it. */
 function Insights({ items }) {
   if (!items.length) return null;
   return (
-    <section data-finance-insights aria-label="Desk insights">
-      <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-[#0a174e]">
-        <Lightbulb size={15} className="text-amber-500" aria-hidden="true" /> Desk insights
+    <section data-finance-insights aria-label="Desk insights" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <h2 className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-slate-100 px-4 py-3 text-base font-semibold text-slate-900">
+        <Lightbulb size={16} className="text-amber-500" aria-hidden="true" /> Desk insights
         <span className="text-xs font-normal text-slate-500">Worked out from today's figures, most urgent first</span>
       </h2>
-      <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <ul className="divide-y divide-slate-100">
         {items.map((it) => {
-          const s = INSIGHT_STYLE[it.level];
-          const Icon = s.icon;
+          const st = INSIGHT_STYLE[it.level];
+          const Icon = st.icon;
           const body = (
             <>
-              <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${s.tile}`}>
+              <span className={`absolute inset-y-0 left-0 w-1 ${st.edge}`} aria-hidden="true" />
+              <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${st.tile}`}>
                 <Icon size={15} aria-hidden="true" />
               </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{s.tag}</p>
-                <p className="text-sm font-semibold leading-snug text-[#0a174e]">{it.title}</p>
-                <p className="mt-0.5 text-xs leading-snug text-slate-600">{it.text}</p>
-              </div>
-              {it.to && <ArrowUpRight size={15} className="shrink-0 text-slate-400 transition group-hover:text-[#0A0082]" aria-hidden="true" />}
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${st.tagClass}`}>{st.tag}</span>
+                  <span className="text-sm font-semibold text-slate-900">{it.title}</span>
+                </span>
+                <span className="mt-0.5 block text-xs leading-snug text-slate-500">{it.text}</span>
+              </span>
+              {it.to && <ArrowUpRight size={16} className="shrink-0 text-slate-300 transition group-hover:text-[#0A0082]" aria-hidden="true" />}
             </>
           );
-          // An insight with a page behind it opens that page; the whole card is the link.
           return (
             <li key={it.title} data-insight={it.level}>
               {it.to ? (
                 <Link
                   to={it.to}
-                  className={`group flex h-full gap-3 rounded-2xl border p-3.5 transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/40 ${s.box}`}
+                  className="group relative flex items-center gap-3 px-4 py-3 pl-5 transition hover:bg-slate-50 focus:outline-none focus-visible:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0A0082]/40"
                 >
                   {body}
                 </Link>
               ) : (
-                <div className={`flex h-full gap-3 rounded-2xl border p-3.5 ${s.box}`}>{body}</div>
+                <div className="relative flex items-center gap-3 px-4 py-3 pl-5">{body}</div>
               )}
             </li>
           );
