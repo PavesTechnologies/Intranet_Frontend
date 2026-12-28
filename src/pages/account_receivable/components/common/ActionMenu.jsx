@@ -100,6 +100,10 @@ export default function ActionMenu({ items }) {
                 type="button"
                 role="menuitem"
                 disabled={item.disabled}
+                // Why the item is disabled, on hover. An item that is only
+                // hidden never needs one; a disabled item that gives no reason
+                // reads as a bug.
+                title={item.title}
                 onClick={(e) => {
                   e.stopPropagation();
                   if (item.disabled) return;

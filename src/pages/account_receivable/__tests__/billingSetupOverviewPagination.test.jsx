@@ -237,6 +237,41 @@ describe("Project Billing Setup overview — server-side pagination", () => {
     );
   });
 
+  /**
+   * The server marks a row whose configuration has already invoiced the client
+   * (BillingConfigurationSummaryDto.invoiceSentToClient) and refuses its
+   * deactivation. The action stays on the menu, disabled with the reason, so the
+   * user is told before clicking rather than by an error afterwards.
+   */
+  it("disables Deactivate on a setup whose invoice has already been sent to the client", async () => {
+    const invoiced = { ...row("1", "Project 1"), invoiceSentToClient: true };
+    const untouched = { ...row("2", "Project 2"), invoiceSentToClient: false };
+    getBillingConfigurationsPage.mockResolvedValue(
+      pageResult([invoiced, untouched], { totalElements: 2, totalPages: 1 })
+    );
+    renderOverview();
+    await findRow("Project 1");
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Row actions" })[0]);
+
+    const blocked = await screen.findByRole("menuitem", { name: /Deactivate/ });
+    expect(blocked).toBeDisabled();
+    expect(blocked).toHaveAttribute("title", expect.stringContaining("already been sent to the client"));
+  });
+
+  it("leaves Deactivate available on a setup that has not invoiced the client", async () => {
+    getBillingConfigurationsPage.mockResolvedValue(
+      pageResult([{ ...row("2", "Project 2"), invoiceSentToClient: false }],
+        { totalElements: 1, totalPages: 1 })
+    );
+    renderOverview();
+    await findRow("Project 2");
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Row actions" })[0]);
+
+    expect(await screen.findByRole("menuitem", { name: /Deactivate/ })).toBeEnabled();
+  });
+
   it("shows the empty state when the server returns no rows for the filters", async () => {
     getBillingConfigurationsPage.mockResolvedValue(
       pageResult([], { totalElements: 0, totalPages: 1 })

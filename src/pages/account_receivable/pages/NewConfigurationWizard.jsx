@@ -206,7 +206,17 @@ function getMissingFields(step, data) {
       // resolves its schedule/label from — validating against it here keeps
       // Next in sync with what's visibly selected instead of the separate
       // billingFrequency field, which a loaded draft doesn't always populate.
-      if (!config.billingFrequencyId) missing.push("Billing Frequency");
+      if (!config.billingFrequencyId) {
+        // Milestone Plan never shows the frequency picker — it is auto-set to
+        // the One-Time master-data record. If it is still empty here the user
+        // has nothing to click, so say what is actually wrong instead of
+        // pointing at a field they cannot fill in.
+        missing.push(
+          config.billingType === "MILESTONE_PLAN"
+            ? "Billing Frequency (Milestone Plan needs a One-Time billing frequency in master data)"
+            : "Billing Frequency",
+        );
+      }
 
       if (config.billingType === "TIME_MATERIAL") {
         if (!config.billingMode) missing.push("Pricing Model");
