@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { BadgeCheck, Briefcase, CalendarDays, Check, Copy, FilePen, FilePlus2, FileText, Landmark, Plane, ShieldCheck, UserCheck, XCircle } from "lucide-react";
-import { JOURNEY_STEPS, TONE_CLASSES, reportJourney } from "./reportJourney";
+import { JOURNEY_STEPS, reportJourney } from "./reportJourney";
 import { supplementaryMilestone } from "@/pages/expense-management/pages/supplementary/reportSupplementary";
 
 // The top of an expense report: what it is, where it is now in plain words, how much it is for, and the five steps
@@ -134,7 +134,8 @@ function SupplementaryStep({ step }) {
   );
 }
 
-export default function ReportHeroCard({ report, statusPill, actions, deadline, supplementaryClaims = [], children }) {
+/** nextStep — optional wording for what happens next (e.g. "With your Reporting Manager"); defaults to the journey hint. */
+export default function ReportHeroCard({ report, statusPill, nextStep, actions, deadline, supplementaryClaims = [], children }) {
   const [copied, setCopied] = useState(false);
   const journey = reportJourney(report);
   const currency = report.baseCurrencyCode || report.currencyCode;
@@ -169,19 +170,23 @@ export default function ReportHeroCard({ report, statusPill, actions, deadline, 
               <h1 className="text-2xl font-bold tracking-tight text-[#0a174e]">{report.title}</h1>
               {statusPill}
             </div>
-            <button
-              type="button"
-              onClick={copyNumber}
-              title="Copy report number"
-              className="mt-1 inline-flex items-center gap-1.5 rounded-md font-mono text-xs text-slate-500 transition hover:text-[#0A0082]"
-            >
-              {report.reportNumber}
-              {copied ? <Check size={12} className="text-emerald-600" aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-            </button>
-
-            <div className={`mt-3 inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl border px-3 py-2 text-sm ${TONE_CLASSES[journey.tone] || TONE_CLASSES.neutral}`} data-journey-label>
-              <span className="font-semibold">{journey.label}</span>
-              {journey.hint && <span className="text-xs opacity-80">· {journey.hint}</span>}
+            {/* Report number, then one line on what happens next (the pill above already names the status). */}
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+              <button
+                type="button"
+                onClick={copyNumber}
+                title="Copy report number"
+                className="inline-flex items-center gap-1.5 rounded-md font-mono transition hover:text-[#0A0082]"
+              >
+                {report.reportNumber}
+                {copied ? <Check size={12} className="text-emerald-600" aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+              </button>
+              {(nextStep || journey.hint) && (
+                <>
+                  <span aria-hidden="true" className="text-slate-300">•</span>
+                  <span data-journey-label>{nextStep || journey.hint}</span>
+                </>
+              )}
             </div>
             {deadline}
           </div>

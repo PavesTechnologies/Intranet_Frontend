@@ -176,18 +176,23 @@ export default function ClaimHeroCard({ claim, statusPill, actions, notice, empl
               <h1 className="text-2xl font-bold tracking-tight text-[#0a174e]">Supplementary claim</h1>
               {statusPill}
             </div>
-            <button
-              type="button"
-              onClick={copyNumber}
-              title="Copy claim number"
-              className="mt-1 inline-flex items-center gap-1.5 rounded-md font-mono text-xs text-slate-500 transition hover:text-[#0A0082]"
-            >
-              {claim.claimNumber}
-              {copied ? <Check size={12} className="text-emerald-600" aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-            </button>
-            <div className={`mt-3 inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl border px-3 py-2 text-sm ${tone.box}`} data-claim-journey>
-              <span className="font-semibold">{journey.label}</span>
-              {journey.hint && <span className="text-xs opacity-80">· {journey.hint}</span>}
+            {/* Claim number, then one line on what happens next (the pill above already names the status). */}
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+              <button
+                type="button"
+                onClick={copyNumber}
+                title="Copy claim number"
+                className="inline-flex items-center gap-1.5 rounded-md font-mono transition hover:text-[#0A0082]"
+              >
+                {claim.claimNumber}
+                {copied ? <Check size={12} className="text-emerald-600" aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+              </button>
+              {journey.hint && (
+                <>
+                  <span aria-hidden="true" className="text-slate-300">•</span>
+                  <span data-claim-journey>{journey.hint}</span>
+                </>
+              )}
             </div>
             {notice}
           </div>

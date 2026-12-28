@@ -13,11 +13,10 @@ import {
 } from "recharts";
 import { Landmark } from "lucide-react";
 import SegmentedControl from "../../../../components/ui/SegmentedControl";
-import FinanceSectionCard from "../components/SectionCard";
+import FinanceSectionCard, { Panel } from "../components/SectionCard";
 import { ChartLegend, TooltipRow, TooltipShell } from "../components/charts";
-import QuickActions from "../components/QuickActions";
 import SpendingByCategory from "../components/SpendingByCategory";
-import { formatUsdCompact } from "../utils/currency";
+import { formatInrCompact } from "../utils/currency";
 import { CASH_FORECAST } from "../data/healthMockData";
 
 const AXIS_TICK = { fontSize: 11, fill: "#64748b" };
@@ -47,7 +46,7 @@ function WaterfallTooltip({ active, payload }) {
   const row = payload[0].payload;
   return (
     <TooltipShell title={row.label}>
-      <TooltipRow color={row.color} label={row.note} value={formatUsdCompact(row.amount)} bold={row.total} />
+      <TooltipRow color={row.color} label={row.note} value={formatInrCompact(row.amount)} bold={row.total} />
     </TooltipShell>
   );
 }
@@ -60,7 +59,7 @@ function CashForecastCard() {
   return (
     <FinanceSectionCard
       title="Cash forecast"
-      subtitle={`Net expected flow in ${forecast.period}: ${formatUsdCompact(net, { signed: true })}`}
+      subtitle={`Net expected flow in ${forecast.period}: ${formatInrCompact(net, { signed: true })}`}
       icon={Landmark}
       action={
         <SegmentedControl
@@ -74,19 +73,19 @@ function CashForecastCard() {
       <div className="mb-2">
         <ChartLegend items={[{ label: "Money in", color: UP }, { label: "Money out", color: DOWN }, { label: "Net expected flow", color: TOTAL }]} />
       </div>
-      <div className="min-h-[240px] flex-1" role="img" aria-label={`Cash forecast for ${forecast.period}: ${rows.map((r) => `${r.label} ${formatUsdCompact(r.amount)}`).join(", ")}`}>
+      <div className="h-[260px]" role="img" aria-label={`Cash forecast for ${forecast.period}: ${rows.map((r) => `${r.label} ${formatInrCompact(r.amount)}`).join(", ")}`}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={rows} margin={{ top: 20, right: 4, left: 0, bottom: 0 }} barCategoryGap="28%">
             <CartesianGrid vertical={false} stroke={GRID} />
             <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} dy={6} interval={0} />
-            <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={56} tickFormatter={(v) => formatUsdCompact(v)} />
+            <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={56} tickFormatter={(v) => formatInrCompact(v)} />
             <Tooltip cursor={{ fill: "rgba(10,0,130,0.04)" }} content={<WaterfallTooltip />} />
             <ReferenceLine y={0} stroke="#cbd5e1" />
             <Bar dataKey="range" radius={[4, 4, 4, 4]} maxBarSize={56} isAnimationActive={false}>
               {rows.map((r) => (
                 <Cell key={r.label} fill={r.color} />
               ))}
-              <LabelList dataKey="amount" position="top" formatter={(v) => formatUsdCompact(v, { signed: true })} style={{ fontSize: 11, fontWeight: 600, fill: "#334155" }} />
+              <LabelList dataKey="amount" position="top" formatter={(v) => formatInrCompact(v, { signed: true })} style={{ fontSize: 11, fontWeight: 600, fill: "#334155" }} />
             </Bar>
           </BarChart>
         </ResponsiveContainer>
@@ -98,16 +97,11 @@ function CashForecastCard() {
 // ---------------------------------------------------------------------------
 // Section body
 // ---------------------------------------------------------------------------
-export default function FinancialHealth({ quickActions = [], spending }) {
+export default function FinancialHealth({ spending }) {
   return (
-    <div>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <CashForecastCard />
-        <div className="flex min-w-0 flex-col gap-4">
-          <QuickActions actions={quickActions} />
-          {spending && <SpendingByCategory spending={spending} className="flex-1" />}
-        </div>
-      </div>
-    </div>
+    <Panel cols="lg:grid-cols-2">
+      <CashForecastCard />
+      {spending && <SpendingByCategory spending={spending} />}
+    </Panel>
   );
 }

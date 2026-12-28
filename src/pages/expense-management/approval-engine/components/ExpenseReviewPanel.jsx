@@ -354,7 +354,10 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
                     </div>
                   ) : (
                     <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4">
-                      <Field label="Gross Amount" value={formatMoney(selectedLine.amount, selectedLine.currencyCode)} />
+                      {/* Read left to right as a sum: net + tax = gross (the amount on the bill, tax included). */}
+                      {selectedLine.netAmount != null && (
+                        <Field label="Net Amount" value={formatMoney(selectedLine.netAmount, selectedLine.currencyCode)} />
+                      )}
                       {selectedLine.taxAmount != null && (
                         <div>
                           <Field
@@ -368,9 +371,7 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
                           </div>
                         </div>
                       )}
-                      {selectedLine.netAmount != null && (
-                        <Field label="Net Amount" value={formatMoney(selectedLine.netAmount, selectedLine.currencyCode)} />
-                      )}
+                      <Field label="Gross Amount (incl. tax)" value={formatMoney(selectedLine.amount, selectedLine.currencyCode)} />
                       <Field label="Report Total" value={formatMoney(totalAmount, currencyCode)} />
                     </div>
                   )}

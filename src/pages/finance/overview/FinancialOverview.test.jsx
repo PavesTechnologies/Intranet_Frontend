@@ -38,11 +38,9 @@ const renderAt = (url = "/finance/overview") =>
 
 const kpi = (title) => screen.getByRole("button", { name: new RegExp(`^${title}:`) });
 const location = () => screen.getByTestId("location").textContent;
-const openFilters = () => {
-  fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
-  return screen.getByRole("dialog", { name: "Filters" });
-};
-const applyFilters = (panel) => fireEvent.click(within(panel).getByRole("button", { name: "Apply filters" }));
+/** The filter bar sits on the page, closed to one row; every change applies at once. */
+const filterBar = () => screen.getByRole("region", { name: "Filters" });
+const openFilters = () => fireEvent.click(within(filterBar()).getByRole("button", { name: /^Filters/ }));
 
 beforeEach(() => {
   useAuth.mockReturnValue({ hasRole: () => true });
@@ -53,9 +51,10 @@ afterEach(cleanup);
 describe("FinancialOverview", () => {
   it("renders the unified view with the five overall KPIs and every section", () => {
     renderAt();
-    for (const t of ["Total Receivables", "Total Payables", "Total Expenses", "Pending Approvals", "Net Cash Flow"]) {
+    for (const t of ["Total Receivables", "Total Payables", "Total Expenses", "Net Cash Flow"]) {
       expect(kpi(t)).toBeInTheDocument();
     }
+    expect(screen.getByText("Pending Approvals")).toBeInTheDocument();
     for (const t of ["Total Collections", "Total Payments Made", "Overdue Amount"]) {
       expect(screen.queryByRole("button", { name: new RegExp(`^${t}:`) })).not.toBeInTheDocument();
     }
@@ -63,7 +62,7 @@ describe("FinancialOverview", () => {
       expect(screen.queryByText(t)).not.toBeInTheDocument();
     }
     expect(screen.queryByRole("button", { name: /^Recent transactions · / })).not.toBeInTheDocument();
-    for (const s of ["Financial performance", "Module overview", "Spending & top balances", "Financial health", "Pending actions & activity"]) {
+    for (const s of ["Financial performance", "Module overview", "Spending & top balances", "Financial health"]) {
       expect(screen.getByRole("region", { name: s })).toBeInTheDocument();
     }
   });
@@ -74,84 +73,73 @@ describe("FinancialOverview", () => {
     expect(kpi("Total Payables")).toBeInTheDocument();
   });
 
-  it("changing the period updates the KPI values", () => {
+  it("changing the period updates the KPI values at once", () => {
     renderAt();
     const before = kpi("Net Cash Flow").textContent;
-    const panel = openFilters();
-    fireEvent.click(within(panel).getByRole("button", { name: "Monthly" }));
-    // Nothing changes until Apply.
-    expect(location()).not.toContain("view=month");
-    applyFilters(panel);
+    openFilters();
+    fireEvent.click(within(filterBar()).getByRole("button", { name: "Monthly" }));
     expect(location()).toContain("view=month");
-    expect(screen.queryByRole("dialog", { name: "Filters" })).not.toBeInTheDocument();
     expect(kpi("Net Cash Flow").textContent).not.toBe(before);
   });
 
-  it("customer filter narrows receivables and can be cleared", () => {
+  it("customer filter narrows receivables and Reset clears it", () => {
     renderAt();
     const before = kpi("Total Receivables").textContent;
-    // Dropdown opens with "All" + the top 5; searching finds any customer.
-    const panel = openFilters();
-    fireEvent.click(within(panel).getByRole("combobox", { name: "Customer" }));
+    // Dropdown opens with "All" + every customer; searching finds any customer.
+    openFilters();
+    fireEvent.click(within(filterBar()).getByRole("combobox", { name: "Customer" }));
     const list = screen.getByRole("listbox", { name: "Customer" });
-    expect(within(list).getAllByRole("option")).toHaveLength(6);
+    expect(within(list).getAllByRole("option")).toHaveLength(13);
     fireEvent.change(screen.getByRole("combobox", { name: "Customer" }), { target: { value: "northwind" } });
     fireEvent.click(within(list).getByRole("option", { name: /Northwind Retail/ }));
-    applyFilters(panel);
     expect(location()).toContain("customer=C-1001");
     expect(kpi("Total Receivables").textContent).not.toBe(before);
-    fireEvent.click(screen.getByRole("button", { name: /Remove filter Customer/ }));
+    fireEvent.click(within(filterBar()).getByRole("button", { name: "Reset" }));
     expect(location()).not.toContain("customer=");
   });
 
-  it("vendor and department dropdowns list the top 5 and search the rest", () => {
+  it("vendor and department dropdowns list every option and search them", () => {
     renderAt();
     openFilters();
     fireEvent.click(screen.getByRole("combobox", { name: "Vendor" }));
     const vendors = screen.getByRole("listbox", { name: "Vendor" });
-    expect(within(vendors).getAllByRole("option")).toHaveLength(6);
+    // "All vendors" plus every vendor; no "top" heading, amounts or footer.
+    expect(within(vendors).getAllByRole("option").length).toBeGreaterThan(6);
+    expect(within(vendors).queryByText(/^Top /)).toBeNull();
+    expect(screen.queryByText(/type to search all/)).toBeNull();
+    expect(within(vendors).queryByText(/₹/)).toBeNull();
     fireEvent.change(screen.getByRole("combobox", { name: "Vendor" }), { target: { value: "legaledge" } });
     fireEvent.click(within(vendors).getByRole("option", { name: /LegalEdge Associates/ }));
+    expect(location()).toContain("vendor=V-2011");
 
     fireEvent.click(screen.getByRole("combobox", { name: "Department" }));
     const depts = screen.getByRole("listbox", { name: "Department" });
-    expect(within(depts).getAllByRole("option")).toHaveLength(6);
+    expect(within(depts).getAllByRole("option")[0]).toHaveTextContent("All departments");
     fireEvent.change(screen.getByRole("combobox", { name: "Department" }), { target: { value: "zzz" } });
     expect(within(depts).queryAllByRole("option")).toHaveLength(0);
     expect(within(depts).getByText(/No departments match/)).toBeInTheDocument();
-    applyFilters(screen.getByRole("dialog", { name: "Filters" }));
-    expect(location()).toContain("vendor=V-2011");
   });
 
-  it("Reset clears every filter and ✕ closes without applying", () => {
+  it("Reset clears every filter and is off when nothing is filtered", () => {
     renderAt("/finance/overview?view=month&customer=C-1001");
-    let panel = openFilters();
-    fireEvent.click(within(panel).getByRole("button", { name: "Yearly" }));
-    fireEvent.click(within(panel).getByRole("button", { name: "Close filters" }));
-    expect(screen.queryByRole("dialog", { name: "Filters" })).not.toBeInTheDocument();
-    expect(location()).toContain("view=month");
-    panel = openFilters();
-    fireEvent.click(within(panel).getByRole("button", { name: "Reset" }));
+    fireEvent.click(within(filterBar()).getByRole("button", { name: "Reset" }));
     expect(location()).toBe("/finance/overview");
-    expect(screen.queryByRole("dialog", { name: "Filters" })).not.toBeInTheDocument();
+    expect(within(filterBar()).getByRole("button", { name: "Reset" })).toBeDisabled();
+    expect(within(filterBar()).getByText(/Showing/)).toBeInTheDocument();
   });
 
-  const openArOverdueRow = () => {
-    fireEvent.click(screen.getByRole("button", { name: /^Overdue invoices · / }));
-    fireEvent.change(screen.getByLabelText("Search reference, party…"), { target: { value: "INV-" } });
-    fireEvent.click(within(screen.getByRole("table", { name: "Overdue invoices" })).getAllByRole("row")[1]);
-    return screen.getByRole("dialog");
-  };
-
-  it("work queue rows open a details panel that links to the module", () => {
-    renderAt();
-    const dialog = openArOverdueRow();
-    expect(within(dialog).getByText("Customer")).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: /Open Accounts Receivable/ }));
-    expect(screen.getByText("AR DASHBOARD PAGE")).toBeInTheDocument();
+  it("keeps the filters closed to one row until Filters is clicked, and counts the ones that are on", () => {
+    renderAt("/finance/overview?customer=C-1001");
+    const toggle = within(filterBar()).getByRole("button", { name: /^Filters/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveTextContent("1");
+    expect(within(filterBar()).queryByRole("combobox", { name: "Customer" })).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(within(filterBar()).getByRole("combobox", { name: "Customer" })).toBeInTheDocument();
   });
 
-  it("KPI cards open their module dashboard, not the work queue", () => {
+  it("KPI cards open their module dashboard", () => {
     renderAt();
     fireEvent.click(kpi("Total Receivables"));
     expect(screen.getByText("AR DASHBOARD PAGE")).toBeInTheDocument();
@@ -163,15 +151,36 @@ describe("FinancialOverview", () => {
     expect(screen.queryByRole("button", { name: /^Total Receivables:/ })).not.toBeInTheDocument();
   });
 
-  it("work queues support search", () => {
+  it("shows a column per module, and Needs attention opens the matching module", () => {
     renderAt();
-    fireEvent.change(screen.getByLabelText("Search reference, party…"), { target: { value: "zzz-no-match" } });
-    expect(screen.getByText(/No results for/)).toBeInTheDocument();
+    for (const m of ["Accounts Receivable", "Accounts Payable", "Expense Management"]) {
+      expect(screen.getByRole("region", { name: `${m} summary` })).toBeInTheDocument();
+    }
+    expect(within(screen.getByRole("region", { name: "Accounts Receivable summary" })).getByText("Outstanding")).toBeInTheDocument();
+    // Outstanding and Overdue each explain themselves in a tooltip tied to their (i) button.
+    const ar = within(screen.getByRole("region", { name: "Accounts Receivable summary" }));
+    expect(ar.getByRole("button", { name: "What does Outstanding mean?" })).toHaveAccessibleDescription(/Money customers still have to pay us/);
+    expect(ar.getByRole("button", { name: "What does Overdue mean?" })).toHaveAccessibleDescription(/should have paid by now/);
+    const attention = screen.getByRole("region", { name: "Needs attention" });
+    // Approvals span all three modules, so that row is information only.
+    expect(within(attention).queryByRole("button", { name: /items waiting for approval/ })).not.toBeInTheDocument();
+    fireEvent.click(within(attention).getByRole("button", { name: /overdue customer invoices/ }));
+    expect(screen.getByText("AR DASHBOARD PAGE")).toBeInTheDocument();
   });
 
-  it("hides a module link in the details panel when the user lacks access", () => {
-    useAuth.mockReturnValue({ hasRole: () => false });
+  it("has no work queue table, and the Pending Approvals KPI is not a link", () => {
     renderAt();
-    expect(within(openArOverdueRow()).queryByRole("button", { name: /Open Accounts Receivable/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Pending approvals" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Search reference, party…")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Pending Approvals:/ })).not.toBeInTheDocument();
+  });
+
+  it("the cash position switches between actual months and the forecast", () => {
+    renderAt();
+    const cash = screen.getByRole("region", { name: "Cash position" });
+    expect(within(cash).getByText("Overdue to collect")).toBeInTheDocument();
+    fireEvent.click(within(cash).getByRole("button", { name: "Forecast" }));
+    expect(within(cash).getByText("Net expected flow")).toBeInTheDocument();
+    expect(within(cash).getByRole("group", { name: "Forecast horizon" })).toBeInTheDocument();
   });
 });
