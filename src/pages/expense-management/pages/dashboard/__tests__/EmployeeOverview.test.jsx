@@ -1,7 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import EmployeeOverview from "@/pages/expense-management/components/dashboard/EmployeeOverview";
+import EmployeeOverview, { cardSummary } from "@/pages/expense-management/components/dashboard/EmployeeOverview";
 import ReportJourney from "@/pages/expense-management/components/dashboard/ReportJourney";
 
 const toByKey = (o) => Object.fromEntries(Object.entries(o).map(([key, value]) => [key, { key, value }]));
@@ -25,6 +25,30 @@ describe("employee summary banner", () => {
     const cols = [...container.querySelectorAll("[data-money-col]")].map((c) => c.getAttribute("data-money-col"));
     expect(cols).toEqual(["direct", "advance", "total"]);
     expect(container.querySelectorAll("[data-money-line]")).toHaveLength(6);
+  });
+
+  it("shows how much of the approved amount is supplementary claims, only when there are any", () => {
+    const withSupp = toByKey({ drApproved: 1000, drSuppApproved: 250, erApproved: 1000, erSuppApproved: 250 });
+    const { container } = render(<EmployeeOverview byKey={withSupp} currency="INR" />);
+    expect(line(container, "drSuppApproved")).toMatch(/Incl. supplementary claims.*250/);
+    expect(line(container, "erSuppApproved")).toMatch(/Incl. supplementary claims.*250/);
+  });
+
+  it("shows the employee's company cards as their own column, apart from reimbursement and advances", () => {
+    const cards = cardSummary([
+      { status: "SETTLEMENT_PENDING", spent: 2500, approvedLimit: 2000, outstanding: 500, cardWithEmployee: false },
+      { status: "CARD_ASSIGNED", spent: 800, approvedLimit: 3000, outstanding: 0, cardWithEmployee: true },
+      { status: "REQUESTED", spent: 0, approvedLimit: null, outstanding: 0, cardWithEmployee: false },
+      { status: "REJECTED", spent: 0, approvedLimit: 9999, outstanding: 0, cardWithEmployee: false },
+    ]);
+    const onOpenCards = vi.fn();
+    const { container } = render(<EmployeeOverview byKey={byKey} currency="INR" cards={cards} onOpenCards={onOpenCards} />);
+    expect(main(container, "cards")).toMatch(/INR 3,300/);
+    expect(line(container, "cardLimit")).toMatch(/Card limit approved.*5,000/);
+    expect(line(container, "cardOwed")).toMatch(/Overspend to repay.*500/);
+    expect(line(container, "cardStatus")).toMatch(/1 card with you.*1 waiting/);
+    container.querySelector('[data-money-col="cards"]').click();
+    expect(onOpenCards).toHaveBeenCalled();
   });
 
   it("each column leads with one figure and two lines behind it", () => {

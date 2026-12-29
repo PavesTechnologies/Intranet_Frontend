@@ -7,7 +7,10 @@ import CategoryDonut from "@/components/ui/CategoryDonut";
 import { ItemList } from "./DashboardWidgets";
 import EmployeeLedgers from "./EmployeeLedgers";
 import RecentActivity from "./RecentActivity";
-import EmployeeOverview from "./EmployeeOverview";
+import EmployeeOverview, { cardSummary } from "./EmployeeOverview";
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
+import { cardRequestApi } from "@/pages/expense-management/api/corporateCardApi";
 import ReportJourney from "./ReportJourney";
 import SpendTrend from "./SpendTrend";
 import { reminderItems } from "./employeeActivity";
@@ -28,6 +31,14 @@ export default function EmployeeMoneyFlow({ data, config, currency, approvals = 
   // The advance and report lists are the employee's own. A role that cannot open one does not request it.
   const advances = useEmployeeAdvances(hasRole(["GENERAL"]));
   const reports = useEmployeeReports(hasRole(["GENERAL", "MANAGER"]));
+  // The employee's own company card requests: the separate card flow, shown as its own column.
+  const navigate = useNavigate();
+  const cardRequests = useQuery({
+    queryKey: ["xmsMyCardRequests"],
+    queryFn: () => cardRequestApi.mine(),
+    staleTime: 60_000,
+    retry: false,
+  });
 
   // Shown on the empty spend and category panels; the same roles as the matching quick actions.
   const startActions = [
@@ -43,7 +54,13 @@ export default function EmployeeMoneyFlow({ data, config, currency, approvals = 
 
   return (
     <>
-      <EmployeeOverview byKey={byKey} currency={currency} quickActions={config.quickActions} />
+      <EmployeeOverview
+        byKey={byKey}
+        currency={currency}
+        quickActions={config.quickActions}
+        cards={cardRequests.isSuccess ? cardSummary(cardRequests.data || []) : null}
+        onOpenCards={() => navigate("/expense-management/corporate-cards")}
+      />
 
       {approvals}
 

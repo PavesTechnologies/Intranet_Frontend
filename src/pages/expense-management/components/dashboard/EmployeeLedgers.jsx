@@ -213,6 +213,22 @@ function BankSplit({ px, byKey, currency }) {
   );
 }
 
+// ---- Supplementary claims (late bills on an earlier trip): already inside the flow's figures above; this block
+// says how much of them is supplementary, so the employee can follow those claims on their own.
+export function SupplementaryPart({ px, byKey, currency }) {
+  if (num(byKey, `${px}SuppClaimed`) <= 0) return null;
+  const shared = { byKey, currency };
+  return (
+    <div className="mt-3 rounded-xl bg-slate-50 px-3 py-2 ring-1 ring-inset ring-slate-200" data-supplementary={px}>
+      <SectionLabel>Supplementary claims (included above)</SectionLabel>
+      <Line kpi={`${px}SuppClaimed`} label="Claimed" note={byKey[`${px}SuppClaimed`]?.hint || "Late bills on an earlier trip"} {...shared} />
+      <Line kpi={`${px}SuppApproved`} label="Approved" note="Part of the approved amount" {...shared} />
+      <Line kpi={`${px}SuppPaid`} label="Paid" note="Credited to your bank account" dot={COLOR.done} indent {...shared} />
+      <Line kpi={`${px}SuppPending`} label="Not paid yet" note="Approved, with Accounts Payable" dot={COLOR.waiting} indent {...shared} />
+    </div>
+  );
+}
+
 // ---- Direct expenses: claimed -> approved -> paid to your bank.
 export function DirectExpenseCard({ ledger, byKey, currency }) {
   const payable = num(byKey, "drPayable");
@@ -243,6 +259,7 @@ export function DirectExpenseCard({ ledger, byKey, currency }) {
         <SectionLabel>Payment status</SectionLabel>
         <BankSplit px="dr" {...shared} />
       </div>
+      <SupplementaryPart px="dr" {...shared} />
     </Card>
   );
 }
@@ -369,6 +386,7 @@ export function CashAdvanceCard({ ledger, byKey, currency }) {
         {extra > 0 && (
           <div id="ca-bill-split" hidden={!showBills}>
             <BankSplit px="av" {...shared} />
+            <SupplementaryPart px="av" {...shared} />
           </div>
         )}
         <FoldToggle

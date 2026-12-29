@@ -12,6 +12,16 @@ vi.mock("../../../utils/applicationRoutes", () => ({
   getApplicationFromPath: () => "finance",
 }));
 vi.mock("react-toastify", () => ({ toast: { success: vi.fn() } }));
+vi.mock("@/pages/expense-management/pages/reports/reportsApi", () => ({
+  moneyFlowsApi: {
+    get: vi.fn(() => Promise.resolve({
+      fiscalYear: "2026-2027",
+      cards: { budget: 200000, budgetedCostCenters: 2, requests: 3, requested: 90000, approvedLimit: 75000, waiting: 1, cardsOut: 2,
+        limitsOpen: 40000, spent: 61000, overspend: 1200, recovered: 700, overspendOpen: 500, settlementPending: 1 },
+    })),
+  },
+}));
+import { moneyFlowsApi } from "@/pages/expense-management/pages/reports/reportsApi";
 
 function LocationProbe() {
   const loc = useLocation();
@@ -189,5 +199,18 @@ describe("FinancialOverview", () => {
     fireEvent.click(within(cash).getByRole("button", { name: "Forecast" }));
     expect(within(cash).getByText("Net expected flow")).toBeInTheDocument();
     expect(within(cash).getByRole("group", { name: "Forecast horizon" })).toBeInTheDocument();
+  });
+
+  it("shows the corporate card flow as its own section, live from Expense Management for the selected period", async () => {
+    renderAt();
+    const section = await screen.findByRole("region", { name: "Corporate cards" });
+    const flow = await within(section).findByRole("list", { name: "Corporate card flow flow" });
+    for (const label of ["Requested", "Limits approved", "Spent on cards", "Overspend", "Recovered"]) {
+      expect(within(flow).getByText(label)).toBeInTheDocument();
+    }
+    expect(within(section).getByText("Card budget · 2026-2027")).toBeInTheDocument();
+    expect(within(section).getByText("Requests waiting")).toBeInTheDocument();
+    expect(within(section).getByText(/never set\s+against a cash advance/)).toBeInTheDocument();
+    expect(moneyFlowsApi.get).toHaveBeenCalledWith(expect.objectContaining({ from: expect.any(String), to: expect.any(String) }));
   });
 });
