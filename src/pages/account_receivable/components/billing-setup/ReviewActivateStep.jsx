@@ -8,6 +8,7 @@ import { BILLING_MODE_LABELS } from "../../data/wizardOptions";
 import { getBillingTypeDisplayName } from "../../utils/billingType";
 import { formatCurrency, formatDisplayDate, formatProjectDuration } from "../../utils/format";
 import ConfigurationChanges, { ChangedFieldsContext, ChangedIndicator, getChangedFieldLabels, useIsFieldChanged } from "./ConfigurationChanges";
+import TaxAutomaticPanel from "./TaxAutomaticPanel";
 import {
   calculateDiscountedRate,
   getApiErrorMessage,
@@ -1247,7 +1248,7 @@ function MilestonePlanPricing({ review, currency, projectBudgetValue }) {
 // live only in the overview; lower sections show a total only when it is a
 // genuinely different amount, and individual payment amounts appear only in
 // Payment Schedule.
-export default function ReviewActivateStep({ wizardData, data, onEditStep, leading, headerActions, pendingChanges }) {
+export default function ReviewActivateStep({ wizardData, data, onEditStep, leading, headerActions, pendingChanges, onTaxStatusChange }) {
   const resolvedWizardData = wizardData || data || {};
   const { billingConfig = {}, controls = {}, approvalStatus, billingStatus } = resolvedWizardData;
   const projectInfo = resolvedWizardData.projectInfo || resolvedWizardData.project || {};
@@ -1410,12 +1411,15 @@ export default function ReviewActivateStep({ wizardData, data, onEditStep, leadi
                 ? [{ label: "Generation Day", value: controls.invoiceGenerationDay ? `Day ${controls.invoiceGenerationDay}` : "—" }]
                 : []),
               { label: "Payment Terms", value: controls.paymentTermName || controls.paymentTerms || controls.paymentTermId || "—" },
-              { label: "Tax Region", value: controls.taxRegionName || controls.taxRegionId || "—" },
+              { label: "Tax Region", value: controls.taxRegionName || "Telangana (default)" },
               { label: "Project SAC", value: controls.sacCode || "Customer / company default" },
               { label: "Expense Billing Eligibility", value: controls.expenseBillingEligible ? "Eligible" : "Not Eligible" },
             ]}
           />
         </ReviewSection>
+
+        {/* 5. Tax (automatic) — the backend's GST determination for this customer; read-only. */}
+        <TaxAutomaticPanel wizardData={resolvedWizardData} onStatusChange={onTaxStatusChange} />
       </div>
     </ChangedFieldsContext.Provider>
   );

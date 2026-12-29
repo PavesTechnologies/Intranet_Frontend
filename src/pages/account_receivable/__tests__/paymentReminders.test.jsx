@@ -464,4 +464,11 @@ describe("Navigation", () => {
     expect(labels(["Finance_Manager"])).toContain("Payment Reminders");
     expect(labels(["Super_Admin"])).not.toContain("Payment Reminders");
   });
+
+  // Collections & Reminders lists only Payment Reminders and its guide; Reminders & Collections stays out of the menu.
+  it("does not list Reminders & Collections in the sidebar for any role", () => {
+    for (const roles of [["Finance_Executive"], ["Finance_Manager"], ["Super_Admin"]]) {
+      expect(labels(roles)).not.toContain("Reminders & Collections");
+    }
+  });
 });

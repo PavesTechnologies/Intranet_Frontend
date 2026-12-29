@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Pencil, FolderKanban, Coins, Receipt, ShieldCheck, Info } from "lucide-react";
+import { Pencil, FolderKanban, Coins, Receipt, ShieldCheck, Info, AlertTriangle, Plus } from "lucide-react";
 
 import PageHeader from "../../../components/ui/PageHeader";
 import { PageCard, PageCardContent } from "../../../components/Cards/PageCard";
 import Button from "../../../components/Button/Button";
 import Loader from "../../../components/ui/Loader";
+import ConfirmDialog from "../../../components/patterns/ConfirmDialog";
 import { showStatusToast } from "../../../components/toastfy/toast";
 import WizardStepper from "../components/common/WizardStepper";
 import WizardNavigation from "../components/common/WizardNavigation";
@@ -14,6 +15,7 @@ import ProjectStep from "../components/billing-setup/ProjectStep";
 import BillingConfigurationStep from "../components/billing-setup/BillingConfigurationStep";
 import BillingControlsStep from "../components/billing-setup/BillingControlsStep";
 import ReviewActivateStep from "../components/billing-setup/ReviewActivateStep";
+import { TAX_PREVIEW_INCOMPLETE } from "../components/billing-setup/TaxAutomaticPanel";
 import { isValidCurrency } from "../utils/format";
 import {
   extractBillingConfigurationId,
@@ -509,7 +511,7 @@ function getMissingFields(step, data) {
       if (controls.autoInvoiceGeneration === undefined || controls.autoInvoiceGeneration === null) {
         missing.push("Invoice Generation Mode");
       }
-      if (!controls.taxRegionId) missing.push("Tax Region");
+      // Tax Region is no longer asked for: the backend assigns it (Telangana by default).
       if (controls.autoInvoiceGeneration === true) {
         const day = parseInt(controls.invoiceGenerationDay, 10);
         if (Number.isNaN(day) || day < 1 || day > 31) missing.push("Generation Day (1-31)");
@@ -555,6 +557,12 @@ export default function NewConfigurationWizard() {
   const [viewOnly, setViewOnly] = useState(initialMode === "view");
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // Latest status of the review step's "Tax (automatic)" panel; informational, it never blocks a draft save.
+  const taxStatusRef = useRef(null);
+  const handleTaxStatusChange = useCallback((status) => {
+    taxStatusRef.current = status;
+  }, []);
+  const [confirmIncompleteTax, setConfirmIncompleteTax] = useState(false);
   const [savedConfigId, setSavedConfigId] = useState(extractBillingConfigurationId(configId));
   const [approvalStatus, setApprovalStatus] = useState(null);
   const [billingStatus, setBillingStatus] = useState(null);
@@ -620,7 +628,40 @@ export default function NewConfigurationWizard() {
       setEditLockReady(true);
       setViewOnly(false);
     }
+    return result;
   };
+
+  // A Recurring configuration with no recurring term has nothing to bill (how AIRS and ALTO ended up
+  // approved with no occurrences). Whatever its status, the view offers "Add recurring details", which
+  // opens the edit flow on the Billing step. Once the details are saved on a configuration that is past
+  // Draft, the backend sends it back to Pending Approval, and the user is told so.
+  const [addingRecurringDetails, setAddingRecurringDetails] = useState(false);
+  const recurringConfigurationId = wizardData.billingConfig?.recurring?.recurringConfigurationId || null;
+  const isMissingRecurringDetails =
+    Boolean(configId) &&
+    wizardData.billingConfig?.billingType === "RECURRING" &&
+    !recurringConfigurationId &&
+    !wizardData.billingConfig?.recurringLoadFailed;
+  const needsReapprovalAfterRecurringSave = Boolean(approvalStatus) && approvalStatus !== "DRAFT";
+  const RECURRING_REAPPROVAL_MESSAGE =
+    "Recurring details saved. This configuration is back in Pending Approval and must be approved again before its billing occurrences are created.";
+
+  const handleAddRecurringDetails = async () => {
+    setAddingRecurringDetails(true);
+    const result = await handleStartEdit();
+    if (result?.acquired) setCurrentStep(2);
+    else setAddingRecurringDetails(false);
+  };
+
+  // The recurring term is saved from the Billing step itself ("Save recurring details"); tell the user
+  // about re-approval as soon as it exists, not only when they finish the wizard.
+  const recurringNoticeShown = useRef(false);
+  useEffect(() => {
+    if (!addingRecurringDetails || !recurringConfigurationId || recurringNoticeShown.current) return;
+    recurringNoticeShown.current = true;
+    if (needsReapprovalAfterRecurringSave) showStatusToast(RECURRING_REAPPROVAL_MESSAGE, "info");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addingRecurringDetails, recurringConfigurationId]);
 
   useEffect(() => {
     if (!configId) return;
@@ -998,6 +1039,7 @@ export default function NewConfigurationWizard() {
   // status transition assumed here.
   const getFinalSaveMessage = (response) => {
     if (!isEditingExisting) return "Billing setup submitted for approval successfully.";
+    if (addingRecurringDetails && needsReapprovalAfterRecurringSave) return RECURRING_REAPPROVAL_MESSAGE;
     const resultingStatus = String(response?.approvalStatus || response?.data?.approvalStatus || "").trim().toUpperCase();
     return resultingStatus === "PENDING_APPROVAL" && approvalStatus !== "PENDING_APPROVAL"
       ? "Changes submitted for approval. Billing stays inactive until Finance approves them."
@@ -1014,6 +1056,15 @@ export default function NewConfigurationWizard() {
     if (resultingStatus === "DRAFT") {
       await submitConfigurationForApproval(billingConfigurationId);
     }
+  };
+
+  // Submitting with an incomplete tax setup is allowed, after the user confirms it.
+  const handleSubmitClick = () => {
+    if (TAX_PREVIEW_INCOMPLETE.includes(taxStatusRef.current)) {
+      setConfirmIncompleteTax(true);
+      return;
+    }
+    handleFinalSubmit();
   };
 
   const handleFinalSubmit = async () => {
@@ -1153,6 +1204,22 @@ export default function NewConfigurationWizard() {
     return (
       <div className="mx-auto w-full max-w-6xl">
         <RecordLockOwnIndicator actionType={recordLock.ownLockAction(configId)} className="mb-3" />
+        {isMissingRecurringDetails && (
+          <div
+            className="mb-3 flex flex-col gap-3 rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center"
+            role="alert"
+            data-testid="missing-recurring-details"
+          >
+            <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
+            <p className="min-w-0 flex-1">
+              This Recurring configuration has no recurring details, so nothing will be billed.
+              {needsReapprovalAfterRecurringSave && " After you add them it goes back to Pending Approval and must be approved again before its occurrences are created."}
+            </p>
+            <Button variant="primary" size="small" onClick={handleAddRecurringDetails}>
+              <Plus className="h-4 w-4" aria-hidden="true" /> Add recurring details
+            </Button>
+          </div>
+        )}
         <ReviewActivateStep
           wizardData={wizardData}
           // Backend-reported changes awaiting approval (empty unless pending).
@@ -1231,6 +1298,7 @@ export default function NewConfigurationWizard() {
         <BillingControlsStep
           value={wizardData.controls}
           onChange={handleControlsChange}
+          wizardData={wizardData}
           clientId={wizardData.projectInfo?.clientId || ""}
           currencyCode={wizardData.projectInfo?.projectBudgetCurrency || wizardData.projectInfo?.currency || ""}
         />
@@ -1252,6 +1320,7 @@ export default function NewConfigurationWizard() {
           <ReviewActivateStep
             wizardData={wizardData}
             onEditStep={handleStepClick}
+            onTaxStatusChange={handleTaxStatusChange}
           />
         </div>
       )}
@@ -1274,12 +1343,24 @@ export default function NewConfigurationWizard() {
           activating={submitting || creatingDraft}
           onBack={handleBack}
           onExit={handleCancel}
-          onNext={isLastStep ? handleFinalSubmit : handleNext}
+          onNext={isLastStep ? handleSubmitClick : handleNext}
           onSaveDraft={handleSaveDraft}
         />
       </div>
     </PageCardContent>
   </PageCard>
+
+  <ConfirmDialog
+    isOpen={confirmIncompleteTax}
+    onClose={() => setConfirmIncompleteTax(false)}
+    onConfirm={() => {
+      setConfirmIncompleteTax(false);
+      handleFinalSubmit();
+    }}
+    title="Tax setup is incomplete"
+    description="Tax setup is incomplete; tax calculation will fail for this configuration until it is fixed. Submit anyway?"
+    confirmText="Submit anyway"
+  />
 </div>
   );
 }

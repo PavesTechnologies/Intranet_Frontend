@@ -40,7 +40,8 @@ const AR = "/account-receivable";
 
 /**
  * Account Receivable menu: functional categories (first flyout) and their pages
- * (second flyout). Dashboard and Configuration are direct links.
+ * (second flyout). Dashboard is a direct link. Every category opens with its
+ * "How It Works" guide (pages/account_receivable/pages/guides).
  *
  * Visibility is declared per item and applied by filterMenuByRole (a category
  * disappears when none of its pages survive):
@@ -75,6 +76,7 @@ export const accountReceivableSubmenu = [
     // Everything after an invoice is sent to the client.
     label: "Receivables & Payments",
     children: [
+      { label: "How It Works", to: `${AR}/receivables-payments/how-it-works`, match: [`${AR}/receivables-payments`], allowedRoles: AR_FINANCE_ROLES },
       // GET /api/v1/receivables/outstanding is @AnyFinanceRole — Finance roles only.
       { label: "Outstanding Receivables", to: `${AR}/receivables`, allowedRoles: AR_FINANCE_ROLES },
       { label: "Payment Tracking", to: `${AR}/payment-tracking`, allowedRoles: AR_FINANCE_ROLES },
@@ -88,33 +90,64 @@ export const accountReceivableSubmenu = [
     // Received client emails (IMAP), follow-ups and issues — Finance roles only, as the backend enforces.
     label: "Customer Management",
     children: [
+      { label: "How It Works", to: `${AR}/customer-management/how-it-works`, match: [`${AR}/customer-management`], allowedRoles: AR_FINANCE_ROLES },
       { label: "Incoming Client Emails", to: `${AR}/incoming-emails`, allowedRoles: AR_FINANCE_ROLES },
       { label: "Customer Follow-ups", to: `${AR}/customer-follow-ups`, allowedRoles: AR_FINANCE_ROLES },
       { label: "Customer Issues", to: `${AR}/customer-issues`, allowedRoles: AR_FINANCE_ROLES },
     ],
   },
   {
+    // Only Payment Reminders and its guide are listed. Reminders & Collections (/collections) is
+    // intentionally left out of the menu; its route in App.jsx still opens by direct URL.
     label: "Collections & Reminders",
     children: [
+      { label: "How It Works", to: `${AR}/collections-reminders/how-it-works`, match: [`${AR}/collections-reminders`], allowedRoles: AR_FINANCE_ROLES },
       { label: "Payment Reminders", to: `${AR}/payment-reminders`, allowedRoles: AR_FINANCE_ROLES },
-      { label: "Reminders & Collections", to: `${AR}/collections` },
     ],
   },
   {
     label: "Reports & Adjustments",
     children: [
+      { label: "How It Works", to: `${AR}/reports-adjustments/how-it-works`, match: [`${AR}/reports-adjustments`], allowedRoles: AR_FINANCE_ROLES },
       // Due-date aging reports, the customer ledger and collection performance (all tabs of one section).
       { label: "Aging & Customer Ledger", to: `${AR}/outstanding-receivables`, match: [`${AR}/outstanding-receivables`, `${AR}/customer-ledger`], allowedRoles: AR_FINANCE_ROLES },
-      { label: "Credit & Debit Notes", to: `${AR}/adjustment-notes` },
+      // Credit / debit notes and write-offs (/api/v1/receivable-adjustments, Finance roles on the backend).
+      { label: "Credit & Debit Notes", to: `${AR}/adjustment-notes`, allowedRoles: AR_FINANCE_ROLES },
       // Read-only operations reconciliation (billing + payment checks) — Finance Manager, as the backend's default authority.
       { label: "Reconciliation", to: `${AR}/operations/reconciliation`, allowedRoles: AR_CHECKER_ROLES },
     ],
   },
   {
+    // GST, customer TDS and LUT compliance — Finance roles only (backend @AnyFinanceRole; approvals are Finance Manager).
+    label: "Tax Management",
+    children: [
+      { label: "How It Works", to: `${AR}/tax-management/how-it-works`, match: [`${AR}/tax-management`], allowedRoles: AR_FINANCE_ROLES },
+      { label: "Tax Dashboard", to: `${AR}/tax/dashboard`, allowedRoles: AR_FINANCE_ROLES },
+      { label: "GST Configuration", to: `${AR}/tax/gst-configuration`, allowedRoles: AR_FINANCE_ROLES },
+      { label: "TDS Configuration", to: `${AR}/tax/tds-configuration`, allowedRoles: AR_FINANCE_ROLES },
+      { label: "LUT Management", to: `${AR}/tax/luts`, allowedRoles: AR_FINANCE_ROLES },
+      { label: "Customer Tax Profile", to: `${AR}/tax/customer-profiles`, allowedRoles: AR_FINANCE_ROLES },
+      { label: "TDS Receivable", to: `${AR}/tax/tds-receivable`, allowedRoles: AR_FINANCE_ROLES },
+      { label: "TDS Reconciliation", to: `${AR}/tax/tds-reconciliation`, allowedRoles: AR_FINANCE_ROLES },
+      { label: "GST Returns", to: `${AR}/tax/gst-returns`, allowedRoles: AR_FINANCE_ROLES },
+      { label: "Tax Reports", to: `${AR}/tax/reports`, allowedRoles: AR_FINANCE_ROLES },
+      { label: "Exchange Rate Management", to: `${AR}/tax/exchange-rates`, allowedRoles: AR_FINANCE_ROLES },
+    ],
+  },
+  {
+    // A group (not a direct link) so it can carry its How It Works guide like the others. The bare
+    // /configuration path only redirects to /configurations, so it is not listed in Master Data's match:
+    // that keeps /configuration/how-it-works from highlighting both items.
     label: "Configuration",
-    to: `${AR}/master-data`,
-    match: [`${AR}/master-data`, `${AR}/configurations`, `${AR}/configuration`, `${AR}/tax-configuration`],
-    allowedRoles: AR_MAKER_ROLES,
+    children: [
+      { label: "How It Works", to: `${AR}/configuration/how-it-works`, allowedRoles: AR_MAKER_ROLES },
+      {
+        label: "Master Data",
+        to: `${AR}/master-data`,
+        match: [`${AR}/master-data`, `${AR}/configurations`, `${AR}/tax-configuration`],
+        allowedRoles: AR_MAKER_ROLES,
+      },
+    ],
   },
 ];
 

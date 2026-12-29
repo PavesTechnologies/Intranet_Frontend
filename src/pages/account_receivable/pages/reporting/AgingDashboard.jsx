@@ -162,7 +162,7 @@ export default function AgingDashboard() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="aging-kpis">
             <StatTile label={`Total Outstanding (${currency})`} value={moneyText(current?.totalOutstanding, currency)} icon={Wallet} />
             <StatTile label={`Total Overdue (${currency})`} value={moneyText(current?.totalOverdue, currency)} icon={AlertTriangle} variant="danger" iconClass="bg-rose-100 text-rose-700" />
-            <StatTile label="Not Due" value={moneyText(current?.notDue, currency)} icon={Clock} iconClass="bg-emerald-50 text-emerald-700" />
+            <StatTile label="Not Yet Due" value={moneyText(current?.notDue, currency)} icon={Clock} iconClass="bg-emerald-50 text-emerald-700" />
             <StatTile
               label="Overdue Invoices"
               value={current?.overdueInvoiceCount ?? "—"}

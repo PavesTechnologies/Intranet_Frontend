@@ -381,7 +381,7 @@ describe("Overdue Invoices", () => {
     expect(screen.queryByLabelText("Invoice status")).not.toBeInTheDocument();
     // Overdue buckets only.
     const bucket = screen.getByLabelText("Aging bucket");
-    expect(within(bucket).queryByRole("option", { name: "Not Due" })).not.toBeInTheDocument();
+    expect(within(bucket).queryByRole("option", { name: "Not Yet Due" })).not.toBeInTheDocument();
     // The customer link opens their ledger on the same reporting date.
     expect(screen.getByRole("link", { name: "Acme Corp" })).toHaveAttribute("href", `/account-receivable/customer-ledger/${CUSTOMER_ID}?asOfDate=2027-01-20`);
 
