@@ -19,14 +19,14 @@ function TimelineNode({ title, subtitle, state, isLast }) {
   return (
     <li className="flex gap-3">
       <div className="flex flex-col items-center">
-        <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${meta.dot}`}>
-          <Icon className="h-4 w-4" />
+        <div className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${meta.dot}`}>
+          <Icon className="h-3.5 w-3.5" />
         </div>
         {!isLast && <div className={`mt-1 w-px flex-1 ${meta.line}`} />}
       </div>
-      <div className="flex-1 pb-5">
-        <p className={`text-sm font-semibold ${meta.title}`}>{title}</p>
-        {subtitle && <p className="mt-0.5 text-xs text-gray-500">{subtitle}</p>}
+      <div className="flex-1 pb-3">
+        <p className={`text-[13px] font-semibold ${meta.title}`}>{title}</p>
+        {subtitle && <p className="mt-0.5 text-[11px] text-gray-500">{subtitle}</p>}
       </div>
     </li>
   );

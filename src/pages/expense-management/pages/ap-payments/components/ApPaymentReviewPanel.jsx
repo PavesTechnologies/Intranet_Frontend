@@ -299,14 +299,9 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
                                 {showForeign(line) && <p className="text-[11px] text-gray-400">{formatMoney(line.amount, line.currencyCode)}</p>}
                               </td>
                               <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-gray-700">
-                                {line.taxAmount != null && Number(line.taxAmount) > 0 ? (
-                                  <>
-                                    <p>{formatMoney(line.taxAmount, line.currencyCode)}</p>
-                                    {line.tax?.taxCode && <p className="text-[11px] text-gray-400">{line.tax.taxCode}</p>}
-                                  </>
-                                ) : (
-                                  <span className="text-gray-400">—</span>
-                                )}
+                                {/* No tax on the bill shows as 0.00, not a dash. */}
+                                <p>{formatMoney(Number(line.taxAmount) || 0, line.currencyCode)}</p>
+                                {line.tax?.taxCode && <p className="text-[11px] text-gray-400">{line.tax.taxCode}</p>}
                               </td>
                               <td className="px-4 py-3">
                                 <PolicyStatusBadge lineStatus={line.lineStatus} policyWarnings={line.policyWarnings} audience="reviewer" />
@@ -334,12 +329,10 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
                           </div>
                           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-500">
                             <PaidByBadge line={line} />
-                            {line.taxAmount != null && Number(line.taxAmount) > 0 && (
-                              <span>
-                                Tax {formatMoney(line.taxAmount, line.currencyCode)}
-                                {line.tax?.taxCode ? ` · ${line.tax.taxCode}` : ""}
-                              </span>
-                            )}
+                            <span>
+                              Tax {formatMoney(Number(line.taxAmount) || 0, line.currencyCode)}
+                              {line.tax?.taxCode ? ` · ${line.tax.taxCode}` : ""}
+                            </span>
                             <PolicyStatusBadge lineStatus={line.lineStatus} policyWarnings={line.policyWarnings} audience="reviewer" />
                           </div>
                           <LineAllocationDetails

@@ -1,0 +1,140 @@
+import { useId } from "react";
+import { ArrowRight, ChevronRight, Info } from "lucide-react";
+import { MODULE_COLORS } from "./primitives";
+import { formatInrCompact } from "../utils/currency";
+
+/** Step colours by what the step means; always shown with its label. */
+const TONES = {
+  waiting: { dot: "bg-amber-500", ring: "ring-amber-100", amount: "text-slate-900" },
+  progress: { dot: "bg-[#0A0082]", ring: "ring-indigo-100", amount: "text-slate-900" },
+  late: { dot: "bg-rose-500", ring: "ring-rose-100", amount: "text-rose-700" },
+  done: { dot: "bg-emerald-500", ring: "ring-emerald-100", amount: "text-emerald-700" },
+  closed: { dot: "bg-slate-300", ring: "ring-slate-100", amount: "text-slate-400" },
+};
+
+/**
+ * A small (i) next to a label; its explanation shows on hover and on keyboard focus, and is read out with the label.
+ * `align` keeps the bubble inside the box: "left" opens to the right of the icon, "right" to its left.
+ */
+function InfoTip({ label, text, align = "left" }) {
+  const id = useId();
+  return (
+    <span className="group/tip relative inline-flex align-middle">
+      <button
+        type="button"
+        aria-label={`What does ${label} mean?`}
+        aria-describedby={id}
+        className="inline-flex rounded-full text-slate-400 transition hover:text-[#0A0082] focus:outline-none focus-visible:text-[#0A0082] focus-visible:ring-2 focus-visible:ring-[#0A0082]/40"
+      >
+        <Info className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+      <span
+        id={id}
+        role="tooltip"
+        className={`pointer-events-none invisible absolute top-full z-30 mt-1.5 w-64 rounded-lg border border-slate-200 bg-white p-2.5 text-xs font-normal normal-case leading-relaxed tracking-normal text-slate-700 opacity-0 shadow-lg transition group-hover/tip:visible group-hover/tip:opacity-100 group-focus-within/tip:visible group-focus-within/tip:opacity-100 ${
+          align === "right" ? "right-0 text-left" : "left-0"
+        }`}
+      >
+        {text}
+      </span>
+    </span>
+  );
+}
+
+function Step({ step, last }) {
+  const t = TONES[step.tone];
+  const Wrapper = step.onClick ? "button" : "div";
+  return (
+    <li className="relative">
+      {/* The line down to the next step */}
+      {!last && <span className="absolute bottom-[-6px] left-[17px] top-[26px] w-px bg-slate-200" aria-hidden="true" />}
+      <Wrapper
+        type={step.onClick ? "button" : undefined}
+        onClick={step.onClick}
+        aria-label={step.onClick ? `${step.label}: ${formatInrCompact(step.amount)}, ${step.sub}. ${step.actionLabel}` : undefined}
+        className={`group flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left ${step.onClick ? "transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/40" : ""}`}
+      >
+        <span className={`relative z-10 ml-[5px] h-2.5 w-2.5 shrink-0 rounded-full ring-4 ${t.dot} ${t.ring}`} aria-hidden="true" />
+        <span className="min-w-0 shrink">
+          <span className="block truncate text-[13px] font-medium text-slate-800">{step.label}</span>
+          <span className="block truncate text-[11px] text-slate-400">{step.sub}</span>
+        </span>
+        {/* Dotted leader from the step name to its amount, so each amount reads with its own step. */}
+        <span className="mb-3 min-w-[1.5rem] flex-1 self-end border-b border-dotted border-slate-300" aria-hidden="true" />
+        <span className={`shrink-0 text-sm font-semibold tabular-nums ${t.amount}`}>{formatInrCompact(step.amount)}</span>
+        <ChevronRight
+          className={`h-4 w-4 shrink-0 transition ${step.onClick ? "text-slate-300 group-hover:translate-x-0.5 group-hover:text-[#0A0082]" : "invisible"}`}
+          aria-hidden="true"
+        />
+      </Wrapper>
+    </li>
+  );
+}
+
+/**
+ * One module as a column: its name and headline balance, then each step money
+ * passes through, top to bottom, with the amount and count at that step. Steps
+ * with something to act on open the matching work queue.
+ *   headline — { label, amount, info?, side?: { label, value, tone: late|plain, info? } }
+ *   steps    — [{ label, amount, sub, tone: waiting|progress|late|done|closed, onClick?, actionLabel? }]
+ */
+export default function ModuleFlow({ module, title, icon: Icon, onOpen, headline, steps }) {
+  const color = MODULE_COLORS[module];
+  return (
+    <section aria-label={`${title} summary`} className="flex min-w-0 flex-col bg-white p-5">
+      <header className="flex items-center justify-between gap-2">
+        <h3 className="flex min-w-0 items-center gap-2.5 text-sm font-semibold text-slate-900">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white" style={{ backgroundColor: color }}>
+            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
+          {title}
+        </h3>
+        {onOpen && (
+          <button
+            type="button"
+            onClick={onOpen}
+            aria-label={`Open ${title}`}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-semibold text-[#0A0082] transition hover:bg-[#0A0082]/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/40"
+          >
+            Open <ArrowRight className="h-3 w-3" aria-hidden="true" />
+          </button>
+        )}
+      </header>
+
+      {/* Headline: the total on the left, its second figure (overdue, or number of claims) on the right, each with
+          its own label, split by a hairline so the box has no empty half. */}
+      <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] items-center rounded-xl bg-slate-100 px-4 py-3 ring-1 ring-inset ring-slate-200/80">
+        <div className="min-w-0">
+          <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            {headline.label}
+            {headline.info && <InfoTip label={headline.label} text={headline.info} />}
+          </p>
+          <p className="mt-0.5 truncate text-xl font-bold leading-tight tabular-nums text-slate-900">{formatInrCompact(headline.amount)}</p>
+        </div>
+        {headline.side && (
+          <div className="border-l border-slate-300 pl-4 text-right">
+            <p className="flex items-center justify-end gap-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              {headline.side.label}
+              {headline.side.info && <InfoTip label={headline.side.label} text={headline.side.info} align="right" />}
+            </p>
+            <p className={`mt-0.5 text-base font-semibold leading-tight tabular-nums ${headline.side.tone === "late" ? "text-rose-600" : "text-slate-700"}`}>
+              {headline.side.value}
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* Column captions for the steps below. */}
+      <div className="mt-4 flex items-center justify-between border-b border-slate-100 pb-1.5 pr-6 text-[11px] font-semibold uppercase tracking-wide text-slate-400" aria-hidden="true">
+        <span>Stage</span>
+        <span>Amount</span>
+      </div>
+
+      <ol className="-mx-2 mt-1" aria-label={`${title} flow`}>
+        {steps.map((s, i) => (
+          <Step key={s.label} step={s} last={i === steps.length - 1} />
+        ))}
+      </ol>
+    </section>
+  );
+}

@@ -18,7 +18,8 @@ function renderList() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><CashAdvanceApprovalsList activeTab="pending" /></MemoryRouter>
+      {/* Approve chosen at the bottom of the advance's page opens the decision here. */}
+      <MemoryRouter initialEntries={['/expense-management/approvals?decide=adv-cf&action=approve']}><CashAdvanceApprovalsList activeTab="pending" /></MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -43,7 +44,6 @@ describe('Decision window: Cash Advance + Carry Forward', () => {
       otherOpenAdvances: [{ advanceId: 'a-1', title: 'Bengaluru visit', outstandingBalance: 968, currencyCode: 'INR' }],
     });
     renderList();
-    await waitFor(() => fireEvent.click(screen.getByRole('button', { name: /approve/i })));
 
     expect(await screen.findByText('Finance will pay the employee (new cash)')).toBeInTheDocument();
     const note = screen.getByTestId('carry-forward-payout-note');
@@ -58,7 +58,6 @@ describe('Decision window: Cash Advance + Carry Forward', () => {
       otherOpenAdvances: [{ advanceId: 'a-1', title: 'Bengaluru visit', outstandingBalance: 968, currencyCode: 'INR' }],
     });
     renderList();
-    await waitFor(() => fireEvent.click(screen.getByRole('button', { name: /approve/i })));
 
     const summary = await screen.findByText(/Employee already holds/);
     expect(summary).toHaveTextContent('INR 968.00');

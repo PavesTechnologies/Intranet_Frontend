@@ -45,7 +45,9 @@ export default function PaymentRequestPanel({ advanceId, outstanding, currencyCo
   const [sending, setSending] = useState(false);
 
   const payout = useFinancePayout(advanceId, true);
-  const lockedMode = sameAsDisbursement && payout?.mode ? payout.mode : null;
+  // "Same as disbursement" only for a mode a repayment can use: an old advance paid out by company card is repaid in
+  // cash, bank transfer or UPI (a company card is never a cash advance payment mode).
+  const lockedMode = sameAsDisbursement && REPAY_MODES.includes(payout?.mode) ? payout.mode : null;
 
   useEffect(() => {
     if (lockedMode) setConfirmation((prev) => ({ ...prev, mode: lockedMode }));

@@ -10,7 +10,7 @@ export const isCompanyCard = (line) => String(line?.employeePaymentMethod || "")
 
 const PAID_BY_LABEL = {
   CASH: "Cash",
-  PERSONAL_CARD: "Personal card",
+  PERSONAL_CARD: "Credit / Debit card",
   UPI: "UPI",
   COMPANY_CARD: "Company card",
   OTHER: "Other",

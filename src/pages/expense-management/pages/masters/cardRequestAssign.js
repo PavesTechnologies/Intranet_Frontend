@@ -163,18 +163,29 @@ export function returnByError(date, { issueDate = null, tripEnd = null, settleme
 export const defaultSpendLimit = (request) =>
   request?.amountNeeded === null || request?.amountNeeded === undefined ? "" : String(request.amountNeeded);
 
-/** The assign request body: the requester, the request's trip (none for an upcoming-trip request) and the limit. */
+/** True for a company card request (CCR-...), the card flow of its own. */
+export const isCardRequestKind = (request) => request?.kind === "CARD_REQUEST";
+
+/** The card request id of a CARD_REQUEST row (its trip id; the request id when the row has no trip). */
+export const cardRequestIdOf = (request) => (isCardRequestKind(request) ? request.tripId || request.requestId : null);
+
+/**
+ * The assign request body: the requester, what the card is for and the limit. A company card request sends its
+ * {@code cardRequestId}; a legacy expense-report request its report. A card is never linked to a cash advance (cards
+ * and cash advances are separate flows), so {@code tripCashAdvanceId} is never sent.
+ */
 export function assignPayload(request, { assignedFrom, expectedReturnDate, notes, spendLimit }) {
   const limit = parseCardAmount(spendLimit);
-  return {
+  const payload = {
     employeeId: request.employeeId,
     assignedFrom,
     notes: notes?.trim() || null,
     tripReportId: request.kind === "EXPENSE_REPORT" ? request.tripId : null,
-    tripCashAdvanceId: request.kind === "CASH_ADVANCE" ? request.tripId : null,
     expectedReturnDate: expectedReturnDate || null,
     spendLimit: Number.isFinite(limit) ? limit : null,
   };
+  if (isCardRequestKind(request)) payload.cardRequestId = cardRequestIdOf(request);
+  return payload;
 }
 
 /**
@@ -210,7 +221,6 @@ async function linkHeldCard({ card, request, form, api }) {
   try {
     await api.linkTrip(card.cardId, {
       tripReportId: payload.tripReportId,
-      tripCashAdvanceId: payload.tripCashAdvanceId,
       expectedReturnDate: payload.expectedReturnDate,
     });
   } catch {
@@ -241,7 +251,9 @@ export async function assignForRequest({ choice, request, form, today, api = cor
   const { card } = choice;
   // The requester holds this card without a trip (e.g. issued for an upcoming trip): link that same holding to the
   // requested trip instead of returning it and issuing it again, so the history shows one issue, not two.
-  if (isRequestersOwnCard(choice, request) && !card.currentHolder?.trip && await linkHeldCard({ card, request, form, api })) {
+  // A company card request is not a trip that can be linked: its card is always issued against the request itself.
+  if (!isCardRequestKind(request) && isRequestersOwnCard(choice, request) && !card.currentHolder?.trip
+      && await linkHeldCard({ card, request, form, api })) {
     return;
   }
   let tookBackFrom = null;
@@ -257,7 +269,8 @@ export async function assignForRequest({ choice, request, form, today, api = cor
     tookBackFrom = holder?.employeeName || holder?.employeeId || "the previous holder";
   }
   try {
-    await api.assign(card.cardId, assignPayload(request, form));
+    // The assignment (its budgetWarning says when the card budget is exceeded: a warning only, the card is assigned).
+    return await api.assign(card.cardId, assignPayload(request, form));
   } catch (err) {
     if (tookBackFrom) {
       throw new TakenBackNotAssignedError(

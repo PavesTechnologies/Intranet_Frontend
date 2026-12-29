@@ -78,6 +78,8 @@ export default function TaxCalculationConsole() {
   // write state, or a slow early request would overwrite a later one.
   const requestIdRef = useRef(0);
 
+  const { client, billingType, taxRegion, month } = filters;
+
   const loadPipeline = useCallback(
     async (isManualRefresh = false) => {
       const requestId = ++requestIdRef.current;
@@ -90,10 +92,10 @@ export default function TaxCalculationConsole() {
           size: PAGE_SIZE,
           stage,
           search: appliedSearch,
-          client: filters.client,
-          billingType: filters.billingType,
-          taxRegion: filters.taxRegion,
-          month: filters.month,
+          client,
+          billingType,
+          taxRegion,
+          month,
           sortKey: sortConfig.key,
           direction: sortConfig.direction,
         });
@@ -123,18 +125,10 @@ export default function TaxCalculationConsole() {
         }
       }
     },
-    // The individual filters, not the filters object: filters.search changes on
-    // every keystroke, and only the debounced appliedSearch may trigger a query.
-    [
-      currentPage,
-      stage,
-      appliedSearch,
-      filters.client,
-      filters.billingType,
-      filters.taxRegion,
-      filters.month,
-      sortConfig,
-    ]
+    // The individual filter values, never the `filters` object: a new object
+    // with the same values (the search box rewriting its own text, say) would
+    // otherwise rebuild this callback and fire a duplicate request.
+    [currentPage, stage, appliedSearch, client, billingType, taxRegion, month, sortConfig]
   );
 
   useEffect(() => {

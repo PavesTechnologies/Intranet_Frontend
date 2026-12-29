@@ -1,0 +1,237 @@
+import {
+  AlertTriangle,
+  BadgeCheck,
+  CalendarClock,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  IndianRupee,
+  FileText,
+  HandCoins,
+  ReceiptIndianRupee as Receipt,
+  Wallet,
+  XCircle,
+} from "lucide-react";
+import FinanceSectionCard, { Panel } from "../components/SectionCard";
+import KpiCard, { KpiGrid } from "../components/KpiCard";
+import ModuleFlow from "../components/ModuleFlow";
+import { ChartLegend, MonthlyBarChart } from "../components/charts";
+import { MODULE_COLORS, TextButton } from "../components/primitives";
+import { formatInrCompact } from "../utils/currency";
+import CashPosition from "./CashPosition";
+import NeedsAttention from "./NeedsAttention";
+import { DepartmentBudgets, TopBalances } from "./BudgetAndBalances";
+import SpendingByCategory from "../components/SpendingByCategory";
+import { compare, count, percent } from "./shared";
+import CorporateCardFlow from "./CorporateCardFlow";
+
+const NET_COLOR = "#0f172a";
+
+const plural = (n, one, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
+
+export default function AllModulesView({ model, ctx }) {
+  const { overall: o, overallPrev: p, ar, ap, exp, queues } = model;
+
+  const moduleOpener = (key) =>
+    ctx.canOpenModule(key) ? () => ctx.openModule(key) : undefined;
+
+  const kpis = [
+    {
+      title: "Total Receivables",
+      value: formatInrCompact(o.totalReceivables),
+      icon: HandCoins,
+      accent: MODULE_COLORS.ar,
+      // More owed to us reads as growth: an increase shows green.
+      change: compare(model, o.totalReceivables, p.totalReceivables),
+      onClick: moduleOpener("ar"),
+      actionLabel: "Open Accounts Receivable dashboard",
+    },
+    {
+      title: "Total Payables",
+      value: formatInrCompact(o.totalPayables),
+      icon: FileText,
+      accent: MODULE_COLORS.ap,
+      change: compare(model, o.totalPayables, p.totalPayables, { goodWhenUp: false }),
+      onClick: moduleOpener("ap"),
+      actionLabel: "Open Accounts Payable dashboard",
+    },
+    {
+      title: "Total Expenses",
+      value: formatInrCompact(o.totalExpenses),
+      icon: Receipt,
+      accent: MODULE_COLORS.exp,
+      change: compare(model, o.totalExpenses, p.totalExpenses, { goodWhenUp: false }),
+      onClick: moduleOpener("exp"),
+      actionLabel: "Open Expense Management dashboard",
+    },
+    {
+      title: "Pending Approvals",
+      value: count(o.pendingApprovals),
+      icon: ClipboardCheck,
+      accent: "#b45309",
+      change: compare(model, o.pendingApprovals, p.pendingApprovals, { goodWhenUp: false, format: count }),
+    },
+    {
+      title: "Net Cash Flow",
+      value: formatInrCompact(o.netCashFlow, { signed: true }),
+      icon: IndianRupee,
+      accent: NET_COLOR,
+      change: {
+        ...compare(model, o.netCashFlow, p.netCashFlow, {
+          format: (v) => formatInrCompact(v, { signed: true }),
+        }),
+        // Green while more money comes in than goes out; red once it turns negative.
+        tone: o.netCashFlow >= 0 ? "good" : "bad",
+      },
+      onClick: () => ctx.scrollTo("health"),
+      actionLabel: "Show the cash position",
+    },
+  ];
+
+  return (
+    <div className="space-y-5">
+      <section aria-label="Overall financial summary">
+        <KpiGrid count={kpis.length}>
+          {kpis.map((k) => (
+            <KpiCard key={k.title} {...k} loading={ctx.loading} />
+          ))}
+        </KpiGrid>
+      </section>
+
+
+
+      <section id="modules" aria-label="Module overview" className="scroll-mt-4">
+        <div className="mb-3">
+          <h2 className="text-base font-semibold text-slate-900">Module flow</h2>
+          <p className="text-xs text-slate-500">Where the money is at each step this period · click a step with an arrow to see those items</p>
+        </div>
+        <Panel cols="lg:grid-cols-3">
+          <ModuleFlow
+            module="ar"
+            title="Accounts Receivable"
+            icon={HandCoins}
+            onOpen={moduleOpener("ar")}
+            headline={{
+              label: "Outstanding",
+              amount: ar.outstanding,
+              info: "Money customers still have to pay us. This includes the overdue amount.",
+              side: {
+                label: "Overdue",
+                value: formatInrCompact(ar.overdue),
+                tone: ar.overdue > 0 ? "late" : "plain",
+                info: "Money customers should have paid by now, but have not. Follow up with them.",
+              },
+            }}
+            steps={[
+              { label: "Awaiting approval", amount: ar.pendingAmount, sub: plural(ar.pendingCount, "invoice"), icon: ClipboardCheck, tone: "waiting", onClick: ar.pendingCount ? moduleOpener("ar") : undefined, actionLabel: "Review" },
+              { label: "Invoiced", amount: ar.invoiced, sub: plural(ar.invoiceCount, "invoice"), icon: FileText, tone: "progress" },
+              { label: "Not yet due", amount: ar.outstanding - ar.overdue, sub: "Within terms", icon: Clock, tone: "progress" },
+              { label: "Overdue", amount: ar.overdue, sub: plural(ar.overdueCount, "invoice"), icon: AlertTriangle, tone: ar.overdue > 0 ? "late" : "closed", onClick: ar.overdueCount ? moduleOpener("ar") : undefined, actionLabel: "Follow up" },
+              { label: "Collected", amount: ar.collected, sub: `${percent(ar.collectionRate)} collection rate`, icon: CheckCircle2, tone: "done" },
+            ]}
+          />
+          <ModuleFlow
+            module="ap"
+            title="Accounts Payable"
+            icon={FileText}
+            onOpen={moduleOpener("ap")}
+            headline={{
+              label: "Outstanding",
+              amount: ap.outstanding,
+              info: "Money we still have to pay our vendors. This includes the overdue amount.",
+              side: {
+                label: "Overdue",
+                value: formatInrCompact(ap.overdue),
+                tone: ap.overdue > 0 ? "late" : "plain",
+                info: "Bills we should have paid by now, but have not. Pay these first.",
+              },
+            }}
+            steps={[
+              { label: "In review", amount: ap.pendingAmount, sub: plural(ap.pendingCount, "bill"), icon: ClipboardCheck, tone: "waiting", onClick: ap.pendingCount ? moduleOpener("ap") : undefined, actionLabel: "Review" },
+              { label: "Billed", amount: ap.billed, sub: plural(ap.billedCount, "bill"), icon: FileText, tone: "progress" },
+              { label: "Ready to pay", amount: ap.readyAmount, sub: plural(ap.readyCount, "bill"), icon: CalendarClock, tone: "progress", onClick: queues.upcoming.length ? moduleOpener("ap") : undefined, actionLabel: "Plan payments" },
+              { label: "Overdue", amount: ap.overdue, sub: plural(ap.overdueCount, "bill"), icon: AlertTriangle, tone: ap.overdue > 0 ? "late" : "closed", onClick: ap.overdueCount ? moduleOpener("ap") : undefined, actionLabel: "Pay now" },
+              { label: "Paid", amount: ap.paid, sub: "This period", icon: CheckCircle2, tone: "done" },
+            ]}
+          />
+          <ModuleFlow
+            module="exp"
+            title="Expense Management"
+            icon={Receipt}
+            onOpen={moduleOpener("exp")}
+            headline={{ label: "Claimed", amount: exp.total, side: { label: "Claims", value: exp.claimCount.toLocaleString("en-IN"), tone: "plain" } }}
+            steps={[
+              { label: "Pending approval", amount: exp.pending, sub: plural(exp.pendingClaimCount, "claim"), icon: ClipboardCheck, tone: "waiting", onClick: exp.pendingClaimCount ? moduleOpener("exp") : undefined, actionLabel: "Review" },
+              { label: "Approved", amount: exp.approved, sub: plural(exp.approvedCount, "claim"), icon: BadgeCheck, tone: "progress" },
+              { label: "To reimburse", amount: exp.awaitingReimbursement, sub: plural(exp.awaitingCount, "claim"), icon: Wallet, tone: exp.awaitingCount ? "waiting" : "closed", onClick: exp.awaitingCount ? moduleOpener("exp") : undefined, actionLabel: "Pay out" },
+              { label: "Reimbursed", amount: exp.reimbursed, sub: plural(exp.reimbursedCount, "claim"), icon: CheckCircle2, tone: "done" },
+              { label: "Rejected", amount: exp.rejected, sub: `${plural(exp.rejectedCount, "claim")} · not paid`, icon: XCircle, tone: "closed" },
+            ]}
+          />
+        </Panel>
+      </section>
+
+      <CorporateCardFlow range={ctx.filters.range} onOpen={ctx.canOpenModule("exp") ? () => ctx.openModule("exp") : undefined} />
+
+      <section id="health" aria-label="Financial health" className="scroll-mt-4">
+        <Panel cols="xl:grid-cols-3">
+          <div className="min-w-0 bg-white xl:col-span-2">
+            <CashPosition monthly={model.monthly} overall={o} overallPrev={p} hasComparison={model.hasComparison} />
+          </div>
+          <NeedsAttention queues={queues} departments={model.departments} onModule={moduleOpener} onBudget={() => ctx.scrollTo("insights")} />
+        </Panel>
+      </section>
+
+      <section
+        id="performance"
+        aria-label="Financial performance"
+        className="scroll-mt-4"
+      >
+        <Panel cols="xl:grid-cols-3">
+          <FinanceSectionCard
+            className="xl:col-span-2"
+            title="Monthly activity"
+            subtitle="Invoiced to customers, billed by vendors and claimed as expenses"
+            action={
+              <ChartLegend
+                items={[
+                  { label: "Invoiced (AR)", color: MODULE_COLORS.ar },
+                  { label: "Billed (AP)", color: MODULE_COLORS.ap },
+                  { label: "Expenses", color: MODULE_COLORS.exp },
+                ]}
+              />
+            }
+          >
+            <MonthlyBarChart
+              data={model.monthly}
+              ariaLabel="Monthly amounts invoiced to customers, billed by vendors and claimed as expenses"
+              series={[
+                {
+                  key: "invoiced",
+                  name: "Invoiced (AR)",
+                  color: MODULE_COLORS.ar,
+                },
+                { key: "billed", name: "Billed (AP)", color: MODULE_COLORS.ap },
+                { key: "expenses", name: "Expenses", color: MODULE_COLORS.exp },
+              ]}
+            />
+          </FinanceSectionCard>
+
+          <SpendingByCategory spending={model.spending} />
+        </Panel>
+      </section>
+
+      <section id="insights" aria-label="Spending & top balances" className="scroll-mt-4">
+        <Panel cols="lg:grid-cols-2">
+          <DepartmentBudgets
+            departments={ctx.allDepartments ?? model.departments}
+            selected={ctx.filters.department}
+            onSelect={(d) => ctx.filters.setDepartment(d === ctx.filters.department ? "all" : d)}
+            action={ctx.canOpenModule("exp") ? <TextButton onClick={() => ctx.openModule("exp")}>Open Expenses →</TextButton> : null}
+          />
+          <TopBalances customers={model.customers} onCustomer={ctx.filters.setCustomer} />
+        </Panel>
+      </section>
+    </div>
+  );
+}

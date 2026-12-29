@@ -62,25 +62,25 @@ function LevelNode({ level, state, isLast, directory }) {
   return (
     <li className="flex gap-3">
       <div className="flex flex-col items-center">
-        <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${meta.dot}`}>
-          <Icon className="h-4 w-4" />
+        <div className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${meta.dot}`}>
+          <Icon className="h-3.5 w-3.5" />
         </div>
         {!isLast && <div className={`mt-1 w-px flex-1 ${meta.line}`} />}
       </div>
-      <div className="min-w-0 flex-1 pb-5">
+      <div className="min-w-0 flex-1 pb-3">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <p className={`text-sm font-semibold ${meta.title}`}>{level.roleLabel || level.levelName || `Level ${level.levelOrder}`}</p>
+          <p className={`text-[13px] font-semibold ${meta.title}`}>{level.roleLabel || level.levelName || `Level ${level.levelOrder}`}</p>
           <span className="rounded border border-gray-200 bg-white px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-gray-500">
             Level {level.levelOrder}
           </span>
         </div>
         {showLevelName && <p className="mt-0.5 text-xs text-gray-500">{level.levelName}</p>}
         {approvers.length > 0 && (
-          <p className="mt-0.5 break-words text-xs text-gray-600">
+          <p className="mt-0.5 break-words text-[11px] text-gray-600">
             {approvers.length > 1 ? "Approvers" : "Approver"}: <span className="font-medium text-gray-800">{approvers.join(", ")}</span>
           </p>
         )}
-        <p className={`mt-0.5 text-xs ${meta.note}`}>{note}</p>
+        <p className={`mt-0.5 text-[11px] ${meta.note}`}>{note}</p>
       </div>
     </li>
   );
@@ -110,10 +110,10 @@ export default function ApprovalProgressLevels({ levels, reportStatus }) {
       ))}
       {finalNode && (
         <li className="flex gap-3">
-          <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${isApproved ? NODE_META.done.dot : NODE_META.rejected.dot}`}>
-            {isApproved ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
+          <div className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${isApproved ? NODE_META.done.dot : NODE_META.rejected.dot}`}>
+            {isApproved ? <CheckCircle2 className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />}
           </div>
-          <p className={`pt-1 text-sm font-semibold ${isApproved ? "text-emerald-800" : "text-rose-700"}`}>
+          <p className={`pt-0.5 text-[13px] font-semibold ${isApproved ? "text-emerald-800" : "text-rose-700"}`}>
             {isApproved ? "Approved" : "Rejected"}
           </p>
         </li>

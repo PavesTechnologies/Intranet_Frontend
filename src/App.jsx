@@ -22,8 +22,8 @@ import Layout from "./components/Layout/Layout";
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Calendar = lazy(() => import("./pages/Calendar"));
 
-// Finance Management (Application Switcher landing page)
-const FinanceDashboard = lazy(() => import("./pages/finance/FinanceDashboard"));
+// Finance Management landing page: the unified Financial Overview (AR + AP + Expenses) — frontend sample data only
+const FinancialOverview = lazy(() => import("./pages/finance/overview/FinancialOverview"));
 import { FINANCE_ALL_ROLES, AR_MAKER_ROLES, AR_CHECKER_ROLES, AR_ALL_ROLES, AR_FINANCE_ROLES, XMS_APPROVALS_PAGE_ROLES } from "./config/sidebarConfig";
 
 // Accounts Payable
@@ -275,6 +275,8 @@ const XmsTaxConfigurationPage = lazy(() => import("./pages/expense-management/pa
 const XmsCardConfigurationPage = lazy(() => import("./pages/expense-management/pages/masters/CardConfigurationPage.jsx"));
 const XmsBudgetAllocationPage = lazy(() => import("./pages/expense-management/pages/masters/BudgetAllocationPage.jsx"));
 const XmsCorporateCardsPage = lazy(() => import("./pages/expense-management/pages/masters/CorporateCardsPage.jsx"));
+const XmsRequestCardPage = lazy(() => import("./pages/expense-management/pages/corporate-card/RequestCardPage.jsx"));
+const XmsCardSettlementPage = lazy(() => import("./pages/expense-management/pages/corporate-card/CardSettlementPage.jsx"));
 const XmsPolicyDashboardPage = lazy(() => import("./pages/expense-management/pages/PolicyDashboard.jsx"));
 const XmsPolicyBundlesPage = lazy(() => import("./pages/expense-management/pages/PolicyBundles.jsx"));
 const XmsPolicyRulesPage = lazy(() => import("./pages/expense-management/pages/PolicyRules.jsx"));
@@ -610,15 +612,17 @@ const AppRoutes = () => {
           {/* Main */}
           <Route path="/dashboard" element={<Dashboard />} />
 
-          {/* Finance Management landing page — reached via the Application Switcher */}
+          {/* Finance Management landing page (Application Switcher): the Financial Overview dashboard */}
           <Route
             path="/finance/dashboard"
             element={
               <ProtectedRoute allowedRoles={FINANCE_ALL_ROLES}>
-                <FinanceDashboard />
+                <FinancialOverview />
               </ProtectedRoute>
             }
           />
+          {/* Old address of the Financial Overview — kept so saved links still work */}
+          <Route path="/finance/overview" element={<Navigate to="/finance/dashboard" replace />} />
 
           {/* Accounts Payable — page skeletons only, business logic lands in later phases */}
           {/* Module root has no page: send it to the dashboard, whose own ProtectedRoute
@@ -2262,6 +2266,10 @@ const AppRoutes = () => {
           <Route path="/expense-management/masters/budget-allocation" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin", "Finance", "Finance_Executive"]}><XmsBudgetAllocationPage /></ProtectedRoute>} />
           {/* Corporate cards: the page adapts to the role (manage / view / team / my cards); the backend enforces each action. */}
           <Route path="/expense-management/corporate-cards" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin", "Finance", "Finance_Executive", "Manager", "General"]}><XmsCorporateCardsPage /></ProtectedRoute>} />
+          {/* The only way to ask for a company card: its own request (CCR-...), never part of a cash advance or report. */}
+          <Route path="/expense-management/corporate-cards/request" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin", "Finance", "Finance_Executive", "Manager", "General"]}><XmsRequestCardPage /></ProtectedRoute>} />
+          {/* Finance: card spend against the approved limit, and recovery of overspend when the card comes back. */}
+          <Route path="/expense-management/corporate-cards/settlement" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin", "Finance", "Finance_Executive"]}><XmsCardSettlementPage /></ProtectedRoute>} />
 
           <Route path="/expense-management/policy-engine/dashboard" element={<ProtectedRoute allowedRoles={POLICY_VIEW_ROLES}><XmsPolicyDashboardPage /></ProtectedRoute>} />
           <Route path="/expense-management/policy-engine/bundles" element={<ProtectedRoute allowedRoles={POLICY_VIEW_ROLES}><XmsPolicyBundlesPage /></ProtectedRoute>} />

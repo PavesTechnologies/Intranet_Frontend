@@ -193,7 +193,7 @@ export default function ClaimExpenseDrawer({
 
         {/* Right: the expense form, then its receipts, then the actions. */}
         <form id="claim-expense-form" onSubmit={save} className="flex min-h-0 min-w-0 flex-1 flex-col bg-white md:w-1/2" noValidate>
-          <div className="flex-1 space-y-6 overflow-y-auto p-5 sm:p-6">
+          <div className="flex-1 space-y-3 overflow-y-auto p-4">
             <section>
               <h3 className="mb-3 text-sm font-semibold text-gray-900">Expense details</h3>
               <SupplementaryLineItemFields

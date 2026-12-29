@@ -19,16 +19,19 @@ import {
 
 const TODAY = "2026-12-07";
 
+// A company card request (its own flow): the card is issued against the request, never linked to a cash advance.
 const request = {
-  kind: "CASH_ADVANCE",
-  requestId: "adv-1",
-  tripId: "adv-1",
+  kind: "CARD_REQUEST",
+  requestId: "ccr-1",
+  tripId: "ccr-1",
   employeeId: "5100014",
   employeeName: "Sindhu Yanala",
-  title: "ADV-2026-2027-6E3D3F46 (visit the visit)",
+  title: "CCR-2026-0007 (visit the visit)",
   startDate: "2026-12-09",
   endDate: "2026-12-09",
 };
+// A legacy request made on an expense report: an unlinked card the requester holds can be linked to it in place.
+const reportRequest = { ...request, kind: "EXPENSE_REPORT", requestId: "rep-1", tripId: "rep-1", title: "ER-101 (visit the visit)" };
 
 const card = (cardId, extra = {}) => ({ cardId, nickname: cardId, status: "ACTIVE", currentHolder: null, ...extra });
 const holder = (employeeId, extra = {}) => ({ employeeId, employeeName: `Emp ${employeeId}`, overdue: false, expectedReturnDate: null, ...extra });
@@ -90,11 +93,14 @@ describe("defaultDates", () => {
 describe("assignPayload", () => {
   const form = { assignedFrom: "2026-12-09", expectedReturnDate: "2026-12-09", notes: "  note  " };
 
-  it("links a cash advance request to its advance", () => {
+  it("issues the card against a company card request, never a cash advance", () => {
     expect(assignPayload(request, form)).toEqual({
       employeeId: "5100014", assignedFrom: "2026-12-09", notes: "note",
-      tripReportId: null, tripCashAdvanceId: "adv-1", expectedReturnDate: "2026-12-09", spendLimit: null,
+      tripReportId: null, cardRequestId: "ccr-1", expectedReturnDate: "2026-12-09", spendLimit: null,
     });
+    expect(assignPayload(request, form)).not.toHaveProperty("tripCashAdvanceId");
+    // A legacy cash advance request is not linked to the advance either.
+    expect(assignPayload({ ...request, kind: "CASH_ADVANCE", tripId: "adv-1" }, form)).not.toHaveProperty("tripCashAdvanceId");
   });
 
   it("sends the spending limit as a number, and no limit when left empty", () => {
@@ -104,9 +110,10 @@ describe("assignPayload", () => {
 
   it("links an expense report request to its report, and an upcoming-trip request to nothing", () => {
     expect(assignPayload({ ...request, kind: "EXPENSE_REPORT", tripId: "rep-1" }, form))
-      .toMatchObject({ tripReportId: "rep-1", tripCashAdvanceId: null });
-    expect(assignPayload({ ...request, kind: "UPCOMING_TRIP", tripId: null }, { ...form, notes: "", expectedReturnDate: "" }))
-      .toMatchObject({ tripReportId: null, tripCashAdvanceId: null, notes: null, expectedReturnDate: null });
+      .toMatchObject({ tripReportId: "rep-1" });
+    const upcoming = assignPayload({ ...request, kind: "UPCOMING_TRIP", tripId: null }, { ...form, notes: "", expectedReturnDate: "" });
+    expect(upcoming).toMatchObject({ tripReportId: null, notes: null, expectedReturnDate: null });
+    expect(upcoming).not.toHaveProperty("cardRequestId");
   });
 });
 
@@ -166,7 +173,7 @@ describe("assignForRequest", () => {
     const api = { unassign: vi.fn(), assign: vi.fn().mockResolvedValue({}) };
     await assignForRequest({ choice: { card: card("x"), kind: CHOICE.AVAILABLE }, request, form, today: TODAY, api });
     expect(api.unassign).not.toHaveBeenCalled();
-    expect(api.assign).toHaveBeenCalledWith("x", expect.objectContaining({ employeeId: "5100014", tripCashAdvanceId: "adv-1" }));
+    expect(api.assign).toHaveBeenCalledWith("x", expect.objectContaining({ employeeId: "5100014", cardRequestId: "ccr-1" }));
   });
 
   it("takes the card back today, then assigns it", async () => {
@@ -238,15 +245,23 @@ describe("moving a card the requester already holds", () => {
     const choice = cardChoices([linked], request, TODAY)[0];
     await assignForRequest({ choice, request, form: { assignedFrom: TODAY, expectedReturnDate: "2026-12-09" }, today: TODAY, api });
     expect(api.linkTrip).not.toHaveBeenCalled();
-    expect(api.unassign.mock.calls[0][1].reason).toMatch(/^Moved to ADV-2026-2027-6E3D3F46/);
-    expect(api.assign).toHaveBeenCalledWith("own", expect.objectContaining({ employeeId: "5100014", tripCashAdvanceId: "adv-1" }));
+    expect(api.unassign.mock.calls[0][1].reason).toMatch(/^Moved to CCR-2026-0007/);
+    expect(api.assign).toHaveBeenCalledWith("own", expect.objectContaining({ employeeId: "5100014", cardRequestId: "ccr-1" }));
+  });
+
+  it("re-issues the requester's unlinked card against a card request instead of linking it", async () => {
+    const api = { linkTrip: vi.fn(), changeSpendLimit: vi.fn(), unassign: vi.fn().mockResolvedValue({}), assign: vi.fn().mockResolvedValue({}) };
+    const choice = cardChoices([own], request, TODAY)[0];
+    await assignForRequest({ choice, request, form: { assignedFrom: TODAY, expectedReturnDate: "2026-12-09" }, today: TODAY, api });
+    expect(api.linkTrip).not.toHaveBeenCalled();
+    expect(api.assign).toHaveBeenCalledWith("own", expect.objectContaining({ cardRequestId: "ccr-1" }));
   });
 
   it("links an unlinked card to the trip in place, so no second issue row is created", async () => {
     const api = { linkTrip: vi.fn().mockResolvedValue({}), changeSpendLimit: vi.fn(), unassign: vi.fn(), assign: vi.fn() };
-    const choice = cardChoices([own], request, TODAY)[0];
-    await assignForRequest({ choice, request, form: { assignedFrom: TODAY, expectedReturnDate: "2026-12-09", spendLimit: "3000" }, today: TODAY, api });
-    expect(api.linkTrip).toHaveBeenCalledWith("own", { tripReportId: null, tripCashAdvanceId: "adv-1", expectedReturnDate: "2026-12-09" });
+    const choice = cardChoices([own], reportRequest, TODAY)[0];
+    await assignForRequest({ choice, request: reportRequest, form: { assignedFrom: TODAY, expectedReturnDate: "2026-12-09", spendLimit: "3000" }, today: TODAY, api });
+    expect(api.linkTrip).toHaveBeenCalledWith("own", { tripReportId: "rep-1", expectedReturnDate: "2026-12-09" });
     expect(api.changeSpendLimit).toHaveBeenCalledWith("own", 3000, expect.stringContaining("Card request"));
     expect(api.unassign).not.toHaveBeenCalled();
     expect(api.assign).not.toHaveBeenCalled();
@@ -255,7 +270,7 @@ describe("moving a card the requester already holds", () => {
   it("keeps the limit untouched when it already matches", async () => {
     const same = card("own", { currentHolder: holder("5100014", { spendLimit: 3000 }) });
     const api = { linkTrip: vi.fn().mockResolvedValue({}), changeSpendLimit: vi.fn() };
-    await assignForRequest({ choice: cardChoices([same], request, TODAY)[0], request,
+    await assignForRequest({ choice: cardChoices([same], reportRequest, TODAY)[0], request: reportRequest,
       form: { assignedFrom: TODAY, expectedReturnDate: "2026-12-09", spendLimit: "3000" }, today: TODAY, api });
     expect(api.changeSpendLimit).not.toHaveBeenCalled();
   });
@@ -263,7 +278,7 @@ describe("moving a card the requester already holds", () => {
   it("falls back to return-and-issue when the link is refused", async () => {
     const api = { linkTrip: vi.fn().mockRejectedValue(new Error("charged outside this trip")),
       unassign: vi.fn().mockResolvedValue({}), assign: vi.fn().mockResolvedValue({}) };
-    await assignForRequest({ choice: cardChoices([own], request, TODAY)[0], request,
+    await assignForRequest({ choice: cardChoices([own], reportRequest, TODAY)[0], request: reportRequest,
       form: { assignedFrom: TODAY, expectedReturnDate: "2026-12-09" }, today: TODAY, api });
     expect(api.unassign).toHaveBeenCalled();
     expect(api.assign).toHaveBeenCalled();

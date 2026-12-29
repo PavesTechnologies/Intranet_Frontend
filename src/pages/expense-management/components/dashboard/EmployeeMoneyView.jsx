@@ -7,22 +7,21 @@ import {
   CartesianGrid,
   LabelList,
   Legend,
-  Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { ArrowLeft, ArrowRight, BadgeCheck, Building2, Users, X, PiggyBank, Receipt, ReceiptText, ScanLine, ShieldAlert, ShieldCheck, ShieldX, Wallet } from "lucide-react";
+import { ArrowLeft, ArrowRight, BadgeCheck, Building2, CreditCard, FilePlus2, Users, X, PiggyBank, Receipt, ReceiptText, ScanLine, ShieldAlert, ShieldCheck, ShieldX, Wallet } from "lucide-react";
 import MultiSelectFilter from "@/pages/expense-management/components/common/MultiSelectFilter";
 import { employeeMoneyReportApi } from "@/pages/expense-management/pages/reports/reportsApi";
 import { useDepartmentNames } from "@/pages/expense-management/pages/reports/useExpenseSummaryReport";
+import StatCard from "@/components/Cards/StatCard";
 import { CHROME, SERIES, formatMoney } from "./dashboardTheme";
 
 /**
- * Finance's money view: cash advances and expense claims for a period, as four headline figures, one chart with both
- * flows over time, one chart per cost center, a table by department, cost center or employee, and tax & ITC. Pick
+ * Finance's money view: cash advances, direct expenses, supplementary claims and corporate cards for a period (each
+ * rupee in one flow), as headline figures, one chart with every flow over time, one chart per cost center, a table by department, cost center or employee, and tax & ITC. Pick
  * several departments and/or employees to see their combined figures and compare them in the table; pick one employee
  * to see their whole flow. All figures come from GET /xms/reports/employee-money (EmployeeMoneyReportService), in the
  * base currency; combined figures are sums of the rows the backend returns.
@@ -34,9 +33,18 @@ const short = (v) => num(v).toLocaleString("en-IN", { maximumFractionDigits: 0 }
 const pct = (part, whole) => (num(whole) > 0 ? Math.round((num(part) / num(whole)) * 100) : 0);
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-// One color per flow, the same in both charts: advances blue, expenses orange.
+// One color per flow, the same in every chart and table here: advances blue, direct expenses orange,
+// supplementary claims pink, corporate cards green. Each rupee is in exactly one of the four flows.
 const ADVANCE_COLOR = SERIES[0];
 const EXPENSE_COLOR = SERIES[1];
+const SUPP_COLOR = SERIES[4];
+const CARD_COLOR = SERIES[5];
+const FLOW_LEGEND = [["Advances disbursed", ADVANCE_COLOR], ["Direct expenses", EXPENSE_COLOR], ["Supplementary", SUPP_COLOR], ["Corporate cards", CARD_COLOR]];
+
+const EMPTY_SUPP = { count: 0, claimed: 0, inApproval: 0, rejected: 0, approved: 0, setOffAgainstAdvance: 0, paid: 0, due: 0 };
+const EMPTY_CARDS = { requests: 0, requested: 0, approvedLimit: 0, spent: 0, overspend: 0, recovered: 0, overspendOpen: 0 };
+const suppOf = (g) => g?.supplementary || EMPTY_SUPP;
+const cardsOf = (g) => g?.cards || EMPTY_CARDS;
 
 // ---------------------------------------------------------------- period
 
@@ -64,35 +72,42 @@ export function periodRange(key, today = new Date()) {
 
 // ---------------------------------------------------------------- figures
 
-function Kpi({ icon: Icon, label, value, hint, tone }) {
+/** One headline figure, drawn with the intranet's shared dashboard card (the same card as the Financial Dashboard). */
+function Kpi({ icon, label, value, hint, accent }) {
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3" data-money-kpi={label}>
-      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${tone}`}>
-        <Icon size={18} aria-hidden="true" />
-      </span>
-      <div className="min-w-0">
-        <p className="truncate text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</p>
-        <p className="truncate text-base font-bold tabular-nums text-[#0a174e]">{value}</p>
-        {hint && <p className="truncate text-[11px] text-slate-500">{hint}</p>}
-      </div>
+    <div className="min-w-0" data-money-kpi={label}>
+      <StatCard variant="detailed" title={label} value={value} subtitle={hint} icon={icon} accent={accent} textColor="text-slate-900" />
     </div>
   );
 }
 
-/** The four figures that matter for the chosen scope: everyone, the picked departments, or the picked employees. */
+/**
+ * The figures that matter for the chosen scope: everyone, the picked departments, or the picked employees. One tile per
+ * flow (each rupee in one of them), then what was reimbursed and the cost center budget left.
+ */
 function ScopeKpis({ group, budget, budgetLabel, cur }) {
   const a = group.advances;
   const e = group.expenses;
+  const s = suppOf(group);
+  const c = cardsOf(group);
+  const reimbursed = num(e.paid) + num(s.paid);
+  const due = num(e.due) + num(s.due);
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" data-money-kpis>
-      <Kpi icon={Wallet} tone="bg-blue-50 text-blue-600" label="Advances disbursed" value={money(a.paidOut, cur)}
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3" data-money-kpis>
+      <Kpi icon={Wallet} accent={ADVANCE_COLOR} label="Advances disbursed" value={money(a.paidOut, cur)}
         hint={num(a.outstanding) > 0 ? `${short(a.outstanding)} still with employees` : `${plural(a.count, "advance")} · nothing outstanding`} />
-      <Kpi icon={ReceiptText} tone="bg-orange-50 text-orange-600" label="Expenses claimed" value={money(e.claimed, cur)}
-        hint={num(e.inApproval) > 0 ? `${short(e.inApproval)} in approval · ${plural(e.reportCount, "report")}` : plural(e.reportCount, "report")} />
-      <Kpi icon={BadgeCheck} tone="bg-emerald-50 text-emerald-600" label="Amount reimbursed" value={money(e.paid, cur)}
-        hint={num(e.due) > 0 ? `${short(e.due)} approved, still due` : "No dues"} />
-      <Kpi icon={PiggyBank} tone="bg-teal-50 text-teal-600" label={budgetLabel} value={budget ? money(budget.effectiveAvailable, cur) : "No budget set"}
-        hint={budget ? `${pct(budget.used, budget.budget)}% used of ${short(budget.budget)}` : "Set one under Cost Center & Budget"} />
+      <Kpi icon={ReceiptText} accent={EXPENSE_COLOR} label="Direct expenses claimed" value={money(e.claimed, cur)}
+        hint={num(e.inApproval) > 0 ? `${short(e.inApproval)} in approval · ${plural(e.reportCount, "report")}` : `${plural(e.reportCount, "report")} · paid by employees`} />
+      <Kpi icon={FilePlus2} accent={SUPP_COLOR} label="Supplementary claimed" value={money(s.claimed, cur)}
+        hint={num(s.count) > 0 ? `${plural(s.count, "claim")}${num(s.inApproval) > 0 ? ` · ${short(s.inApproval)} in approval` : ""}` : "No supplementary claims"} />
+      <Kpi icon={CreditCard} accent={CARD_COLOR} label="Corporate card spend" value={money(c.spent, cur)}
+        hint={num(c.requests) > 0 || num(c.approvedLimit) > 0
+          ? `${plural(c.requests, "request")} · ${short(c.approvedLimit)} limits${num(c.overspendOpen) > 0 ? ` · ${short(c.overspendOpen)} overspend open` : ""}`
+          : "Own card budget, not the cost center's"} />
+      <Kpi icon={BadgeCheck} accent="#059669" label="Amount reimbursed" value={money(reimbursed, cur)}
+        hint={`${num(s.paid) > 0 ? `incl. ${short(s.paid)} supplementary · ` : ""}${due > 0 ? `${short(due)} approved, still due` : "No dues"}`} />
+      <Kpi icon={PiggyBank} accent="#0d9488" label={budgetLabel} value={budget ? money(budget.effectiveAvailable, cur) : "No budget set"}
+        hint={budget ? `${pct(budget.used, budget.budget)}% used of ${short(budget.budget)} · advances + expenses` : "Set one under Cost Center & Budget"} />
     </div>
   );
 }
@@ -116,11 +131,26 @@ function ChartTooltip({ title, rows }) {
   );
 }
 
-function ChartCard({ title, subtitle, children, ...rest }) {
+/** Chart card: title and subtitle on the left, the legend on the right, then the chart. */
+function ChartCard({ title, subtitle, legend, children, ...rest }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4" {...rest}>
-      <p className="text-sm font-semibold text-[#0a174e]">{title}</p>
-      <p className="mb-3 text-[11px] text-slate-500">{subtitle}</p>
+    <div className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-sm" {...rest}>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0">
+          <p className="text-base font-semibold text-slate-900">{title}</p>
+          <p className="text-xs text-slate-500">{subtitle}</p>
+        </div>
+        {legend && (
+          <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600" aria-label="Legend">
+            {legend.map(([label, color]) => (
+              <li key={label} className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: color }} aria-hidden="true" />
+                {label}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
       {children}
     </div>
   );
@@ -128,23 +158,34 @@ function ChartCard({ title, subtitle, children, ...rest }) {
 
 const STEP_WORD = { DAY: "day", WEEK: "week", MONTH: "month" };
 
-/** Advances paid out and expenses claimed per day, week or month: one chart, two lines. */
+/**
+ * Advances paid out and expenses claimed per day, week or month, as a pair of columns per period. Columns read well
+ * when most periods are empty (a line would sit on zero and spike); the busiest period stands out at once.
+ */
 function FlowChart({ points, cur }) {
-  const data = (points || []).map((p) => ({ ...p, advances: num(p.advancesPaidOut), expenses: num(p.expensesClaimed) }));
+  const data = (points || []).map((p) => ({
+    ...p, advances: num(p.advancesPaidOut), expenses: num(p.expensesClaimed),
+    supplementary: num(p.supplementaryClaimed), cards: num(p.cardSpent),
+  }));
   const step = STEP_WORD[data[0]?.granularity] || "period";
-  const empty = !data.some((p) => p.advances > 0 || p.expenses > 0);
+  const empty = !data.some((p) => p.advances > 0 || p.expenses > 0 || p.supplementary > 0 || p.cards > 0);
   return (
-    <ChartCard title="Cash advances vs expenses" subtitle={`Advances disbursed and expenses claimed per ${step}`} data-money-flow-chart>
+    <ChartCard
+      title="Money out by flow"
+      subtitle={`Advances disbursed, direct expenses, supplementary claims and card spend per ${step}`}
+      legend={FLOW_LEGEND}
+      data-money-flow-chart
+    >
       {empty ? (
-        <p className="flex h-[260px] items-center justify-center text-xs text-slate-400">No advances disbursed or expenses claimed in this period.</p>
+        <p className="flex h-[240px] items-center justify-center rounded-lg bg-slate-50 text-xs text-slate-400">No money moved in this period.</p>
       ) : (
-        <ResponsiveContainer width="100%" height={260}>
-          <LineChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
-            <CartesianGrid vertical={false} stroke={CHROME.grid} />
-            <XAxis dataKey="label" {...axisProps} minTickGap={16} />
-            <YAxis {...axisProps} axisLine={false} width={64} tickFormatter={(v) => formatMoney(v, cur, { compact: true })} />
+        <ResponsiveContainer width="100%" height={240}>
+          <BarChart data={data} margin={{ top: 4, right: 4, left: 0, bottom: 0 }} barGap={2} barCategoryGap="24%">
+            <CartesianGrid vertical={false} stroke="#eef2f7" />
+            <XAxis dataKey="label" tick={{ fill: "#64748b", fontSize: 11 }} tickLine={false} axisLine={{ stroke: "#e2e8f0" }} minTickGap={12} />
+            <YAxis tick={{ fill: "#64748b", fontSize: 11 }} tickLine={false} axisLine={false} width={60} tickFormatter={(v) => formatMoney(v, cur, { compact: true })} />
             <Tooltip
-              cursor={{ stroke: CHROME.axis, strokeDasharray: "3 3" }}
+              cursor={{ fill: "rgba(10,0,130,0.04)" }}
               content={({ active, payload }) => {
                 if (!active || !payload?.length) return null;
                 const p = payload[0].payload;
@@ -153,18 +194,19 @@ function FlowChart({ points, cur }) {
                     title={p.granularity === "WEEK" ? `Week of ${p.label}` : p.label}
                     rows={[
                       ["Advances disbursed", money(p.advances, cur), ADVANCE_COLOR],
-                      ["Expenses claimed", money(p.expenses, cur), EXPENSE_COLOR],
+                      ["Direct expenses", money(p.expenses, cur), EXPENSE_COLOR],
+                      ["Supplementary", money(p.supplementary, cur), SUPP_COLOR],
+                      ["Corporate cards", money(p.cards, cur), CARD_COLOR],
                     ]}
                   />
                 );
               }}
             />
-            <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: "#52514e" }} />
-            <Line type="monotone" dataKey="advances" name="Advances disbursed" stroke={ADVANCE_COLOR} strokeWidth={2}
-              dot={data.length <= 31 ? { r: 3, fill: ADVANCE_COLOR, stroke: CHROME.surface, strokeWidth: 2 } : false} activeDot={{ r: 5 }} />
-            <Line type="monotone" dataKey="expenses" name="Expenses claimed" stroke={EXPENSE_COLOR} strokeWidth={2}
-              dot={data.length <= 31 ? { r: 3, fill: EXPENSE_COLOR, stroke: CHROME.surface, strokeWidth: 2 } : false} activeDot={{ r: 5 }} />
-          </LineChart>
+            <Bar dataKey="advances" name="Advances disbursed" fill={ADVANCE_COLOR} radius={[3, 3, 0, 0]} maxBarSize={14} />
+            <Bar dataKey="expenses" name="Direct expenses" fill={EXPENSE_COLOR} radius={[3, 3, 0, 0]} maxBarSize={14} />
+            <Bar dataKey="supplementary" name="Supplementary" fill={SUPP_COLOR} radius={[3, 3, 0, 0]} maxBarSize={14} />
+            <Bar dataKey="cards" name="Corporate cards" fill={CARD_COLOR} radius={[3, 3, 0, 0]} maxBarSize={14} />
+          </BarChart>
         </ResponsiveContainer>
       )}
     </ChartCard>
@@ -173,49 +215,61 @@ function FlowChart({ points, cur }) {
 
 const MAX_COST_CENTERS = 8;
 
-/** Advances paid out and expenses claimed per cost center (the busiest ones), with the budget left in the tooltip. */
+/**
+ * Advances paid out and expenses claimed per cost center (the busiest first), as a ranked list: the name, a bar for
+ * each flow on one shared scale, the amounts, and how much of the budget is used.
+ */
 function CostCenterChart({ groups, cur }) {
-  const active = groups.filter((g) => num(g.advances.paidOut) > 0 || num(g.expenses.claimed) > 0);
+  const totalOf = (g) => num(g.expenses.claimed) + num(g.advances.paidOut) + num(suppOf(g).claimed) + num(cardsOf(g).spent);
+  const active = groups.filter((g) => totalOf(g) > 0).sort((x, y) => totalOf(y) - totalOf(x));
   const data = active.slice(0, MAX_COST_CENTERS).map((g) => ({
     name: g.name || "No cost center",
-    advances: num(g.advances.paidOut),
-    expenses: num(g.expenses.claimed),
+    flows: [
+      { label: "Advances", value: num(g.advances.paidOut), color: ADVANCE_COLOR, always: true },
+      { label: "Expenses", value: num(g.expenses.claimed), color: EXPENSE_COLOR, always: true },
+      { label: "Supplementary", value: num(suppOf(g).claimed), color: SUPP_COLOR },
+      { label: "Cards", value: num(cardsOf(g).spent), color: CARD_COLOR },
+    ],
     budget: g.budget,
   }));
   const more = active.length - data.length;
+  const scale = Math.max(1, ...data.flatMap((d) => d.flows.map((f) => f.value)));
+  const bar = (v, color) => (
+    <span className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+      <span className="block h-full rounded-full" style={{ width: `${v > 0 ? Math.max(2, (v / scale) * 100) : 0}%`, background: color }} />
+    </span>
+  );
   return (
     <ChartCard
       title="Cost center flows"
-      subtitle={more > 0 ? `The ${data.length} busiest cost centers · ${more} more in the table below` : "Advances disbursed and expenses claimed per cost center"}
+      subtitle={more > 0 ? `The ${data.length} busiest cost centers · ${more} more in the table below` : "Every flow per cost center; the budget covers advances and expenses only"}
+      legend={FLOW_LEGEND}
       data-money-cost-center-chart
     >
       {!data.length ? (
-        <p className="flex h-[260px] items-center justify-center text-xs text-slate-400">No cost center activity in this period.</p>
+        <p className="flex h-[240px] items-center justify-center rounded-lg bg-slate-50 text-xs text-slate-400">No cost center activity in this period.</p>
       ) : (
-        <ResponsiveContainer width="100%" height={Math.max(180, data.length * 44 + 50)}>
-          <BarChart data={data} layout="vertical" margin={{ top: 0, right: 8, left: 4, bottom: 0 }} barGap={2} barCategoryGap="28%">
-            <CartesianGrid horizontal={false} stroke={CHROME.grid} />
-            <XAxis type="number" {...axisProps} tickFormatter={(v) => formatMoney(v, cur, { compact: true })} />
-            <YAxis type="category" dataKey="name" {...axisProps} axisLine={false} width={120}
-              tickFormatter={(v) => (v.length > 16 ? `${v.slice(0, 15)}…` : v)} />
-            <Tooltip
-              cursor={{ fill: "rgba(42,120,214,0.06)" }}
-              content={({ active: on, payload }) => {
-                if (!on || !payload?.length) return null;
-                const p = payload[0].payload;
-                const rows = [
-                  ["Advances disbursed", money(p.advances, cur), ADVANCE_COLOR],
-                  ["Expenses claimed", money(p.expenses, cur), EXPENSE_COLOR],
-                ];
-                if (p.budget) rows.push(["Budget left", `${money(p.budget.effectiveAvailable, cur)} (${pct(p.budget.used, p.budget.budget)}% used)`]);
-                return <ChartTooltip title={p.name} rows={rows} />;
-              }}
-            />
-            <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: "#52514e" }} />
-            <Bar dataKey="advances" name="Advances disbursed" fill={ADVANCE_COLOR} radius={[0, 4, 4, 0]} maxBarSize={14} />
-            <Bar dataKey="expenses" name="Expenses claimed" fill={EXPENSE_COLOR} radius={[0, 4, 4, 0]} maxBarSize={14} />
-          </BarChart>
-        </ResponsiveContainer>
+        <ul className="divide-y divide-slate-100">
+          {data.map((d) => (
+            <li key={d.name} className="py-3 first:pt-0 last:pb-0">
+              <div className="mb-1.5 flex items-baseline justify-between gap-3">
+                <span className="truncate text-[13px] font-semibold text-slate-800" title={d.name}>{d.name}</span>
+                <span className="shrink-0 text-[11px] text-slate-500">
+                  {d.budget ? `${pct(d.budget.used, d.budget.budget)}% of budget used · ${short(d.budget.effectiveAvailable)} left` : "No budget set"}
+                </span>
+              </div>
+              <div className="space-y-1">
+                {d.flows.filter((f) => f.always || f.value > 0).map((f) => (
+                  <div key={f.label} className="flex items-center gap-3" data-cost-center-flow={f.label}>
+                    <span className="w-24 shrink-0 text-[11px] text-slate-500">{f.label}</span>
+                    {bar(f.value, f.color)}
+                    <span className="w-24 shrink-0 text-right text-xs font-semibold tabular-nums text-slate-800">{short(f.value)}</span>
+                  </div>
+                ))}
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
     </ChartCard>
   );
@@ -375,6 +429,8 @@ const STEP = {
 function EmployeeDetail({ group, departmentName, cur, onBack }) {
   const a = group.advances;
   const e = group.expenses;
+  const s = suppOf(group);
+  const c = cardsOf(group);
   const held = num(a.paidOut) + num(a.carriedIn);
   return (
     <div className="space-y-3" data-employee-detail={group.key}>
@@ -417,7 +473,34 @@ function EmployeeDetail({ group, departmentName, cur, onBack }) {
           { label: "Paid", value: e.paid, tone: STEP.done },
           { label: "Due", value: e.due, tone: STEP.owed },
         ]}
-        check={`Approved ${short(e.approved)} = covered by advance ${short(e.coveredByAdvance)} + no payment due ${short(e.noPaymentDue)} + paid ${short(e.paid)} + due ${short(e.due)}`}
+        check={`Approved ${short(e.approved)} = covered by advance ${short(e.coveredByAdvance)} + no payment due ${short(e.noPaymentDue)} + paid ${short(e.paid)} + due ${short(e.due)} · company-card lines are under Corporate cards`}
+      />
+      <Flow
+        title="Supplementary claims"
+        cur={cur}
+        steps={[
+          { label: "Claimed", value: s.claimed, tone: STEP.neutral },
+          { label: "Pending approval", value: s.inApproval, tone: STEP.wait },
+          { label: "Rejected", value: s.rejected, tone: STEP.stop },
+          { label: "Approved", value: s.approved, tone: STEP.info },
+          { label: "Set off against advance", value: s.setOffAgainstAdvance, tone: STEP.advance },
+          { label: "Paid", value: s.paid, tone: STEP.done },
+          { label: "Due", value: s.due, tone: STEP.owed },
+        ]}
+        check={`Approved ${short(s.approved)} = set off ${short(s.setOffAgainstAdvance)} + paid ${short(s.paid)} + due ${short(s.due)} · ${plural(num(s.count), "claim")}`}
+      />
+      <Flow
+        title="Corporate cards (own card budget)"
+        cur={cur}
+        steps={[
+          { label: "Requested", value: c.requested, tone: STEP.neutral },
+          { label: "Limit approved", value: c.approvedLimit, tone: STEP.info },
+          { label: "Spent on card", value: c.spent, tone: STEP.neutral },
+          { label: "Overspend", value: c.overspend, tone: STEP.wait },
+          { label: "Recovered", value: c.recovered, tone: STEP.done },
+          { label: "Overspend open", value: c.overspendOpen, tone: STEP.owed },
+        ]}
+        check={`${plural(num(c.requests), "card request")} · never reimbursed, never set against an advance`}
       />
     </div>
   );
@@ -429,21 +512,25 @@ function EmployeeDetail({ group, departmentName, cur, onBack }) {
 function MoneyTable({ rows, columns, total, onRow, empty, caption }) {
   if (!rows.length) return <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">{empty}</p>;
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200">
+    <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-sm">
       <table className="w-full min-w-[48rem] text-sm">
         <caption className="sr-only">{caption}</caption>
-        <thead className="bg-slate-50 text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">
+        <thead className="bg-gradient-to-r from-blue-900 to-indigo-900 text-xs font-semibold text-white">
           <tr>
             {columns.map((c) => (
-              <th key={c.key} scope="col" className={`whitespace-nowrap px-3 py-2.5 ${c.num ? "text-right" : "text-left"}`}>{c.label}</th>
+              <th key={c.key} scope="col" className={`whitespace-nowrap px-4 py-3 ${c.num ? "text-right" : "text-left"}`}>{c.label}</th>
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
-          {rows.map((r) => (
-            <tr key={r.key} onClick={onRow ? () => onRow(r) : undefined} className={onRow ? "cursor-pointer transition hover:bg-[#0A0082]/[0.03]" : ""}>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr
+              key={r.key}
+              onClick={onRow ? () => onRow(r) : undefined}
+              className={`${i % 2 ? "bg-gray-50" : "bg-white"} ${onRow ? "cursor-pointer transition hover:bg-indigo-50" : ""}`}
+            >
               {columns.map((c) => (
-                <td key={c.key} className={`whitespace-nowrap px-3 py-2.5 ${c.num ? "text-right tabular-nums text-slate-800" : "text-left text-slate-700"}`}>
+                <td key={c.key} className={`whitespace-nowrap px-4 py-2.5 ${c.num ? "text-right tabular-nums text-slate-800" : "text-left text-slate-700"}`}>
                   {c.cell(r)}
                 </td>
               ))}
@@ -451,10 +538,10 @@ function MoneyTable({ rows, columns, total, onRow, empty, caption }) {
           ))}
         </tbody>
         {total && (
-          <tfoot className="border-t-2 border-slate-200 bg-slate-50/70 font-semibold">
+          <tfoot className="border-t-2 border-slate-200 bg-indigo-50/60 font-semibold">
             <tr>
               {columns.map((c, i) => (
-                <td key={c.key} className={`whitespace-nowrap px-3 py-2.5 ${c.num ? "text-right tabular-nums text-[#0a174e]" : "text-left text-[#0a174e]"}`}>
+                <td key={c.key} className={`whitespace-nowrap px-4 py-3 ${c.num ? "text-right tabular-nums text-[#0a174e]" : "text-left text-[#0a174e]"}`}>
                   {i === 0 ? "Total" : c.num && !c.noTotal ? c.cell(total) : ""}
                 </td>
               ))}
@@ -476,6 +563,8 @@ export function sumGroups(groups) {
     advances: add(groups.map((g) => g.advances)),
     expenses: add(groups.map((g) => g.expenses)),
     tax: add(groups.map((g) => g.tax || {})),
+    supplementary: add(groups.map(suppOf)),
+    cards: add(groups.map(cardsOf)),
     budget: budgets.length ? add(budgets) : null,
   };
 }
@@ -563,9 +652,12 @@ export default function EmployeeMoneyView() {
   const moneyCols = [
     { key: "paidOut", label: "Advances disbursed", num: true, cell: (g) => short(g.advances.paidOut) },
     { key: "outstanding", label: "Outstanding", num: true, cell: (g) => short(g.advances.outstanding) },
-    { key: "claimed", label: "Claimed", num: true, cell: (g) => short(g.expenses.claimed) },
-    { key: "paid", label: "Paid", num: true, cell: (g) => short(g.expenses.paid) },
-    { key: "due", label: "Due", num: true, cell: (g) => short(g.expenses.due) },
+    { key: "claimed", label: "Expenses claimed", num: true, cell: (g) => short(g.expenses.claimed) },
+    { key: "supp", label: "Supplementary", num: true, cell: (g) => short(suppOf(g).claimed) },
+    // Paid and due cover direct expenses and supplementary claims (both reimbursed to the employee).
+    { key: "paid", label: "Paid", num: true, cell: (g) => short(num(g.expenses.paid) + num(suppOf(g).paid)) },
+    { key: "due", label: "Due", num: true, cell: (g) => short(num(g.expenses.due) + num(suppOf(g).due)) },
+    { key: "cards", label: "Card spend", num: true, cell: (g) => short(cardsOf(g).spent) },
   ];
   const budgetCol = { key: "budget", label: "Budget left", num: true, noTotal: true, cell: (g) => <BudgetCell budget={g.budget} /> };
   const table = {
@@ -604,7 +696,7 @@ export default function EmployeeMoneyView() {
       total: employees.length ? sumGroups(employees) : null,
       onRow: (g) => setPicked([g.key]),
       hint: "Click an employee to see their whole flow, or pick several above to compare",
-      empty: "No employee has an advance or a claim in this period.",
+      empty: "No employee has an advance, a claim or card spend in this period.",
     },
   };
   const tabs = chosen.length ? TABS.filter((t) => t.key === "employees") : departments.length === 1 ? TABS.filter((t) => t.key !== "departments") : TABS;
@@ -704,10 +796,12 @@ export default function EmployeeMoneyView() {
               <MoneyTable caption={`Account summary by ${shownTab}`} rows={t.rows} columns={t.columns} total={t.total} onRow={t.onRow} empty={t.empty} />
             </div>
           )}
-          <TaxSection tax={scope.tax} claimed={scope.expenses.claimed} timeline={report.timeline} review={report.taxReview} cur={cur} />
+          <TaxSection tax={scope.tax} claimed={num(scope.expenses.claimed) + num(suppOf(scope).claimed) + num(cardsOf(scope).spent)} timeline={report.timeline} review={report.taxReview} cur={cur} />
 
           <p className="text-[11px] text-slate-400">
-            Amounts in {cur}. Advances by request date (disbursed on the chart by disbursement date), reports by submit date; budget for fiscal year {report.fiscalYear || "—"}.
+            Amounts in {cur}. Each rupee is in one flow: advances, direct expenses (paid by the employee), supplementary claims or
+            corporate cards (company-card lines and card requests). Advances by request date (disbursed on the chart by disbursement date),
+            reports and claims by submit date; cost center budget for fiscal year {report.fiscalYear || "—"} (advances and expenses only).
           </p>
         </>
       )}

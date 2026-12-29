@@ -238,64 +238,70 @@ export const XMS_SUBMENU = [
     label: "Expenses",
     to: "/expense-management/expenses/my",
     allowedRoles: [...XMS_EMPLOYEE, ...XMS_MANAGER],
-    // No "Create Expense" entry: My Expenses has its own create button. Employees therefore see a
-    // single child, which collapses to a plain "Expenses" link; managers keep the submenu.
-    collapseSingleChild: true,
+    // Always a submenu, so everyone sees where their own claims are and how to raise a new one.
     children: [
       { label: "My Expenses",     to: "/expense-management/expenses/my" },
+      { label: "New Expense",     to: "/expense-management/expenses/create" },
       { label: "Supplementary Claims", to: "/expense-management/expenses/supplementary", hiddenForRoles: XMS_FINANCE_ROLES },
       { label: "Supplementary Review", to: "/expense-management/manager/supplementary-claims", allowedRoles: XMS_MANAGER },
       { label: "All Expenses",    to: "/expense-management/expenses/all",     allowedRoles: [ROLES.MANAGER, ROLES.REPORTING_MANAGER] },
       { label: "Expense Reports", to: "/expense-management/expenses/reports", allowedRoles: XMS_MANAGER },
     ],
   },
-  // Cash advance pages are top-level entries of their own, outside the Expenses group.
+  // Related pages are grouped so the menu stays short. A group that shows a role only one page collapses to a plain
+  // link to it (collapseSingleChild), e.g. an employee's "Ledger" is just My Ledger.
   {
-    label: "Request Advance",
-    to: "/expense-management/cash-advance/request",
-    allowedRoles: XMS_EVERYONE,
-  },
-  {
-    label: "My Advances",
+    label: "Cash Advances",
     to: "/expense-management/cash-advance/my",
     allowedRoles: XMS_EVERYONE,
+    children: [
+      { label: "Request Advance", to: "/expense-management/cash-advance/request" },
+      { label: "My Advances",     to: "/expense-management/cash-advance/my" },
+      { label: "Settlement",      to: "/expense-management/cash-advance/settlement" },
+    ],
   },
   {
-    label: "My Ledger",
+    label: "Ledger",
     to: "/expense-management/ledger/my",
     allowedRoles: XMS_EVERYONE,
+    collapseSingleChild: true,
+    children: [
+      { label: "My Ledger", to: "/expense-management/ledger/my" },
+      // Every employee's money in and out, and who processed each payment (FinanceLedgerController).
+      { label: "Team Ledger", to: "/expense-management/ledger/team", allowedRoles: [...XMS_FINANCE_ROLES, ...ADMIN_ROLES] },
+    ],
   },
   {
-    // Every employee's money in and out, and who processed each payment (FinanceLedgerController).
-    label: "Team Ledger",
-    to: "/expense-management/ledger/team",
-    allowedRoles: [...XMS_FINANCE_ROLES, ...ADMIN_ROLES],
-  },
-  {
-    label: "Settlement",
-    to: "/expense-management/cash-advance/settlement",
-    allowedRoles: XMS_EVERYONE,
-  },
-  {
-    // One page for everyone: Admin/Finance manage and assign cards, Finance Executive views them,
-    // managers see their team's cards, and every employee sees "My cards".
+    // Company cards are their own flow, separate from cash advances. "My Cards" is one page for everyone (Admin/Finance
+    // manage and assign cards, Finance Executive views them, managers see their team's cards, every employee sees
+    // their cards and card requests). Cards are requested only from "Request a Card"; Finance recovers overspend
+    // in "Card Settlement".
     label: "Corporate Cards",
     to: "/expense-management/corporate-cards",
     allowedRoles: XMS_EVERYONE,
+    children: [
+      // Exact match, so it is not highlighted as well on /corporate-cards/request and /corporate-cards/settlement.
+      { label: "My Cards",        to: "/expense-management/corporate-cards", end: true },
+      { label: "Request a Card",  to: "/expense-management/corporate-cards/request" },
+      { label: "Card Settlement", to: "/expense-management/corporate-cards/settlement", allowedRoles: [...XMS_FINANCE_ROLES, ...ADMIN_ROLES] },
+    ],
   },
   {
-    // One page: verify, queried, and verified reports with their AP payment status.
+    // Finance's own work. Each page keeps its own role gate; the group shows whichever of them the user may open.
     label: "Finance",
     to: "/expense-management/finance",
-    allowedRoles: XMS_FINANCE_VERIFICATION,
-    // Exact match, so "Finance" is not highlighted as well on its sub-pages (e.g. /finance/supplementary-claims).
-    end: true,
-  },
-  {
-    // Input tax credit on employee expenses, ready for the GST return (pages/reports/ItcRegisterPage.jsx).
-    label: "ITC Register",
-    to: "/expense-management/finance/itc-register",
-    allowedRoles: [...XMS_FINANCE_ROLES, ...ADMIN_ROLES],
+    allowedRoles: [...XMS_FINANCE_VERIFICATION, ...XMS_FINANCE_ROLES, ...ADMIN_ROLES],
+    collapseSingleChild: true,
+    children: [
+      // One page: verify, queried, and verified reports with their AP payment status. Exact match, so it is not
+      // highlighted as well on its sub-pages (e.g. /finance/itc-register).
+      { label: "Finance Verification", to: "/expense-management/finance", allowedRoles: XMS_FINANCE_VERIFICATION, end: true },
+      // Input tax credit on employee expenses, ready for the GST return (pages/reports/ItcRegisterPage.jsx).
+      { label: "ITC Register", to: "/expense-management/finance/itc-register", allowedRoles: [...XMS_FINANCE_ROLES, ...ADMIN_ROLES] },
+      // The invoice-handoff queue + history. The backend only accepts FINANCE_EXECUTIVE
+      // (InvoiceHandoffQueueController), so the generic Finance role would 403 on every action.
+      { label: "Client Billing", to: "/expense-management/client-billing", allowedRoles: XMS_FINANCE_VERIFICATION },
+    ],
   },
   {
     // AP_EXECUTIVE-only (matches ApPaymentController's own @PreAuthorize("hasRole('AP_EXECUTIVE')")
@@ -304,13 +310,6 @@ export const XMS_SUBMENU = [
     label: "AP Payments",
     to: "/expense-management/ap-payments/queue",
     allowedRoles: [AP_ROLES.AP_EXECUTIVE],
-  },
-  {
-    // One page: the invoice-handoff queue + history. The backend only accepts FINANCE_EXECUTIVE
-    // (InvoiceHandoffQueueController), so the generic Finance role would 403 on every action.
-    label: "Client Billing",
-    to: "/expense-management/client-billing",
-    allowedRoles: XMS_FINANCE_VERIFICATION,
   },
   {
     label: "Masters",

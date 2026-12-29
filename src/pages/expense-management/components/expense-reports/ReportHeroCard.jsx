@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { BadgeCheck, Briefcase, CalendarDays, Check, Copy, FilePen, FileText, Landmark, Plane, ShieldCheck, UserCheck, XCircle } from "lucide-react";
-import { JOURNEY_STEPS, TONE_CLASSES, reportJourney } from "./reportJourney";
+import { BadgeCheck, Briefcase, CalendarDays, Check, Copy, FilePen, FilePlus2, FileText, Landmark, Plane, ShieldCheck, UserCheck, XCircle } from "lucide-react";
+import { JOURNEY_STEPS, reportJourney } from "./reportJourney";
+import { supplementaryMilestone } from "@/pages/expense-management/pages/supplementary/reportSupplementary";
 
 // The top of an expense report: what it is, where it is now in plain words, how much it is for, and the five steps
 // every report goes through with the date each one happened. Status words come from reportJourney, the same helper
@@ -36,20 +37,32 @@ const ACCENT = {
 
 function Fact({ icon: Icon, label, value }) {
   return (
-    <div className="flex min-w-0 items-start gap-2.5">
-      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0A0082]/[0.06] text-[#0A0082]">
+    <div className="flex min-w-0 items-center gap-2.5">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#0A0082]/[0.06] text-[#0A0082]">
         <Icon size={15} aria-hidden="true" />
       </span>
       <div className="min-w-0">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
-        <p className="mt-0.5 break-words text-sm font-medium text-[#0a174e]">{value || "—"}</p>
+        <p className="text-[11px] font-semibold uppercase leading-4 tracking-wide text-slate-400">{label}</p>
+        <p className="mt-0.5 truncate text-sm font-medium leading-5 text-[#0a174e]" title={typeof value === "string" ? value : undefined}>
+          {value || "—"}
+        </p>
       </div>
     </div>
   );
 }
 
-/** Five steps, done / current / to come, each with the date it happened when the report carries one. */
-function Tracker({ journey, report }) {
+/** "22 Dec 2026" for a one-day trip, else "12 Dec 2026 – 14 Dec 2026"; null when neither date is set. */
+function dateRange(from, to) {
+  const a = from ? fmtDate(from) : "";
+  const b = to ? fmtDate(to) : "";
+  if (!a && !b) return null;
+  if (!a || !b || a === b) return a || b;
+  return `${a} – ${b}`;
+}
+
+/** Five steps, done / current / to come, each with the date it happened when the report carries one; plus a sixth,
+ *  "Supplementary", when late bills were claimed on the report. */
+function Tracker({ journey, report, supplementary = null }) {
   const paidOn = report.paymentConfirmation?.paymentDate || report.paymentConfirmation?.confirmedAt;
   // Dates the report response carries for each step; Finance's own date is not on the report, so approval covers it.
   const dates = [report.createdAt, report.submittedAt, report.approvedAt, report.approvedAt, paidOn || report.closedAt];
@@ -57,7 +70,7 @@ function Tracker({ journey, report }) {
   const finished = current === JOURNEY_STEPS.length - 1;
 
   return (
-    <ol className="grid grid-cols-5 gap-1" data-report-tracker aria-label="Report progress">
+    <ol className={`grid gap-1 ${supplementary ? "grid-cols-6" : "grid-cols-5"}`} data-report-tracker aria-label="Report progress">
       {JOURNEY_STEPS.map((label, i) => {
         const Icon = STEP_ICONS[i];
         const done = i < current || (finished && i === current);
@@ -66,10 +79,12 @@ function Tracker({ journey, report }) {
         const date = done || isCurrent ? fmtDate(dates[i]) : null;
         return (
           <li key={label} data-step={label} aria-current={isCurrent ? "step" : undefined} className="relative flex flex-col items-center text-center">
-            {i < JOURNEY_STEPS.length - 1 && (
+            {(i < JOURNEY_STEPS.length - 1 || supplementary) && (
               <span
                 aria-hidden="true"
-                className={`absolute left-1/2 top-[18px] h-0.5 w-full ${i < current ? "bg-emerald-400" : "bg-slate-200"}`}
+                className={`absolute left-1/2 top-[18px] h-0.5 w-full ${
+                  i === JOURNEY_STEPS.length - 1 ? (finished ? "bg-violet-300" : "bg-slate-200")
+                    : i < current || (finished && i === current) ? "bg-emerald-400" : "bg-slate-200"}`}
               />
             )}
             <span
@@ -92,19 +107,43 @@ function Tracker({ journey, report }) {
           </li>
         );
       })}
+      {supplementary && <SupplementaryStep step={supplementary} />}
     </ol>
   );
 }
 
-export default function ReportHeroCard({ report, statusPill, actions, deadline, children }) {
+/** The milestone after Done: where the report's supplementary (late-bill) claims are. */
+function SupplementaryStep({ step }) {
+  const done = step.state === "done";
+  const stopped = step.state === "stopped";
+  const date = fmtDate(step.date);
+  return (
+    <li data-step="Supplementary" data-supplementary-state={step.state} aria-current={step.state === "current" ? "step" : undefined}
+      className="relative flex flex-col items-center text-center">
+      <span
+        className={`relative z-10 flex h-9 w-9 items-center justify-center rounded-full ring-4 ring-white ${
+          stopped ? "bg-rose-500 text-white" : done ? "bg-violet-500 text-white" : "bg-violet-600 text-white shadow-[0_0_0_4px_rgba(124,58,237,0.15)]"
+        }`}
+      >
+        {stopped ? <XCircle size={16} aria-hidden="true" /> : done ? <Check size={16} aria-hidden="true" /> : <FilePlus2 size={16} aria-hidden="true" />}
+      </span>
+      <p className="mt-2 text-xs font-semibold text-violet-800">Supplementary</p>
+      <p className={`text-[11px] ${stopped ? "text-rose-600" : "font-medium text-violet-700"}`}>{step.caption}</p>
+      {date && <p className="mt-0.5 text-[11px] font-medium tabular-nums text-violet-700">{date}</p>}
+    </li>
+  );
+}
+
+/** nextStep — optional wording for what happens next (e.g. "With your Reporting Manager"); defaults to the journey hint. */
+export default function ReportHeroCard({ report, statusPill, nextStep, actions, deadline, supplementaryClaims = [], children }) {
   const [copied, setCopied] = useState(false);
   const journey = reportJourney(report);
   const currency = report.baseCurrencyCode || report.currencyCode;
   const trip =
     report.tripStartDate || report.tripEndDate
-      ? [fmtDate(report.tripStartDate), fmtDate(report.tripEndDate)].filter(Boolean).join(" – ")
+      ? dateRange(report.tripStartDate, report.tripEndDate)
       : report.reportingPeriodStart
-        ? [fmtDate(report.reportingPeriodStart), fmtDate(report.reportingPeriodEnd)].filter(Boolean).join(" – ")
+        ? dateRange(report.reportingPeriodStart, report.reportingPeriodEnd)
         : null;
 
   const copyNumber = async () => {
@@ -131,19 +170,23 @@ export default function ReportHeroCard({ report, statusPill, actions, deadline, 
               <h1 className="text-2xl font-bold tracking-tight text-[#0a174e]">{report.title}</h1>
               {statusPill}
             </div>
-            <button
-              type="button"
-              onClick={copyNumber}
-              title="Copy report number"
-              className="mt-1 inline-flex items-center gap-1.5 rounded-md font-mono text-xs text-slate-500 transition hover:text-[#0A0082]"
-            >
-              {report.reportNumber}
-              {copied ? <Check size={12} className="text-emerald-600" aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-            </button>
-
-            <div className={`mt-3 inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl border px-3 py-2 text-sm ${TONE_CLASSES[journey.tone] || TONE_CLASSES.neutral}`} data-journey-label>
-              <span className="font-semibold">{journey.label}</span>
-              {journey.hint && <span className="text-xs opacity-80">· {journey.hint}</span>}
+            {/* Report number, then one line on what happens next (the pill above already names the status). */}
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+              <button
+                type="button"
+                onClick={copyNumber}
+                title="Copy report number"
+                className="inline-flex items-center gap-1.5 rounded-md font-mono transition hover:text-[#0A0082]"
+              >
+                {report.reportNumber}
+                {copied ? <Check size={12} className="text-emerald-600" aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+              </button>
+              {(nextStep || journey.hint) && (
+                <>
+                  <span aria-hidden="true" className="text-slate-300">•</span>
+                  <span data-journey-label>{nextStep || journey.hint}</span>
+                </>
+              )}
             </div>
             {deadline}
           </div>
@@ -176,7 +219,7 @@ export default function ReportHeroCard({ report, statusPill, actions, deadline, 
         </div>
 
         <div className="mt-6 rounded-2xl bg-slate-50/80 px-2 py-4 sm:px-4">
-          <Tracker journey={journey} report={report} />
+          <Tracker journey={journey} report={report} supplementary={supplementaryMilestone(supplementaryClaims)} />
         </div>
       </div>
     </section>

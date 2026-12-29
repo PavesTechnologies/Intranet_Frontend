@@ -36,13 +36,14 @@ import { corporateCardApi } from "@/pages/expense-management/api/corporateCardAp
 import { showStatusToast } from "@/components/toastfy/toast";
 
 const SINDHU = "5100014";
+// A company card request (CCR-...): its card is issued against the request, never linked to a cash advance.
 const request = {
-  kind: "CASH_ADVANCE",
-  requestId: "adv-1",
-  tripId: "adv-1",
+  kind: "CARD_REQUEST",
+  requestId: "ccr-1",
+  tripId: "ccr-1",
   employeeId: SINDHU,
   employeeName: "Sindhu Yanala",
-  title: "ADV-2026-2027-6E3D3F46 (visit the visit)",
+  title: "CCR-2026-0007 · visit the visit",
   startDate: "2026-12-09",
   endDate: "2026-12-09",
   note: null,
@@ -100,7 +101,7 @@ describe("Corporate Cards: assigning from a card request", () => {
     await user.click(within(dialog).getByRole("button", { name: "Issue card" }));
 
     await waitFor(() => expect(corporateCardApi.assign).toHaveBeenCalledWith("card-ttk", expect.objectContaining({
-      employeeId: SINDHU, tripCashAdvanceId: "adv-1", tripReportId: null,
+      employeeId: SINDHU, cardRequestId: "ccr-1", tripReportId: null,
       assignedFrom: "2026-12-09", expectedReturnDate: "2026-12-09",
     })));
     expect(corporateCardApi.unassign).not.toHaveBeenCalled();
@@ -173,13 +174,13 @@ describe("Corporate Cards: assigning from a card request", () => {
   });
 
   it("opens the dialog straight from a notification link", async () => {
-    renderPage(`/expense-management/corporate-cards?cardRequestFor=${SINDHU}&tripType=CASH_ADVANCE&tripId=adv-1`);
+    renderPage(`/expense-management/corporate-cards?cardRequestFor=${SINDHU}&tripType=CARD_REQUEST&tripId=ccr-1`);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Issue a card to Sindhu Yanala")).toBeInTheDocument();
   });
 
   it("tells Finance when a linked request is no longer waiting", async () => {
-    renderPage(`/expense-management/corporate-cards?cardRequestFor=${SINDHU}&tripType=CASH_ADVANCE&tripId=other`);
+    renderPage(`/expense-management/corporate-cards?cardRequestFor=${SINDHU}&tripType=CARD_REQUEST&tripId=other`);
     await waitFor(() => expect(showStatusToast).toHaveBeenCalledWith(expect.stringMatching(/no longer waiting/), "info", expect.anything()));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

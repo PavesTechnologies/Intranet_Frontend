@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, ArrowLeft, DollarSign, Send } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, DollarSign, Send, XCircle } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import Button from "@/components/Button/Button";
 import LoadingSpinner from "@/components/LoadingSpinner";
@@ -13,10 +13,6 @@ import SettleBalancePanel from "@/pages/expense-management/pages/cash-advance/co
 import MoneyMovements from "@/pages/expense-management/pages/cash-advance/components/MoneyMovements";
 import { SETTLEMENT_LOCK, useSettlementLock } from "@/pages/expense-management/pages/cash-advance/components/settlementLock";
 import CashAdvanceWorkflowStepper from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceWorkflowStepper";
-import RequestCardForTrip from "@/pages/expense-management/components/expense-reports/RequestCardForTrip";
-import TripCardRequestPanel from "@/pages/expense-management/components/expense-reports/TripCardRequestPanel";
-import AdvanceCardSummary from "@/pages/expense-management/pages/cash-advance/components/AdvanceCardSummary";
-import { corporateCardApi } from "@/pages/expense-management/api/corporateCardApi";
 import CashAdvanceAdjustmentCard from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceAdjustmentCard";
 import CashAdvanceApprovalPanel from "@/pages/expense-management/pages/cash-advance/components/CashAdvanceApprovalPanel";
 import DecisionNotice from "@/pages/expense-management/pages/cash-advance/components/DecisionNotice";
@@ -83,11 +79,6 @@ export default function CashAdvanceDetailPage() {
   ];
 
   const [advance, setAdvance] = useState(null);
-  // Company-card request status for this advance, reported by the header's RequestCardForTrip.
-  const [cardStatus, setCardStatus] = useState(null);
-  // The same card story, read-only, for everyone who can open the advance (manager and Finance too). Null when no
-  // card was asked for or given, so the card sections stay hidden.
-  const [cardHistory, setCardHistory] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [settlement, setSettlement] = useState(null);
   // A carry-forward the employee has chosen: shown in Money Movement at once, before it moves to the next advance.
@@ -114,18 +105,6 @@ export default function CashAdvanceDetailPage() {
       .catch(() => {
         if (!cancelled) setSalaryDeducted(0);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [advance?.advanceId, advanceId]);
-  useEffect(() => {
-    const id = advance?.advanceId || advanceId;
-    if (!id) return undefined;
-    let cancelled = false;
-    corporateCardApi
-      .advanceCardHistory(id)
-      .then((data) => !cancelled && setCardHistory(data?.progress ? data : null))
-      .catch(() => !cancelled && setCardHistory(null));
     return () => {
       cancelled = true;
     };
@@ -214,10 +193,6 @@ export default function CashAdvanceDetailPage() {
   const verifiedExpenses = settlement?.totalAdjustedAmount ?? advance.verifiedExpenseAmount ?? 0;
   const outstanding = settlement?.outstandingBalance ?? advance.outstandingBalance ?? 0;
   const closedWithBalance = status === "CLOSED" && Number(outstanding) > 0;
-  // The employee's own view of their advance (the card panel then speaks to them).
-  const isOwnView = !isApprovalView && !isSettlementView && !!user?.employeeId && user.employeeId === advance.employeeId;
-  // The owner's live request status (updated when they send a request) wins; otherwise the read-only history.
-  const shownCardStatus = isOwnView && cardStatus?.progress ? cardStatus : cardHistory;
 
   // Statuses in which the backend accepts a repayment (matches CashAdvanceServiceImpl.repay)
   const repayableStatuses = [
@@ -263,10 +238,6 @@ export default function CashAdvanceDetailPage() {
         </div>
 
         <div className="flex shrink-0 flex-wrap gap-2">
-          {/* Only on the owner's own view; the server also refuses anyone else */}
-          {!isApprovalView && !isSettlementView && !!user?.employeeId && user.employeeId === advance.employeeId && (
-            <RequestCardForTrip tripType="CASH_ADVANCE" tripId={advance.advanceId || advanceId} onStatus={setCardStatus} />
-          )}
           <Button variant="outline" onClick={() => navigate(backPath)} className="shrink-0 text-xs">
             <ArrowLeft size={13} className="mr-1.5" /> {backLabel}
           </Button>
@@ -307,8 +278,6 @@ export default function CashAdvanceDetailPage() {
               )}
             </dl>
           </section>
-
-          <TripCardRequestPanel status={shownCardStatus} viewer={isOwnView ? "owner" : "reviewer"} />
 
           {/* 7-Stage Workflow Lifecycle Stepper */}
           <CashAdvanceWorkflowStepper
@@ -451,7 +420,6 @@ export default function CashAdvanceDetailPage() {
                 carryLock.reload();
               }}
               linkedReports={utilization?.linkedReports}
-              salaryOnly={Boolean(cardHistory)}
             />
           )}
 
@@ -475,12 +443,36 @@ export default function CashAdvanceDetailPage() {
               </Button>
             </div>
           )}
+          {/* Approver: decide here, after checking the request above. The decision dialog (with its balance checks)
+              opens on the approvals list. */}
+          {isApprovalView && canApproveAdvance(advance, user, hasRole) && (
+            <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
+              <p className="text-xs text-gray-500">Checked the request? Decide it here.</p>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="danger"
+                  size="small"
+                  className="whitespace-nowrap"
+                  onClick={() => navigate(`${APPROVALS_PATH}?decide=${encodeURIComponent(advance.advanceId || advance.id || advanceId)}&action=reject`)}
+                >
+                  <XCircle size={14} className="mr-1" /> Reject
+                </Button>
+                <Button
+                  variant="success"
+                  size="small"
+                  className="whitespace-nowrap"
+                  onClick={() => navigate(`${APPROVALS_PATH}?decide=${encodeURIComponent(advance.advanceId || advance.id || advanceId)}&action=approve`)}
+                >
+                  <CheckCircle2 size={14} className="mr-1" /> Approve
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Right: the money, as a short statement */}
         <div className="lg:sticky lg:top-4 lg:self-start">
           <AdvanceMoneySummary advance={advance} figures={figuresForAdvance(advance, utilization, salaryDeducted)} />
-          <AdvanceCardSummary status={shownCardStatus} />
         </div>
       </div>
     </div>
