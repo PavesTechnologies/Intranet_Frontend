@@ -159,6 +159,26 @@ const frequencyCode = (option) =>
     .toUpperCase()
     .replace(/[\s-]+/g, "_");
 
+// The One-Time record is master data an admin types in, so its name is only
+// ever *roughly* "One-Time": "One Time", "Onetime", "One-Time Billing" and
+// "One Time (Lump Sum)" all occur in practice and all used to fail an exact
+// `frequencyCode(option) === "ONE_TIME"` comparison. That mattered most for
+// Milestone Plan, which auto-selects One-Time instead of showing the picker:
+// when the match failed, nothing was selected, billingFrequencyId stayed empty
+// and Next reported "Billing Frequency" missing even though the read-only
+// field on screen said "One-Time". Match the leading One/Time token pair
+// instead, and treat a zero duration (a non-recurring cadence) as One-Time too.
+const isOneTimeFrequencyOption = (option) => {
+  if (!option) return false;
+  if (/^ONE_?TIME(_|$)/.test(frequencyCode(option))) return true;
+  const durationValue = Number(option.durationValue);
+  return option.durationValue !== null &&
+    option.durationValue !== undefined &&
+    option.durationValue !== "" &&
+    Number.isFinite(durationValue) &&
+    durationValue === 0;
+};
+
 function getBillingFrequencyOptions(billingType, frequencies = []) {
   if (billingType === "RECURRING") {
     // Recurring supports every active cadence the backend returns (Monthly,
@@ -166,7 +186,7 @@ function getBillingFrequencyOptions(billingType, frequencies = []) {
     // One-Time is excluded, since that's a single lump sum with no recurring
     // schedule and only ever applies to Fixed Price.
     return sortByOrder(
-      frequencies.filter((option) => frequencyCode(option) !== "ONE_TIME"),
+      frequencies.filter((option) => !isOneTimeFrequencyOption(option)),
       BILLING_FREQUENCY_ORDER,
       frequencyCode,
     );
@@ -181,7 +201,7 @@ function getBillingFrequencyOptions(billingType, frequencies = []) {
   // interactively for it (see the Billing Frequency render block below), but
   // this keeps frequencyOptions consistent in case anything else reads it.
   if (billingType === "MILESTONE_PLAN") {
-    return frequencies.filter((option) => frequencyCode(option) === "ONE_TIME");
+    return frequencies.filter((option) => isOneTimeFrequencyOption(option));
   }
 
   // One-Time and Half-Yearly only make sense against Fixed Price/Recurring, so
@@ -189,7 +209,9 @@ function getBillingFrequencyOptions(billingType, frequencies = []) {
   // data does.
   return sortByOrder(
     frequencies.filter(
-      (option) => !["ONE_TIME", "HALF_YEARLY"].includes(frequencyCode(option)),
+      (option) =>
+        !isOneTimeFrequencyOption(option) &&
+        frequencyCode(option) !== "HALF_YEARLY",
     ),
     BILLING_FREQUENCY_ORDER,
     frequencyCode,
@@ -5991,7 +6013,7 @@ function RecurringBillingForm({
                       value={renewalBillingFrequencyId}
                       onChange={(e) => setRenewalBillingFrequencyId(e.target.value)}
                       options={billingFrequencyOptions
-                        .filter((option) => frequencyCode(option) !== "ONE_TIME")
+                        .filter((option) => !isOneTimeFrequencyOption(option))
                         .map((option) => ({ value: option.billingFrequencyId, label: option.label }))}
                     />
                   </>
@@ -6157,6 +6179,16 @@ export default function BillingConfigurationStep({
   // billed on each entry's own date, not a single system-derived one, so the
   // Billing Frequency field relabels itself to "Billing Schedule" for it.
   const milestonePlanIsInstallments = (value.milestonePlan?.paymentStructure || "FULL_PAYMENT") === "INSTALLMENTS";
+  // Resolved once here and reused by both the auto-select effect below and the
+  // read-only field it feeds, so the two can never disagree about whether a
+  // One-Time frequency actually exists in master data.
+  const oneTimeFrequencyOption = activeBillingFrequencyOptions.find((option) =>
+    isOneTimeFrequencyOption(option),
+  );
+  const oneTimeFrequencyMissing =
+    !loadingBillingData &&
+    activeBillingFrequencyOptions.length > 0 &&
+    !oneTimeFrequencyOption;
   // Product/Application/Service billing has no project, so T&M/Fixed
   // Price/Milestone (all project-scoped) never apply — only Recurring does.
   // Fixed Price is also hidden from the picker for every other context — it is
@@ -6191,9 +6223,7 @@ export default function BillingConfigurationStep({
   // existing loaded configuration, not just a fresh pill selection.
   useEffect(() => {
     if (billingType !== "MILESTONE_PLAN") return;
-    const oneTimeFrequency = activeBillingFrequencyOptions.find(
-      (option) => frequencyCode(option) === "ONE_TIME",
-    );
+    const oneTimeFrequency = oneTimeFrequencyOption;
     if (!oneTimeFrequency) return;
     const oneTimeId = oneTimeFrequency.billingFrequencyId || oneTimeFrequency.id;
     if (!oneTimeId || String(billingFrequencyId) === String(oneTimeId)) return;
@@ -6203,7 +6233,7 @@ export default function BillingConfigurationStep({
       billingFrequencyName: oneTimeFrequency.label || oneTimeFrequency.billingFrequencyName || "One-Time",
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [billingType, activeBillingFrequencyOptions, billingFrequencyId]);
+  }, [billingType, oneTimeFrequencyOption, billingFrequencyId]);
 
   const handleBillingTypeChange = (nextId) => {
     const selectedOption = activeBillingTypeOptions.find(
@@ -6415,13 +6445,29 @@ export default function BillingConfigurationStep({
             <div>
               <ReadOnlyField
                 label=""
-                value={milestonePlanIsInstallments ? "Custom Payment Dates" : value.billingFrequencyName || "One-Time"}
+                value={
+                  milestonePlanIsInstallments
+                    ? "Custom Payment Dates"
+                    : value.billingFrequencyName ||
+                      (oneTimeFrequencyMissing ? "Not available" : "One-Time")
+                }
               />
-              <p className="mt-1 text-xs text-slate-400">
-                {milestonePlanIsInstallments
-                  ? "Each installment carries its own billing date, set individually in the Milestone Plan below."
-                  : "Milestone Plan billing is driven by the payment date, not a recurring frequency."}
-              </p>
+              {/* Never claim "One-Time" when no such frequency could actually be
+                  selected — that mismatch is what made Next's "Billing Frequency"
+                  warning look like it came out of nowhere. */}
+              {oneTimeFrequencyMissing && !value.billingFrequencyId ? (
+                <p className="mt-1 text-xs text-red-600">
+                  No One-Time billing frequency exists in master data, so this
+                  configuration cannot be saved yet. Add one under Master Data →
+                  Billing Frequency.
+                </p>
+              ) : (
+                <p className="mt-1 text-xs text-slate-400">
+                  {milestonePlanIsInstallments
+                    ? "Each installment carries its own billing date, set individually in the Milestone Plan below."
+                    : "Milestone Plan billing is driven by the payment date, not a recurring frequency."}
+                </p>
+              )}
             </div>
           ) : (
             <PillSelectGroup

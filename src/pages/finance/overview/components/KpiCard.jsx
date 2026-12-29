@@ -32,9 +32,10 @@ export default function KpiCard({ title, value, icon, accent = "#0A0082", change
   );
 }
 
-/** The KPI cards: five across on wide screens; an odd last card spans the row on narrow ones. */
+/** The KPI cards: four or five across on wide screens; an odd last card spans the row on narrow ones. */
 export function KpiGrid({ children, count }) {
-  const cols = count === 5 ? "lg:grid-cols-5" : count > 6 ? "xl:grid-cols-4" : "lg:grid-cols-3";
+  const cols =
+    count === 5 ? "lg:grid-cols-5" : count === 4 ? "lg:grid-cols-4" : count > 6 ? "xl:grid-cols-4" : "lg:grid-cols-3";
   const odd = count % 2 === 1 ? "max-lg:[&>*:last-child]:col-span-2" : "";
   return <div className={`grid grid-cols-2 gap-4 ${cols} ${odd}`}>{children}</div>;
 }

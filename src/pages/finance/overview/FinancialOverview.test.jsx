@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, within, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, within, cleanup, waitFor } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 
 import FinancialOverview from "./FinancialOverview";
 import { useAuth } from "../../../contexts/AuthContext";
+import { apFixture, arFixture, arCustomers, expenseFixture, xmsDepartments } from "./testFixtures";
 
 vi.mock("../../../contexts/AuthContext", () => ({ useAuth: vi.fn() }));
 vi.mock("../../../utils/applicationRoutes", () => ({
@@ -12,24 +13,59 @@ vi.mock("../../../utils/applicationRoutes", () => ({
   getApplicationFromPath: () => "finance",
 }));
 vi.mock("react-toastify", () => ({ toast: { success: vi.fn() } }));
-vi.mock("@/pages/expense-management/pages/reports/reportsApi", () => ({
-  moneyFlowsApi: {
-    get: vi.fn(() => Promise.resolve({
-      fiscalYear: "2026-2027",
-      cards: { budget: 200000, budgetedCostCenters: 2, requests: 3, requested: 90000, approvedLimit: 75000, waiting: 1, cardsOut: 2,
-        limitsOpen: 40000, spent: 61000, overspend: 1200, recovered: 700, overspendOpen: 500, settlementPending: 1 },
-    })),
+
+// Three services feed this page; all are stubbed so the test exercises the real
+// hooks, adapters and selectors, and only the network is replaced.
+vi.mock("./api/arOverviewApi", () => ({
+  arOverviewService: {
+    // The real endpoint answers differently for a different period or customer;
+    // the stub does too, so the assertions that a filter changed the page are
+    // testing the page rather than a constant.
+    getArOverview: vi.fn(({ from, customerId }) =>
+      Promise.resolve({ data: { data: arFixture({ from, customerId }) } })
+    ),
+    getOptions: vi.fn(() => Promise.resolve({ data: { data: arCustomers } })),
   },
 }));
-import { moneyFlowsApi } from "@/pages/expense-management/pages/reports/reportsApi";
+vi.mock("./api/apOverviewApi", () => ({
+  apOverviewService: {
+    getApOverview: vi.fn(() => Promise.resolve({ data: apFixture() })),
+    getOptions: vi.fn(() => Promise.resolve({ data: apOptions })),
+  },
+}));
+vi.mock("./api/financeOverviewApi", () => ({
+  financeOverviewService: {
+    getExpenses: vi.fn(() => Promise.resolve({ data: { data: expenseFixture() } })),
+    getDepartments: vi.fn(() => Promise.resolve({ data: { data: { departments: xmsDepartments } } })),
+  },
+}));
+
+/** Vendors the AP filter offers; the dropdown assertions below count on these. */
+const apOptions = {
+  vendors: [
+    { vendor_id: 2001, name: "CloudNest Hosting Pvt Ltd" },
+    { vendor_id: 2002, name: "TechServe IT Solutions" },
+    { vendor_id: 2003, name: "Urban Workspace Realty" },
+    { vendor_id: 2005, name: "DataBridge Analytics" },
+    { vendor_id: 2007, name: "Metro Corporate Travels" },
+    { vendor_id: 2008, name: "BrightPath Consulting LLP" },
+    { vendor_id: 2010, name: "Spark Digital Marketing" },
+    { vendor_id: 2011, name: "LegalEdge Associates" },
+  ],
+  departments: [{ department_id: 1, name: "Engineering" }],
+};
 
 function LocationProbe() {
   const loc = useLocation();
   return <div data-testid="location">{loc.pathname + loc.search}</div>;
 }
 
-const renderAt = (url = "/finance/overview") =>
-  render(
+/**
+ * Renders the page and waits for all three services to answer. Every figure on
+ * the page needs them, so there is nothing worth asserting before that.
+ */
+const renderAt = async (url = "/finance/overview") => {
+  const result = render(
     <MemoryRouter initialEntries={[url]}>
       <Routes>
         <Route
@@ -45,6 +81,9 @@ const renderAt = (url = "/finance/overview") =>
       </Routes>
     </MemoryRouter>
   );
+  await waitFor(() => expect(screen.queryByText(/Loading the financial dashboard/)).toBeNull());
+  return result;
+};
 
 const kpi = (title) => screen.getByRole("button", { name: new RegExp(`^${title}:`) });
 const location = () => screen.getByTestId("location").textContent;
@@ -59,12 +98,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("FinancialOverview", () => {
-  it("renders the unified view with the five overall KPIs and every section", () => {
-    renderAt();
+  it("renders the unified view with the four overall KPIs and every section", async () => {
+    await renderAt();
     for (const t of ["Total Receivables", "Total Payables", "Total Expenses", "Net Cash Flow"]) {
       expect(kpi(t)).toBeInTheDocument();
     }
-    expect(screen.getByText("Pending Approvals")).toBeInTheDocument();
+    // The Pending Approvals KPI is commented out: the counts live in the module stages.
+    expect(screen.queryByText("Pending Approvals")).not.toBeInTheDocument();
     for (const t of ["Total Collections", "Total Payments Made", "Overdue Amount"]) {
       expect(screen.queryByRole("button", { name: new RegExp(`^${t}:`) })).not.toBeInTheDocument();
     }
@@ -77,50 +117,52 @@ describe("FinancialOverview", () => {
     }
   });
 
-  it("no longer shows per-module dashboard tabs", () => {
-    renderAt("/finance/overview?module=ar");
+  it("no longer shows per-module dashboard tabs", async () => {
+    await renderAt("/finance/overview?module=ar");
     expect(screen.queryByRole("tab", { name: "Accounts Receivable" })).not.toBeInTheDocument();
     expect(kpi("Total Payables")).toBeInTheDocument();
   });
 
-  it("changing the period updates the KPI values at once", () => {
-    renderAt();
+  it("changing the period updates the KPI values at once", async () => {
+    await renderAt();
     const before = kpi("Net Cash Flow").textContent;
     openFilters();
     fireEvent.click(within(filterBar()).getByRole("button", { name: "Quarterly" }));
     expect(location()).toContain("view=quarter");
-    expect(kpi("Net Cash Flow").textContent).not.toBe(before);
+    // Each module refetches for the new period, so the figures land on the answer.
+    await waitFor(() => expect(kpi("Net Cash Flow").textContent).not.toBe(before));
   });
 
-  it("customer filter narrows receivables and Reset clears it", () => {
-    renderAt();
+  it("customer filter narrows receivables and Reset clears it", async () => {
+    await renderAt();
     const before = kpi("Total Receivables").textContent;
-    // Dropdown opens with "All" + every customer; searching finds any customer.
+    // Dropdown opens with "All" plus the customers AR returned; searching finds any of them.
     openFilters();
     fireEvent.click(within(filterBar()).getByRole("combobox", { name: "Customer" }));
     const list = screen.getByRole("listbox", { name: "Customer" });
-    expect(within(list).getAllByRole("option")).toHaveLength(13);
+    expect(within(list).getAllByRole("option")).toHaveLength(arCustomers.length + 1);
     fireEvent.change(screen.getByRole("combobox", { name: "Customer" }), { target: { value: "northwind" } });
-    fireEvent.click(within(list).getByRole("option", { name: /Northwind Retail/ }));
+    fireEvent.click(within(list).getByRole("option", { name: /Northwind Traders/ }));
     expect(location()).toContain("customer=C-1001");
-    expect(kpi("Total Receivables").textContent).not.toBe(before);
+    await waitFor(() => expect(kpi("Total Receivables").textContent).not.toBe(before));
     fireEvent.click(within(filterBar()).getByRole("button", { name: "Reset" }));
     expect(location()).not.toContain("customer=");
   });
 
-  it("vendor and department dropdowns list every option and search them", () => {
-    renderAt();
+  it("vendor and department dropdowns list every option and search them", async () => {
+    await renderAt();
     openFilters();
     fireEvent.click(screen.getByRole("combobox", { name: "Vendor" }));
     const vendors = screen.getByRole("listbox", { name: "Vendor" });
-    // "All vendors" plus every vendor; no "top" heading, amounts or footer.
+    // "All vendors" plus every vendor AP knows; no "top" heading, amounts or footer.
     expect(within(vendors).getAllByRole("option").length).toBeGreaterThan(6);
     expect(within(vendors).queryByText(/^Top /)).toBeNull();
     expect(screen.queryByText(/type to search all/)).toBeNull();
     expect(within(vendors).queryByText(/₹/)).toBeNull();
     fireEvent.change(screen.getByRole("combobox", { name: "Vendor" }), { target: { value: "legaledge" } });
     fireEvent.click(within(vendors).getByRole("option", { name: /LegalEdge Associates/ }));
-    expect(location()).toContain("vendor=V-2011");
+    // Vendors are filtered by their AP id, which is what the options endpoint returns.
+    expect(location()).toContain("vendor=2011");
 
     fireEvent.click(screen.getByRole("combobox", { name: "Department" }));
     const depts = screen.getByRole("listbox", { name: "Department" });
@@ -130,23 +172,23 @@ describe("FinancialOverview", () => {
     expect(within(depts).getByText(/No departments match/)).toBeInTheDocument();
   });
 
-  it("opens on Monthly with only 2026 months to pick", () => {
-    renderAt();
+  it("opens on Monthly with only 2026 months to pick", async () => {
+    await renderAt();
     openFilters();
     expect(within(filterBar()).getByRole("button", { name: "Monthly" })).toHaveAttribute("aria-pressed", "true");
     expect(within(filterBar()).getByRole("button", { name: /^Filters/ })).not.toHaveTextContent(/\d/);
   });
 
-  it("Reset clears every filter and is off when nothing is filtered", () => {
-    renderAt("/finance/overview?view=quarter&customer=C-1001");
+  it("Reset clears every filter and is off when nothing is filtered", async () => {
+    await renderAt("/finance/overview?view=quarter&customer=C-1001");
     fireEvent.click(within(filterBar()).getByRole("button", { name: "Reset" }));
     expect(location()).toBe("/finance/overview");
     expect(within(filterBar()).getByRole("button", { name: "Reset" })).toBeDisabled();
     expect(within(filterBar()).getByText(/Showing/)).toBeInTheDocument();
   });
 
-  it("keeps the filters closed to one row until Filters is clicked, and counts the ones that are on", () => {
-    renderAt("/finance/overview?customer=C-1001");
+  it("keeps the filters closed to one row until Filters is clicked, and counts the ones that are on", async () => {
+    await renderAt("/finance/overview?customer=C-1001");
     const toggle = within(filterBar()).getByRole("button", { name: /^Filters/ });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle).toHaveTextContent("1");
@@ -156,20 +198,20 @@ describe("FinancialOverview", () => {
     expect(within(filterBar()).getByRole("combobox", { name: "Customer" })).toBeInTheDocument();
   });
 
-  it("KPI cards open their module dashboard", () => {
-    renderAt();
+  it("KPI cards open their module dashboard", async () => {
+    await renderAt();
     fireEvent.click(kpi("Total Receivables"));
     expect(screen.getByText("AR DASHBOARD PAGE")).toBeInTheDocument();
   });
 
-  it("KPI cards are not clickable when the user can't open the module", () => {
+  it("KPI cards are not clickable when the user can't open the module", async () => {
     useAuth.mockReturnValue({ hasRole: () => false });
-    renderAt();
+    await renderAt();
     expect(screen.queryByRole("button", { name: /^Total Receivables:/ })).not.toBeInTheDocument();
   });
 
-  it("shows a column per module, and Needs attention opens the matching module", () => {
-    renderAt();
+  it("shows a column per module, and Needs attention opens the matching module", async () => {
+    await renderAt();
     for (const m of ["Accounts Receivable", "Accounts Payable", "Expense Management"]) {
       expect(screen.getByRole("region", { name: `${m} summary` })).toBeInTheDocument();
     }
@@ -185,32 +227,27 @@ describe("FinancialOverview", () => {
     expect(screen.getByText("AR DASHBOARD PAGE")).toBeInTheDocument();
   });
 
-  it("has no work queue table, and the Pending Approvals KPI is not a link", () => {
-    renderAt();
+  it("has no work queue table, and the Pending Approvals KPI is not a link", async () => {
+    await renderAt();
     expect(screen.queryByRole("heading", { name: "Pending approvals" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Search reference, party…")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Pending Approvals:/ })).not.toBeInTheDocument();
   });
 
-  it("the cash position switches between actual months and the forecast", () => {
-    renderAt();
+  it("the cash position shows actual months only, with no forecast", async () => {
+    await renderAt();
     const cash = screen.getByRole("region", { name: "Cash position" });
     expect(within(cash).getByText("Overdue to collect")).toBeInTheDocument();
-    fireEvent.click(within(cash).getByRole("button", { name: "Forecast" }));
-    expect(within(cash).getByText("Net expected flow")).toBeInTheDocument();
-    expect(within(cash).getByRole("group", { name: "Forecast horizon" })).toBeInTheDocument();
+    expect(within(cash).getAllByText("Net cash flow").length).toBeGreaterThan(0);
+    // The forecast was hardcoded preview figures with no endpoint behind it.
+    expect(within(cash).queryByRole("button", { name: "Forecast" })).toBeNull();
   });
 
-  it("shows the corporate card flow as its own section, live from Expense Management for the selected period", async () => {
-    renderAt();
-    const section = await screen.findByRole("region", { name: "Corporate cards" });
-    const flow = await within(section).findByRole("list", { name: "Corporate card flow flow" });
-    for (const label of ["Requested", "Limits approved", "Spent on cards", "Overspend", "Recovered"]) {
-      expect(within(flow).getByText(label)).toBeInTheDocument();
-    }
-    expect(within(section).getByText("Card budget · 2026-2027")).toBeInTheDocument();
-    expect(within(section).getByText("Requests waiting")).toBeInTheDocument();
-    expect(within(section).getByText(/never set\s+against a cash advance/)).toBeInTheDocument();
-    expect(moneyFlowsApi.get).toHaveBeenCalledWith(expect.objectContaining({ from: expect.any(String), to: expect.any(String) }));
+  it("does not show the coverage notes banner", async () => {
+    await renderAt();
+    expect(
+      screen.queryByText(/Amounts are shown in INR/i)
+    ).toBeNull();
   });
+
 });
