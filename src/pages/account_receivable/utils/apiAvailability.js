@@ -60,8 +60,21 @@ export const toNumber = (value) => {
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
-export const AR_BASE_URL =
+/**
+ * Host for every Accounts Receivable request.
+ *
+ * Mirrors how the other finance modules resolve theirs: AP reads AP_BASE_URL
+ * and XMS reads XMS_BASE_URL from window.__APP_CONFIG__ (public/config.js), so
+ * AR reads AR_BASE_URL. The window.APP_CONFIG and VITE_AR_API_BASE_URL
+ * fallbacks are older ways of setting the same value and are still honoured.
+ *
+ * AR endpoints carry their own "/api" or "/api/v1" prefix in the request path,
+ * so this must be the bare host. A trailing slash is stripped so requests do
+ * not become "host//api/v1/...".
+ */
+export const AR_BASE_URL = (
   window.__APP_CONFIG__?.AR_BASE_URL ||
   window.APP_CONFIG?.AR_BASE_URL ||
   import.meta.env?.VITE_AR_API_BASE_URL ||
-  "http://localhost:8080";
+  "http://localhost:8080"
+).replace(/\/+$/, "");

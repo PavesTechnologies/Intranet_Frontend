@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   AlertTriangle,
   BadgeCheck,
@@ -26,10 +27,18 @@ import { compare, count, percent } from "./shared";
 
 const NET_COLOR = "#0f172a";
 
+/** Panel ids; the chevron on any module card controls all three. */
+const MODULE_FLOW_PANELS = ["module-flow-ar", "module-flow-ap", "module-flow-exp"];
+
 const plural = (n, one, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
 
 export default function AllModulesView({ model, ctx }) {
   const { overall: o, overallPrev: p, ar, ap, exp, queues } = model;
+
+  // One control for all three module cards: the stage breakdowns are long, so
+  // they open and close together rather than card by card.
+  const [flowOpen, setFlowOpen] = useState(false);
+  const toggleFlow = () => setFlowOpen((v) => !v);
 
   const moduleOpener = (key) =>
     ctx.canOpenModule(key) ? () => ctx.openModule(key) : undefined;
@@ -63,13 +72,15 @@ export default function AllModulesView({ model, ctx }) {
       onClick: moduleOpener("exp"),
       actionLabel: "Open Expense Management dashboard",
     },
-    {
-      title: "Pending Approvals",
-      value: count(o.pendingApprovals),
-      icon: ClipboardCheck,
-      accent: "#b45309",
-      change: compare(model, o.pendingApprovals, p.pendingApprovals, { goodWhenUp: false, format: count }),
-    },
+    // Pending Approvals KPI - hidden for now; the same counts are in each
+    // module's "Awaiting approval" / "In review" stage below.
+    // {
+    //   title: "Pending Approvals",
+    //   value: count(o.pendingApprovals),
+    //   icon: ClipboardCheck,
+    //   accent: "#b45309",
+    //   change: compare(model, o.pendingApprovals, p.pendingApprovals, { goodWhenUp: false, format: count }),
+    // },
     {
       title: "Net Cash Flow",
       value: formatInrCompact(o.netCashFlow, { signed: true }),
@@ -102,12 +113,19 @@ export default function AllModulesView({ model, ctx }) {
       <section id="modules" aria-label="Module overview" className="scroll-mt-4">
         <div className="mb-3">
           <h2 className="text-base font-semibold text-slate-900">Module flow</h2>
-          <p className="text-xs text-slate-500">Where the money is at each step this period · click a step with an arrow to see those items</p>
+          <p className="text-xs text-slate-500">
+            {flowOpen
+              ? "Where the money is at each step this period · click a stage with an arrow to see those items"
+              : "Outstanding and overdue across the three modules · open a module's arrow to see every stage and amount"}
+          </p>
         </div>
         <Panel cols="lg:grid-cols-3">
           <ModuleFlow
             module="ar"
             title="Accounts Receivable"
+            open={flowOpen}
+            onToggle={toggleFlow}
+            stepsId={MODULE_FLOW_PANELS[0]}
             icon={HandCoins}
             onOpen={moduleOpener("ar")}
             headline={{
@@ -132,6 +150,9 @@ export default function AllModulesView({ model, ctx }) {
           <ModuleFlow
             module="ap"
             title="Accounts Payable"
+            open={flowOpen}
+            onToggle={toggleFlow}
+            stepsId={MODULE_FLOW_PANELS[1]}
             icon={FileText}
             onOpen={moduleOpener("ap")}
             headline={{
@@ -156,6 +177,9 @@ export default function AllModulesView({ model, ctx }) {
           <ModuleFlow
             module="exp"
             title="Expense Management"
+            open={flowOpen}
+            onToggle={toggleFlow}
+            stepsId={MODULE_FLOW_PANELS[2]}
             icon={Receipt}
             onOpen={moduleOpener("exp")}
             headline={{ label: "Claimed", amount: exp.total, side: { label: "Claims", value: exp.claimCount.toLocaleString("en-IN"), tone: "plain" } }}

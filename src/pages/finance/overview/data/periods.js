@@ -6,12 +6,22 @@
  * Financial years run April – March (Indian FY).
  */
 
-/** The sample data set is frozen at this date ("today" for the demo). */
-export const AS_OF = "2026-12-11";
-/** First date with sample records (history kept for period comparisons). */
-export const DATA_START = "2024-10-01";
-/** First date that can be selected: only 2026 is offered (earlier data exists only for comparisons). */
-export const SELECTABLE_START = "2026-01-01";
+/**
+ * Today, as the dashboard reckons it: no period may run past it, and the
+ * current month, quarter and year are all shown "to date".
+ *
+ * Read once, when the module loads. A session left open across midnight keeps
+ * yesterday's date until it is reloaded, which is what the figures on screen
+ * were fetched against anyway.
+ */
+export const AS_OF = new Date().toISOString().slice(0, 10);
+
+/**
+ * Earliest date that can be selected. Each module's service decides how far
+ * its own history really goes and returns nothing for a period before that;
+ * this only bounds the picker, so it is deliberately generous.
+ */
+export const SELECTABLE_START = `${Number(AS_OF.slice(0, 4)) - 3}-04-01`;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
