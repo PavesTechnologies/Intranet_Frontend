@@ -129,7 +129,10 @@ describe("Collection Performance", () => {
     routes["/collections/performance"] = performance([perfUsd, perfInr]);
     renderAt("/cp", "/cp", <CollectionPerformance />);
     const table = await screen.findByRole("table", { name: "Collection performance by currency" });
-    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    // Two header rows (group band + column labels) and one row per currency.
+    expect(within(table).getAllByRole("row")).toHaveLength(4);
+    expect(within(table).getByRole("columnheader", { name: "Receivables & cash" })).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: "Performance" })).toBeInTheDocument();
     expect(within(table).getByText("USD")).toBeInTheDocument();
     expect(within(table).getByText("INR")).toBeInTheDocument();
     // KPIs show one currency at a time; switching shows INR.

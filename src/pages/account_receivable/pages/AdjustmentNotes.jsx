@@ -105,14 +105,22 @@ export default function AdjustmentNotes() {
     { name: "reason", label: "Reason", type: "textarea", required: true, maxLength: 1000 },
   ];
 
-  const run = async (fn, ok) => {
+  // The dialog carries the id captured when it was opened, so closing the side panel
+  // (or the list reloading) while it is open cannot leave the action without its note.
+  const openDialog = (kind) => selected?.adjustmentId && setDialog({ kind, id: selected.adjustmentId });
+  const run = async (action, value, ok) => {
+    const id = dialog?.id;
+    if (!id) throw new Error("This adjustment could not be loaded — refresh the list and try again.");
+    let saved;
     try {
-      remember(await fn());
+      saved = await action(id, value);
     } catch (err) {
       throw new Error(getErrorMessage(err, "The adjustment could not be updated."));
     }
+    remember(saved);
     showStatusToast(ok, "success");
     setDialog(null);
+    q.reload();
   };
 
   const ownSelected = selected && roles.isCurrentActor(selected.createdBy);
@@ -228,16 +236,16 @@ export default function AdjustmentNotes() {
             <div className="flex flex-wrap items-center gap-2">
               {selected.status === "PENDING_APPROVAL" && (
                 <>
-                  <Button variant="primary" size="small" onClick={() => setDialog("approve")} disabled={ownSelected} title={ownSelected ? "You raised this adjustment; another Finance Manager must approve it." : undefined}>
+                  <Button variant="primary" size="small" onClick={() => openDialog("approve")} disabled={ownSelected} title={ownSelected ? "You raised this adjustment; another Finance Manager must approve it." : undefined}>
                     <CheckCircle2 className="h-3.5 w-3.5" /> Approve
                   </Button>
-                  <Button variant="outline" size="small" onClick={() => setDialog("reject")}>
+                  <Button variant="outline" size="small" onClick={() => openDialog("reject")}>
                     <XCircle className="h-3.5 w-3.5" /> Reject
                   </Button>
                 </>
               )}
               {selected.status === "APPROVED" && (
-                <Button variant="outline" size="small" onClick={() => setDialog("cancel")}>
+                <Button variant="outline" size="small" onClick={() => openDialog("cancel")}>
                   <Ban className="h-3.5 w-3.5" /> Cancel adjustment
                 </Button>
               )}
@@ -293,7 +301,7 @@ export default function AdjustmentNotes() {
       </SidePanel>
 
       <ReasonDialog
-        open={dialog === "approve"}
+        open={dialog?.kind === "approve"}
         title="Approve adjustment"
         message="Approval applies the adjustment to the invoice's outstanding balance; an approved note with GST is reported in GSTR-1."
         fieldLabel="Comment"
@@ -301,22 +309,22 @@ export default function AdjustmentNotes() {
         confirmText="Approve"
         variant="primary"
         onClose={() => setDialog(null)}
-        onConfirm={(comment) => run(() => approveAdjustment(selected.adjustmentId, comment), "Adjustment approved.")}
+        onConfirm={(comment) => run(approveAdjustment, comment, "Adjustment approved.")}
       />
       <ReasonDialog
-        open={dialog === "reject"}
+        open={dialog?.kind === "reject"}
         title="Reject adjustment"
         confirmText="Reject"
         onClose={() => setDialog(null)}
-        onConfirm={(reason) => run(() => rejectAdjustment(selected.adjustmentId, reason), "Adjustment rejected.")}
+        onConfirm={(reason) => run(rejectAdjustment, reason, "Adjustment rejected.")}
       />
       <ReasonDialog
-        open={dialog === "cancel"}
+        open={dialog?.kind === "cancel"}
         title="Cancel adjustment"
         message="Cancelling reverses the adjustment's effect on the outstanding balance. Notes in a filed return are refused by the backend."
         confirmText="Cancel adjustment"
         onClose={() => setDialog(null)}
-        onConfirm={(reason) => run(() => cancelAdjustment(selected.adjustmentId, reason), "Adjustment cancelled.")}
+        onConfirm={(reason) => run(cancelAdjustment, reason, "Adjustment cancelled.")}
       />
     </div>
   );
