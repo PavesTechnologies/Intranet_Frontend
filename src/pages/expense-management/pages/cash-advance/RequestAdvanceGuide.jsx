@@ -180,12 +180,12 @@ export default function RequestAdvanceGuide({ onStart }) {
           {
             key: "docs",
             icon: Paperclip,
-            label: "Documents and card",
-            heading: "Supporting documents and a company card",
+            label: "Documents",
+            heading: "Supporting documents",
             body: "Attach anything that supports the request, such as an itinerary or an invitation.",
             points: [
               "Up to 5 files, 5 MB each: PDF, JPG, PNG or DOCX.",
-              "You can also ask for a company card for the trip. Card spend is paid by the company: it is not reimbursed to you and does not use up this advance.",
+              "Need a company card instead of cash? Cards are not part of a cash advance: request one under Corporate Cards > Request a Card. Card spend is tracked against the card budget, not this advance.",
             ],
             visual: <OrbitVisual icon={Paperclip} around={[{ icon: FileText }, { icon: CreditCard, tone: "text-indigo-600" }, { icon: ReceiptText, tone: "text-blue-600" }]} />,
           },

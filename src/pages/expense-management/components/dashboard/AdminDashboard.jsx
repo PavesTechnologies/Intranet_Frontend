@@ -20,6 +20,7 @@ import SectionCard from "@/components/ui/SectionCard";
 import { Breakdown, Budgets, ItemList, Ranking, TrendChart } from "./DashboardWidgets";
 import { formatMoney } from "./dashboardTheme";
 import BudgetAllocationCard from "./BudgetAllocationCard";
+import MoneyFlows from "./MoneyFlows";
 import { DashboardHero, FigureCard, HeroButton, StageFlow, TrendTotals } from "./DashboardHero";
 
 // Organization view for Admins: this month's spend in the banner (with the quick actions), where every report is,
@@ -101,6 +102,8 @@ export default function AdminDashboard({ data, config, currency }) {
           <Breakdown slices={data.breakdown || []} currency={currency} />
         </SectionCard>
       </div>
+
+      <MoneyFlows currency={currency} />
 
       <BudgetAllocationCard currency={currency} />
 

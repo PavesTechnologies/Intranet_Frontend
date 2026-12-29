@@ -10,6 +10,7 @@ import { showStatusToast } from "@/components/toastfy/toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  cardRequestAssignLink,
   corporateCardApi,
   errorMessage,
   formatCardDate,
@@ -27,16 +28,16 @@ import { cardFigures, cardStage, cardStatusPill } from "./cardRequestFigures";
 
 const APPROVALS_PATH = "/expense-management/approvals";
 const FINANCE_PATH = "/expense-management/finance";
-const CORPORATE_CARDS_PATH = "/expense-management/corporate-cards";
 const FINANCE_ROLES = ["Finance", "FINANCE", "FINANCE_EXECUTIVE", "Finance_Executive", "Admin", "ADMIN"];
 
 /** Opens Corporate Cards with this request's assign dialog filled in (same link as Finance's list). */
-const assignLink = (r) =>
-  r.kind === "UPCOMING_TRIP" || !r.tripId
-    ? `${CORPORATE_CARDS_PATH}?cardRequestId=${encodeURIComponent(r.requestId)}`
-    : `${CORPORATE_CARDS_PATH}?cardRequestFor=${encodeURIComponent(r.employeeId)}&tripType=${encodeURIComponent(r.kind)}&tripId=${encodeURIComponent(r.tripId)}`;
+const assignLink = cardRequestAssignLink;
 
-const requestNumber = (id) => `CARD-${String(id || "").toUpperCase()}`;
+/** The request's own number: CCR-YYYY-NNNN for a company card request; an id-based one for older requests. */
+const requestNumberOf = (d) =>
+  d?.requestNumber
+  || (d?.kind === "CARD_REQUEST" && String(d?.title || "").match(/CCR-\d{4}-\d+/)?.[0])
+  || `CARD-${String(d?.requestId || "").toUpperCase()}`;
 
 const tripDates = (d) =>
   d.startDate || d.endDate ? `${formatCardDate(d.startDate)} → ${formatCardDate(d.endDate)}` : "—";
@@ -177,7 +178,7 @@ export default function CardRequestDetailPage() {
             <h1 className="truncate text-lg font-bold text-[#0a174e]">{title}</h1>
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${pill.cls}`}>{pill.text}</span>
-              <span className="font-mono text-[11px] text-gray-400">{requestNumber(details.requestId)}</span>
+              <span className="font-mono text-[11px] text-gray-400">{requestNumberOf(details)}</span>
             </div>
           </div>
         </div>
@@ -199,8 +200,8 @@ export default function CardRequestDetailPage() {
               <Fact label="Card needed by">{details.neededByDate ? formatCardDate(details.neededByDate) : "—"}</Fact>
               <Fact label="Expenses to be submitted by">{details.settlementDueDate ? formatCardDate(details.settlementDueDate) : "—"}</Fact>
               <Fact label="Asked on">{details.requestedAt ? formatCardDate(String(details.requestedAt).slice(0, 10)) : "—"}</Fact>
-              <Fact label="Request #"><span className="break-all font-mono text-xs text-[#0A0082]">{requestNumber(details.requestId)}</span></Fact>
-              {details.tripId && (
+              <Fact label="Request #"><span className="break-all font-mono text-xs text-[#0A0082]">{requestNumberOf(details)}</span></Fact>
+              {details.tripId && details.kind !== "CARD_REQUEST" && (
                 <Fact label="Linked trip">
                   {details.kind === "CASH_ADVANCE" ? (
                     <button type="button" className="text-left font-semibold text-[#0A0082] hover:underline"

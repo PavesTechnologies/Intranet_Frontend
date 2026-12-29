@@ -8,96 +8,122 @@ vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ hasRole: (roles) =>
 vi.mock("@/components/toastfy/toast", () => ({ showStatusToast: vi.fn() }));
 vi.mock("@/pages/expense-management/api/budgetAllocationApi", async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, budgetAllocationApi: { list: vi.fn(), update: vi.fn(), allocateCardLimits: vi.fn(), defaults: vi.fn() } };
+  return {
+    ...actual,
+    budgetAllocationApi: { list: vi.fn(), update: vi.fn(), defaults: vi.fn() },
+    cardBudgetApi: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn() },
+  };
 });
-vi.mock("@/pages/expense-management/api/corporateCardApi", () => ({
-  useCardNetworks: () => [],
-  networkLabel: (code) => ({ VISA: "Visa", RUPAY: "RuPay" }[code] || code),
+vi.mock("@/pages/expense-management/api/expenseReportsApi", () => ({
+  lookupService: { getActiveCostCenters: vi.fn(() => Promise.resolve([{ costCenterId: "cc-hr", costCenterCode: "HR", costCenterName: "People" }])) },
 }));
 
 import BudgetAllocationPage from "../BudgetAllocationPage";
-import { budgetAllocationApi } from "@/pages/expense-management/api/budgetAllocationApi";
+import { budgetAllocationApi, cardBudgetApi, fiscalYearOf } from "@/pages/expense-management/api/budgetAllocationApi";
 
 const bucket = (key, label, percent, allocated, used, extra = {}) => ({
   key, label, percent, allocated, used, committed: null, usedPercent: allocated ? (used / allocated) * 100 : null, status: "OK", parts: [], ...extra,
 });
 const eng = {
-  budgetId: "b1", costCenterCode: "Eng", costCenterName: "Engineering", fiscalYear: "FY2026", pool: 1000000, defaultSplit: true,
-  buckets: [
-    bucket("CARDS", "Company cards", 60, 600000, 30000, { committed: 300000, usedPercent: 50 }),
-    bucket("LIQUID_CASH", "Liquid cash", 40, 400000, 62500),
-    bucket("RESERVE", "Reserve", 0, 0, 0),
-  ],
-  cards: [
-    { cardId: "c1", label: "HDFC Bank VISA •••• 1234 (Pool card W)", nickname: "Pool card W", issuingBank: "HDFC Bank", network: "VISA",
-      lastFour: "1234", cardType: "SHARED_POOL", creditLimit: 200000, spent: 30000, remaining: 170000, usedPercent: 15, status: "OK" },
-    { cardId: "c2", label: "SBI Card RUPAY •••• 5678 (Ravi's card)", nickname: "Ravi's card", issuingBank: "SBI Card", network: "RUPAY",
-      lastFour: "5678", cardType: "INDIVIDUAL", holderEmployeeId: "5100014", holderName: "Ravi Kumar", creditLimit: 100000, spent: 90000,
-      remaining: 10000, usedPercent: 90, status: "WARN" },
-  ],
+  budgetId: "b1", costCenterCode: "Eng", costCenterName: "Engineering", fiscalYear: "2026-2027", pool: 1000000, defaultSplit: true,
+  buckets: [bucket("LIQUID_CASH", "Liquid cash", 90, 900000, 62500), bucket("RESERVE", "Reserve", 10, 100000, 0)],
+  cards: [],
+};
+const engCards = {
+  budgetId: "cb1", costCenterId: "cc-eng", costCenterCode: "ENG", costCenterName: "Engineering", fiscalYear: "2026-2027",
+  amount: 100000, warningPercent: 90, committed: 50000, committedUnspent: 20000, spent: 35000, available: 45000,
+  usedPercent: 55, status: "OK", activeCards: 2, notes: null,
+};
+const mktNoBudget = {
+  budgetId: null, costCenterId: "cc-mkt", costCenterCode: "MKT", costCenterName: "Marketing", fiscalYear: "2026-2027",
+  amount: null, warningPercent: null, committed: 2000, committedUnspent: 500, spent: 1500, available: null,
+  usedPercent: null, status: "NO_BUDGET", activeCards: 1,
 };
 
 const renderPage = () => render(<MemoryRouter><BudgetAllocationPage /></MemoryRouter>);
+const openCards = async (user) => user.click(await screen.findByRole("tab", { name: /Corporate cards/ }));
 
 beforeEach(() => {
   vi.clearAllMocks();
   budgetAllocationApi.list.mockResolvedValue([eng]);
-  budgetAllocationApi.update.mockImplementation((id, p) => Promise.resolve({ ...eng, defaultSplit: false }));
-  budgetAllocationApi.allocateCardLimits.mockResolvedValue(eng);
+  budgetAllocationApi.update.mockImplementation(() => Promise.resolve({ ...eng, defaultSplit: false }));
+  cardBudgetApi.list.mockResolvedValue([engCards, mktNoBudget]);
+  cardBudgetApi.create.mockResolvedValue(engCards);
+  cardBudgetApi.update.mockResolvedValue(engCards);
+  cardBudgetApi.remove.mockResolvedValue(null);
 });
 
 describe("Budget Allocation", () => {
-  it("shows each part's share and usage, and the cost center's active cards", async () => {
+  it("the cost center budget covers only cash advances and direct expenses", async () => {
     renderPage();
-    const section = await screen.findByRole("heading", { name: "Eng · Engineering" });
-    expect(section).toBeInTheDocument();
-    expect(screen.getByText(/₹30,000 used of ₹6,00,000/)).toBeInTheDocument();
-    expect(screen.getByText(/₹3,00,000 given as card limits/)).toBeInTheDocument();
-    const table = screen.getByRole("table");
-    const pool = within(table).getByText("Pool card W").closest("tr");
-    expect(within(pool).getByText("HDFC Bank · Visa · •••• 1234 · Pooled")).toBeInTheDocument();
-    expect(within(pool).getByText("With Finance")).toBeInTheDocument();
-    expect(within(pool).getByText("₹1,70,000")).toBeInTheDocument();
-    const named = within(table).getByText("Ravi's card").closest("tr");
-    expect(within(named).getByText("Ravi Kumar (5100014)")).toBeInTheDocument();
-    expect(within(named).getByText("80%+ used")).toBeInTheDocument();
-    expect(screen.getByText(/₹3,00,000 of the ₹6,00,000 cards share given as limits/)).toBeInTheDocument();
-    expect(screen.getByText("₹3,00,000 not yet given")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Eng · Engineering" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Cash advances & expenses/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByText(/Company cards/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Allocate to cards/ })).not.toBeInTheDocument();
+    expect(cardBudgetApi.list).not.toHaveBeenCalled();
   });
 
-  it("saves a split only when it adds up to 100%", async () => {
+  it("saves a liquid cash / reserve split only when it adds up to 100%, with no cards share", async () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(await screen.findByRole("button", { name: /Edit split/ }));
     const dialog = await screen.findByRole("dialog");
-    const cards = within(dialog).getByLabelText("Company cards %");
-    await user.clear(cards);
-    await user.type(cards, "50");
+    expect(within(dialog).queryByLabelText("Company cards %")).not.toBeInTheDocument();
+    const cash = within(dialog).getByLabelText("Liquid cash %");
+    await user.clear(cash);
+    await user.type(cash, "80");
     expect(within(dialog).getByText(/must add up to 100%/)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Save split" })).toBeDisabled();
     const reserve = within(dialog).getByLabelText("Reserve %");
     await user.clear(reserve);
-    await user.type(reserve, "10");
+    await user.type(reserve, "20");
     await user.click(within(dialog).getByRole("button", { name: "Save split" }));
-    await waitFor(() => expect(budgetAllocationApi.update).toHaveBeenCalledWith("b1",
-      { cardsPercent: 50, liquidCashPercent: 40, reservePercent: 10 }));
+    await waitFor(() => expect(budgetAllocationApi.update).toHaveBeenCalledWith("b1", { liquidCashPercent: 80, reservePercent: 20 }));
   });
 
-  it("hands the cards share out as card limits and won't go over it", async () => {
+  it("shows the separate card budget per cost center, including cost centers without one", async () => {
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole("button", { name: /Allocate to cards/ }));
+    await openCards(user);
+    await waitFor(() => expect(cardBudgetApi.list).toHaveBeenCalledWith(fiscalYearOf()));
+    const eng = (await screen.findByText("ENG")).closest("tr");
+    expect(within(eng).getByText("₹1,00,000")).toBeInTheDocument();
+    expect(within(eng).getByText("₹35,000")).toBeInTheDocument();
+    expect(within(eng).getByText("₹45,000")).toBeInTheDocument();
+    expect(within(eng).getByText("On track")).toBeInTheDocument();
+    const mkt = screen.getByText("MKT").closest("tr");
+    expect(within(mkt).getByText("No card budget")).toBeInTheDocument();
+    expect(within(mkt).getByRole("button", { name: "Set budget" })).toBeInTheDocument();
+  });
+
+  it("admin sets a card budget for a cost center that has none", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await openCards(user);
+    const mkt = (await screen.findByText("MKT")).closest("tr");
+    await user.click(within(mkt).getByRole("button", { name: "Set budget" }));
     const dialog = await screen.findByRole("dialog");
-    const visa = within(dialog).getByLabelText("Limit for Pool card W");
-    await user.clear(visa);
-    await user.type(visa, "550000");
-    expect(within(dialog).getByText(/over the cards share/)).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Save limits" })).toBeDisabled();
-    await user.clear(visa);
-    await user.type(visa, "400000");
-    await user.click(within(dialog).getByRole("button", { name: "Save limits" }));
-    await waitFor(() => expect(budgetAllocationApi.allocateCardLimits).toHaveBeenCalledWith("b1", [
-      { cardId: "c1", creditLimit: 400000 }, { cardId: "c2", creditLimit: 100000 },
-    ]));
+    await user.type(within(dialog).getByLabelText("Card budget (INR)"), "50000");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(cardBudgetApi.create).toHaveBeenCalledWith({
+      costCenterId: "cc-mkt", fiscalYear: "2026-2027", amount: 50000, warningPercent: 90, notes: null,
+    }));
+  });
+
+  it("admin adds a card budget by choosing a cost center, and can delete one", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await openCards(user);
+    await user.click(await screen.findByRole("button", { name: /Add card budget/ }));
+    let dialog = await screen.findByRole("dialog");
+    await user.selectOptions(await within(dialog).findByRole("combobox"), "cc-hr");
+    await user.type(within(dialog).getByLabelText("Card budget (INR)"), "25000");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(cardBudgetApi.create).toHaveBeenCalledWith(expect.objectContaining({ costCenterId: "cc-hr", amount: 25000 })));
+
+    await user.click(await screen.findByRole("button", { name: "Delete card budget of ENG" }));
+    dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(cardBudgetApi.remove).toHaveBeenCalledWith("cb1"));
   });
 });

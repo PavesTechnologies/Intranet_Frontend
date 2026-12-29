@@ -2,7 +2,7 @@ import React from "react";
 import Modal from "@/components/Modal/modal";
 import { formatCardDate, formatCardMoney } from "@/pages/expense-management/api/corporateCardApi";
 
-export const CARD_REQUEST_KIND_LABELS = { UPCOMING_TRIP: "Upcoming trip", CASH_ADVANCE: "Cash advance", EXPENSE_REPORT: "Expense report" };
+export const CARD_REQUEST_KIND_LABELS = { CARD_REQUEST: "Card request", UPCOMING_TRIP: "Upcoming trip", CASH_ADVANCE: "Cash advance", EXPENSE_REPORT: "Expense report" };
 
 export const cardTripDates = (r) =>
   r?.startDate || r?.endDate ? `${formatCardDate(r.startDate)} – ${formatCardDate(r.endDate)}` : null;
