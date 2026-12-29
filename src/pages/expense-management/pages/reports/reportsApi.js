@@ -27,6 +27,19 @@ export const employeeMoneyReportApi = {
 };
 
 /**
+ * GET /xms/finance/money-flows?from&to: the three money flows side by side - cost center budget, cash advances,
+ * direct expenses (with supplementary claims as their own component) and the separate corporate card flow.
+ */
+export const moneyFlowsApi = {
+  get: ({ from, to } = {}) =>
+    api.get("/xms/finance/money-flows", {
+      baseURL: EXPENSE_API_BASE,
+      params: { from: from || undefined, to: to || undefined },
+      headers: authHeaders(),
+    }).then((r) => r.data?.data ?? null),
+};
+
+/**
  * GET /xms/reports/tax/itc-register?from&to&itcStatus: every submitted line with GST in the window (by expense date),
  * with its recoverable ITC, ITC status (NOT_RECOVERABLE / UNVERIFIED / VERIFIED) and supplier GSTIN, plus totals (Finance).
  */
