@@ -106,31 +106,20 @@ describe("Project billing setup with SAC", () => {
     expect(buildBillingConfigurationRequestPayload({ controls: {} }).sacCode).toBeNull();
   });
 
-  it("offers approved SAC codes and shows the backend's GST determination (no frontend priority logic)", async () => {
+  it("offers approved SAC codes only (the GST treatment is shown by the automatic tax panel, not here)", async () => {
     routes["/tax/sac-codes"] = [
       { sacCodeId: "s1", sacCode: "998314", description: "IT consulting", approval: { approvalStatus: "APPROVED", active: true } },
       { sacCodeId: "s2", sacCode: "998315", description: "Hosting", approval: { approvalStatus: "PENDING_APPROVAL", active: true } },
     ];
-    api.post.mockImplementation(() => ok({ clientId: "c-1", documentDate: [2026, 12, 15], gst: { ...gst, taxableAmount: 0, cgstAmount: 0, sgstAmount: 0, totalGst: 0, grandTotal: 0 }, expectedTds }));
     const onChange = vi.fn();
-    render(<ProjectSacPanel sacCode="" clientId="c-1" onChange={onChange} />);
+    render(<ProjectSacPanel sacCode="" onChange={onChange} />);
     const select = await screen.findByLabelText("Project SAC code");
     await waitFor(() => expect(within(select).getByRole("option", { name: /998314/ })).toBeInTheDocument());
     expect(within(select).queryByRole("option", { name: /998315/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /check gst determination/i }));
-    const det = await screen.findByTestId("gst-determination");
-    expect(within(det).getByText("998314")).toBeInTheDocument();
-    expect(within(det).getByText("Intra-state (CGST + SGST)")).toBeInTheDocument();
-    expect(within(det).getByText("Karnataka (29)")).toBeInTheDocument();
-    expect(posts("/gst/preview")[0][1]).toMatchObject({ clientId: "c-1", taxableAmount: 0, sacCode: null });
-  });
-
-  it("shows the backend's refusal when the customer has no GST context", async () => {
-    routes["/tax/sac-codes"] = [];
-    api.post.mockImplementation(() => fail(400, "No approved tax profile for this customer."));
-    render(<ProjectSacPanel sacCode="" clientId="c-1" onChange={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: /check gst determination/i }));
-    expect(await screen.findByText("No approved tax profile for this customer.")).toBeInTheDocument();
+    fireEvent.change(select, { target: { value: "998314" } });
+    expect(onChange).toHaveBeenCalledWith("998314");
+    expect(screen.queryByRole("button", { name: /check gst determination/i })).not.toBeInTheDocument();
+    expect(posts("/gst/preview")).toHaveLength(0);
   });
 });
 
@@ -515,6 +504,24 @@ describe("Credit notes, debit notes and write-offs", () => {
     fireEvent.click(within(dlg).getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(posts("/receivable-adjustments/adj-1/approve")).toHaveLength(1));
   });
+
+  it("still approves the right note when the side panel closes while the Approve dialog is open", async () => {
+    auth.roles = ["FINANCE_MANAGER"];
+    auth.user = { email: "checker@paves.test" };
+    routes["/receivable-adjustments"] = [adjustment()];
+    api.post.mockImplementation(() => ok(adjustment({ status: "APPROVED", approvedBy: "checker@paves.test" })));
+    renderIn(<AdjustmentNotes />);
+    fireEvent.click(await screen.findByText("CN-INV-001-1"));
+    fireEvent.click(await screen.findByRole("button", { name: /^approve$/i }));
+    // The panel goes away (e.g. its backdrop or close button) — the selection is cleared.
+    fireEvent.click(screen.getByRole("button", { name: "Close details" }));
+    const dlg = screen.getByRole("dialog", { name: "Approve adjustment" });
+    fireEvent.change(within(dlg).getByRole("textbox"), { target: { value: "ok" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(posts("/receivable-adjustments/adj-1/approve")).toHaveLength(1));
+    expect(posts("/receivable-adjustments/adj-1/approve")[0][1]).toEqual({ comment: "ok" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Approve adjustment" })).not.toBeInTheDocument());
+  });
 });
 
 describe("Tax dashboard and navigation", () => {
@@ -534,7 +541,7 @@ describe("Tax dashboard and navigation", () => {
     const menu = getArSubmenu((allowed) => allowed.some((r) => ["FINANCE_MANAGER"].includes(String(r).toUpperCase())));
     const tax = menu.find((c) => c.label === "Tax Management");
     expect(tax.children.map((c) => c.label)).toEqual([
-      "Tax Dashboard", "GST Configuration", "TDS Configuration", "LUT Management", "Customer Tax Profile", "TDS Receivable", "TDS Reconciliation", "GST Returns", "Tax Reports", "Exchange Rate Management",
+      "How It Works", "Tax Dashboard", "GST Configuration", "TDS Configuration", "LUT Management", "Customer Tax Profile", "TDS Receivable", "TDS Reconciliation", "GST Returns", "Tax Reports", "Exchange Rate Management",
     ]);
     for (const c of tax.children) {
       const path = c.to.replace("/account-receivable/", "");

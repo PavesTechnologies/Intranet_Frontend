@@ -317,46 +317,80 @@ function NoChartData({ message = "No data to chart for this period." }) {
   return <p className="flex h-48 items-center justify-center rounded-lg bg-slate-50 text-center text-xs text-slate-500">{message}</p>;
 }
 
+/** Amount columns, then performance columns; the first column of each group carries the divider. */
+const AMOUNT_COLUMNS = [
+  { key: "openingReceivables", label: "Opening" },
+  { key: "invoiced", label: "Invoiced" },
+  { key: "cashCollected", label: "Cash Collected", strong: true },
+  { key: "cashApplied", label: "Cash Applied" },
+  { key: "closingReceivables", label: "Closing" },
+];
+const METRIC_COLUMNS = [
+  { key: "collectionRatePercent", label: "Collection Rate", format: percentText },
+  { key: "dsoDays", label: "DSO", format: daysText },
+  { key: "averageDaysToPay", label: "Avg Days to Pay", format: daysText },
+  { key: "medianDaysToPay", label: "Median Days to Pay", format: daysText },
+  { key: "paidByDueDatePercent", label: "Paid by Due Date", format: percentText },
+];
+
 function BreakdownTable({ rows }) {
-  const th = "px-3 py-1.5 text-right";
-  const td = "px-3 py-1.5 text-right tabular-nums";
+  const cell = "whitespace-nowrap px-3 py-2 text-right";
+  const divider = "border-l border-slate-200";
+  const metricBg = "bg-slate-50/60";
   return (
     <div className="overflow-x-auto rounded-lg border border-slate-200">
-      <table className="w-full min-w-[1100px] text-[12px]" aria-label="Collection performance by currency">
-        <thead>
-          <tr className="border-b border-slate-200 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
-            <th className="px-3 py-1.5 text-left">Currency</th>
-            <th className={th}>Opening</th>
-            <th className={th}>Invoiced</th>
-            <th className={th}>Cash Collected</th>
-            <th className={th}>Cash Applied</th>
-            <th className={th}>Closing</th>
-            <th className={th}>Collection Rate</th>
-            <th className={th}>DSO</th>
-            <th className={th}>Avg Days to Pay</th>
-            <th className={th}>Median Days to Pay</th>
-            <th className={th}>Paid by Due Date</th>
+      <table className="w-full min-w-[900px] table-fixed text-[12px]" aria-label="Collection performance by currency">
+        <colgroup>
+          <col className="w-[80px]" />
+          {AMOUNT_COLUMNS.map((c) => (
+            <col key={c.key} />
+          ))}
+          {METRIC_COLUMNS.map((c) => (
+            <col key={c.key} className="w-[92px]" />
+          ))}
+        </colgroup>
+        <thead className="text-[10px] uppercase tracking-wide text-slate-500">
+          <tr className="border-b border-slate-200 bg-slate-100/70">
+            <th scope="col" rowSpan={2} className="px-3 py-1.5 text-left align-bottom">Currency</th>
+            <th scope="colgroup" colSpan={AMOUNT_COLUMNS.length} className={`${divider} px-3 py-1.5 text-center font-semibold text-slate-600`}>
+              Receivables &amp; cash
+            </th>
+            <th scope="colgroup" colSpan={METRIC_COLUMNS.length} className={`${divider} px-3 py-1.5 text-center font-semibold text-slate-600`}>
+              Performance
+            </th>
+          </tr>
+          <tr className="border-b border-slate-200 bg-slate-50">
+            {AMOUNT_COLUMNS.map((c, i) => (
+              <th key={c.key} scope="col" className={`${cell} py-1.5 ${i === 0 ? divider : ""}`}>{c.label}</th>
+            ))}
+            {METRIC_COLUMNS.map((c, i) => (
+              <th key={c.key} scope="col" className={`whitespace-normal px-3 py-1.5 text-right leading-tight ${i === 0 ? divider : ""}`}>{c.label}</th>
+            ))}
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
           {rows.map((r) => (
-            <tr key={r.currency}>
-              <td className="px-3 py-1.5 font-semibold text-slate-800">{r.currency}</td>
-              <td className={td}><Money amount={r.openingReceivables} currency={r.currency} /></td>
-              <td className={td}><Money amount={r.invoiced} currency={r.currency} /></td>
-              <td className={td}><Money amount={r.cashCollected} currency={r.currency} className="font-semibold" /></td>
-              <td className={td}><Money amount={r.cashApplied} currency={r.currency} /></td>
-              <td className={td}><Money amount={r.closingReceivables} currency={r.currency} /></td>
-              <td className={td}>{percentText(r.collectionRatePercent)}</td>
-              <td className={td}>{daysText(r.dsoDays)}</td>
-              <td className={td}>{daysText(r.averageDaysToPay)}</td>
-              <td className={td}>{daysText(r.medianDaysToPay)}</td>
-              <td className={td}>
-                {percentText(r.paidByDueDatePercent)}
-                {r.invoicesDue != null && r.invoicesDue > 0 && (
-                  <span className="block text-[10px] text-slate-400">{r.invoicesPaidByDueDate ?? 0} of {r.invoicesDue}</span>
-                )}
+            <tr key={r.currency} className="hover:bg-slate-50/80">
+              <td className="px-3 py-2">
+                <span className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-800">{r.currency}</span>
               </td>
+              {AMOUNT_COLUMNS.map((c, i) => (
+                <td key={c.key} className={`${cell} tabular-nums ${i === 0 ? divider : ""}`}>
+                  <Money amount={r[c.key]} currency={r.currency} className={c.strong ? "font-semibold" : ""} />
+                </td>
+              ))}
+              {METRIC_COLUMNS.map((c, i) => (
+                <td
+                  key={c.key}
+                  className={`${cell} ${metricBg} tabular-nums ${i === 0 ? divider : ""} ${r[c.key] == null ? "text-slate-400" : "text-slate-800"}`}
+                  title={r[c.key] == null ? NULL_REASONS[c.key] : undefined}
+                >
+                  {c.format(r[c.key])}
+                  {c.key === "paidByDueDatePercent" && r.invoicesDue != null && r.invoicesDue > 0 && (
+                    <span className="block text-[10px] text-slate-400">{r.invoicesPaidByDueDate ?? 0} of {r.invoicesDue}</span>
+                  )}
+                </td>
+              ))}
             </tr>
           ))}
         </tbody>

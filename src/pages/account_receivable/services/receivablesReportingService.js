@@ -25,7 +25,7 @@ export const DEFAULT_PAGE_SIZE = 20;
 
 /** ReceivableAging.Bucket, with the BucketTotals field holding its amount. */
 export const AGING_BUCKETS = [
-  { key: "NOT_DUE", label: "Not Due", field: "notDue", color: "#10b981", overdue: false },
+  { key: "NOT_DUE", label: "Not Yet Due", field: "notDue", color: "#10b981", overdue: false },
   { key: "DAYS_1_TO_30", label: "1-30 Days", field: "days1To30", color: "#3b82f6", overdue: true },
   { key: "DAYS_31_TO_60", label: "31-60 Days", field: "days31To60", color: "#f59e0b", overdue: true },
   { key: "DAYS_61_TO_90", label: "61-90 Days", field: "days61To90", color: "#f97316", overdue: true },

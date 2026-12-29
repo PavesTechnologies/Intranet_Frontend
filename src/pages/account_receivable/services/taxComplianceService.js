@@ -484,16 +484,23 @@ export const tdsInrAmount = (d) => {
  */
 const normalizeConversion = (c) => (c ? withIsoDates(c) : null);
 
-/** POST /gst/preview — nothing is saved. `currencyCode` (optional) is the document currency (default INR). */
-export const previewTax = async ({ clientId, taxableAmount, documentDate, sacCode, currencyCode }) => {
-  const d = await post(`${GST_URL}/preview`, {
+/**
+ * POST /gst/preview — nothing is saved. `currencyCode` (optional) is the document currency (default INR).
+ * `gst` is null when the backend cannot determine GST (no approved customer tax profile or company default
+ * registration for the date). Pass `signal` to cancel a request that is no longer wanted.
+ */
+export const previewTax = async ({ clientId, taxableAmount, documentDate, sacCode, currencyCode }, { signal } = {}) => {
+  // Blank optional fields are left out (the backend then uses today, the profile / company SAC and INR).
+  const body = clean({
     clientId: val(clientId),
     taxableAmount: decimal(taxableAmount),
     documentDate: val(documentDate),
     sacCode: val(sacCode),
     currencyCode: upper(currencyCode),
   });
-  return { ...withIsoDates(d), gst: normalizeGst(d?.gst), expectedTds: normalizeExpectedTds(d?.expectedTds), conversion: normalizeConversion(d?.conversion) };
+  const d = unwrap(await api.post(`${GST_URL}/preview`, body, signal ? { signal } : undefined));
+  const data = d && typeof d === "object" ? d : {};
+  return { ...withIsoDates(data), gst: normalizeGst(data.gst), expectedTds: normalizeExpectedTds(data.expectedTds), conversion: normalizeConversion(data.conversion) };
 };
 
 const normalizeReview = (d) =>
