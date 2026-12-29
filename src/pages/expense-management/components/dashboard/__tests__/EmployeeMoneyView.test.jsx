@@ -89,10 +89,10 @@ describe("Finance money view", () => {
   it("shows four headline figures, both charts, and the department table by default", async () => {
     renderView();
     await waitFor(() => expect(document.querySelector("[data-money-kpi]")).not.toBeNull());
-    expect(document.querySelectorAll("[data-money-kpis] [data-money-kpi]")).toHaveLength(4);
+    expect(document.querySelectorAll("[data-money-kpis] [data-money-kpi]")).toHaveLength(6);
     expect(kpi("Advances disbursed")).toMatch(/INR 9,000\.00/);
     expect(kpi("Advances disbursed")).toMatch(/2,000 still with employees/);
-    expect(kpi("Expenses claimed")).toMatch(/INR 8,500\.00/);
+    expect(kpi("Direct expenses claimed")).toMatch(/INR 8,500\.00/);
     expect(kpi("Amount reimbursed")).toMatch(/INR 1,300\.00/);
     expect(kpi("Budget left")).toMatch(/INR 2,45,000\.00/);
     expect(document.querySelector("[data-money-flow-chart]").textContent).toMatch(/per week/);
@@ -123,7 +123,7 @@ describe("Finance money view", () => {
     renderView();
     await waitFor(() => expect(screen.getByRole("table")).toBeInTheDocument());
     fireEvent.click(within(screen.getByRole("table")).getByText("Finance"));
-    await waitFor(() => expect(kpi("Expenses claimed")).toMatch(/INR 500\.00/));
+    await waitFor(() => expect(kpi("Direct expenses claimed")).toMatch(/INR 500\.00/));
     expect(kpi("Department budget left")).toMatch(/INR 1,86,000\.00/);
     expect(screen.queryByText("Asha Rao")).toBeNull();
     expect(within(screen.getByRole("table")).getByText("Ravi Kumar")).toBeInTheDocument();
@@ -143,6 +143,20 @@ describe("Finance money view", () => {
     expect(await screen.findByTestId("where")).toHaveTextContent("/expense-management/finance?tab=PENDING&tax=review");
   });
 
+  it("shows supplementary claims and corporate cards as their own flows, each counted once", async () => {
+    const supplementary = { count: 2, claimed: 1301, inApproval: 200, rejected: 0, approved: 1101, setOffAgainstAdvance: 294, paid: 807, due: 0 };
+    const cards = { requests: 1, requested: 5000, approvedLimit: 4000, spent: 4700, overspend: 700, recovered: 500, overspendOpen: 200 };
+    renderView({ ...REPORT, total: { ...REPORT.total, supplementary, cards } });
+    await waitFor(() => expect(document.querySelector("[data-money-kpi]")).not.toBeNull());
+    expect(kpi("Supplementary claimed")).toMatch(/INR 1,301\.00/);
+    expect(kpi("Supplementary claimed")).toMatch(/2 claims · 200 in approval/);
+    expect(kpi("Corporate card spend")).toMatch(/INR 4,700\.00/);
+    expect(kpi("Corporate card spend")).toMatch(/200 overspend open/);
+    // Reimbursed = direct 1,300 + supplementary 807.
+    expect(kpi("Amount reimbursed")).toMatch(/INR 2,107\.00/);
+    expect(kpi("Direct expenses claimed")).toMatch(/INR 8,500\.00/);
+  });
+
   it("hides the tax checks when nothing needs review and no receipt was scanned", async () => {
     renderView({ ...REPORT, taxReview: { linesAwaitingReview: 0, scannedLines: 0, mismatchedLines: 0 } });
     await waitFor(() => expect(document.querySelector("[data-money-tax]")).not.toBeNull());
@@ -157,7 +171,7 @@ describe("Finance money view", () => {
     fireEvent.click(within(screen.getByRole("table")).getByText("Asha Rao"));
     const detail = await waitFor(() => document.querySelector('[data-employee-detail="E1"]'));
     expect(detail.textContent).toMatch(/Held 10,000 = used 6,000 \+ salary 1,500 \+ refunded 0 \+ carried forward 500 \+ outstanding 2,000/);
-    expect(detail.textContent).toMatch(/Approved 7,000 = covered by advance 6,000 \+ company card 0 \+ no payment due 0 \+ paid 800 \+ due 200/);
+    expect(detail.textContent).toMatch(/Approved 7,000 = covered by advance 6,000 \+ no payment due 0 \+ paid 800 \+ due 200/);
     expect(kpi("Department budget left")).toMatch(/INR 59,000\.00/);
   });
 
@@ -168,12 +182,12 @@ describe("Finance money view", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /Engineering/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: /Finance/ }));
     expect(screen.getByRole("button", { name: /Departments: 2 departments/ })).toBeInTheDocument();
-    expect(kpi("Expenses claimed")).toMatch(/INR 8,500\.00/);
+    expect(kpi("Direct expenses claimed")).toMatch(/INR 8,500\.00/);
     expect(kpi("Budget left · 2 departments")).toMatch(/INR 2,45,000\.00/);
     const chips = document.querySelector("[data-money-selection]");
     expect(chips.textContent).toMatch(/Showing 2 employees in 2 departments/);
     fireEvent.click(within(chips).getByRole("button", { name: "Remove Engineering" }));
-    expect(kpi("Expenses claimed")).toMatch(/INR 500\.00/);
+    expect(kpi("Direct expenses claimed")).toMatch(/INR 500\.00/);
     expect(kpi("Department budget left")).toMatch(/INR 1,86,000\.00/);
   });
 
@@ -183,7 +197,7 @@ describe("Finance money view", () => {
     fireEvent.click(screen.getByRole("button", { name: /Employees: All employees/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: /Asha Rao/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: /Ravi Kumar/ }));
-    expect(kpi("Expenses claimed")).toMatch(/INR 8,500\.00/);
+    expect(kpi("Direct expenses claimed")).toMatch(/INR 8,500\.00/);
     expect(kpi("Amount reimbursed")).toMatch(/INR 1,300\.00/);
     expect(document.querySelector("[data-employee-detail]")).toBeNull();
     const table = screen.getByRole("table");
