@@ -260,20 +260,9 @@ export default function ApprovalsPage({ embedded = false }) {
   const suppApprovedQuery = useQuery({ ...supplementaryApprovalsQuery("approved", suppRoles), select: selectSuppCount });
   const suppRejectedQuery = useQuery({ ...supplementaryApprovalsQuery("rejected", suppRoles), select: selectSuppCount });
 
-  // Corporate card requests waiting for the manager. One asked for with a pending cash advance is decided on that
-  // advance's row and already counted with it.
+  // Corporate card requests waiting for the manager: their own flow, each decided on its own row (never with an advance).
   const cardRequestsQuery = useQuery({ ...managerCardRequestsQuery, enabled: isManager });
-  const pendingAdvanceIdsQuery = useQuery({
-    ...cashAdvanceApprovalsQuery(),
-    select: (d) => (d.list || []).map((adv) => String(adv.advanceId || adv.id)),
-  });
-  const cardPendingCount = useMemo(() => {
-    if (!isManager) return 0;
-    const onAdvanceRows = new Set(pendingAdvanceIdsQuery.data || []);
-    return (cardRequestsQuery.data || []).filter(
-      (r) => !(r.kind === "CASH_ADVANCE" && r.tripId && onAdvanceRows.has(String(r.tripId)))
-    ).length;
-  }, [isManager, cardRequestsQuery.data, pendingAdvanceIdsQuery.data]);
+  const cardPendingCount = isManager ? (cardRequestsQuery.data || []).length : 0;
 
   // Card requests the manager already decided (approved, given a card, rejected or declined by Finance) stay listed.
   const cardHistoryQuery = useQuery({ ...managerCardHistoryQuery, enabled: isManager });
@@ -599,14 +588,12 @@ export default function ApprovalsPage({ embedded = false }) {
                 );
               }
               if (src.kind === "card") {
-                // Company card requests from direct reports, as rows. A card asked for with a cash advance the table
-                // shows is on that advance's row instead.
+                // Company card requests from direct reports, as rows: decided separately from cash advances.
                 return (
                   <CardRequestApprovals
                     key={src.key}
                     outcome={src.outcome}
                     reloadKey={reloadKey}
-                    advanceOutcomes={showType("CASH") ? outcomes : []}
                     searchTerm={searchTerm}
                     rowFilter={rowFilter}
                     onRowCount={onRowCount}

@@ -1,13 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, CreditCard, Eye, MessageSquareWarning, XCircle } from "lucide-react";
 import Button from "@/components/Button/Button";
 import Modal from "@/components/Modal/modal";
 import FormTextArea from "@/components/forms/FormTextArea";
 import { showStatusToast } from "@/components/toastfy/toast";
 import { cardRequestOutcome, corporateCardApi, errorMessage, formatCardDate, formatCardMoney, MANAGER_CARD_HISTORY_KEY, MANAGER_CARD_REQUESTS_KEY, managerCardHistoryQuery, managerCardRequestsQuery } from "@/pages/expense-management/api/corporateCardApi";
-import { cashAdvanceApprovalsQuery, tabToCashStatus } from "@/pages/expense-management/approval-engine/components/CashAdvanceApprovalsList";
 import RowActionButton, { RowActions } from "./RowActionButton";
 import { ApprovalStatusBadge, cardRequestStatus } from "./approvalStatus";
 import { CARD_REQUEST_KIND_LABELS, cardTripDates } from "./CardRequestDetailsModal";
@@ -33,9 +32,8 @@ const keyDates = (r) =>
  * and assign a card); rejecting needs a reason, which the employee sees. Opened from the manager's notification with
  * ?cardRequests=1, which scrolls the rows into view.
  *
- * advanceOutcomes names the cash advance lists the table shows ("pending", "approved", "rejected"). A card asked for
- * with an advance in one of them is left out here: that advance's row shows it and decides it, so the same trip is not
- * listed twice. A card whose advance is not in the table stays here, so nothing waiting is hidden.
+ * Company cards are their own flow: every card request is decided here, on its own row, never together with a cash
+ * advance.
  *
  * Like the other lists in the table it reports its row count (onRowCount) and renders only the slice of rows the
  * page's pager gives it (windowStart / windowEnd), filtered by the page's search and column filters.
@@ -43,7 +41,6 @@ const keyDates = (r) =>
 export default function CardRequestApprovals({
   outcome = "pending",
   reloadKey,
-  advanceOutcomes = [],
   searchTerm = "",
   rowFilter = null,
   onRowCount,
@@ -73,11 +70,6 @@ export default function CardRequestApprovals({
     [isPendingView, outcome, pendingQuery.data, historyQuery.data]
   );
   const requestsLoading = isPendingView ? pendingQuery.isPending : historyQuery.isPending;
-  // The same queries the cash advance lists use, so this costs no extra request. Only the pending view moves a card
-  // asked for with an advance onto that advance's row (it is decided there).
-  const advanceLists = useQueries({
-    queries: (isPendingView ? advanceOutcomes : []).map((o) => cashAdvanceApprovalsQuery(tabToCashStatus(o))),
-  });
   const load = () => {
     queryClient.invalidateQueries({ queryKey: MANAGER_CARD_REQUESTS_KEY });
     queryClient.invalidateQueries({ queryKey: MANAGER_CARD_HISTORY_KEY });
@@ -93,15 +85,7 @@ export default function CardRequestApprovals({
     queryClient.invalidateQueries({ queryKey: MANAGER_CARD_HISTORY_KEY });
   }, [reloadKey, queryClient]);
 
-  const advanceIdsKey = advanceLists
-    .flatMap((q) => (q.data?.list || []).map((adv) => String(adv.advanceId || adv.id)))
-    .sort()
-    .join(",");
-  const requests = useMemo(() => {
-    if (!advanceIdsKey) return allRequests;
-    const onAdvanceRows = new Set(advanceIdsKey.split(","));
-    return allRequests.filter((r) => !(r.kind === "CASH_ADVANCE" && r.tripId && onAdvanceRows.has(String(r.tripId))));
-  }, [allRequests, advanceIdsKey]);
+  const requests = allRequests;
 
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -116,11 +100,7 @@ export default function CardRequestApprovals({
     });
   }, [requests, searchTerm, rowFilter, isPendingView]);
 
-  // Until the table's advance lists have loaded we cannot tell which cards belong on their rows; showing them here first
-  // would list them and then move them onto the advance rows. A list that failed does not hold the rows back (its cards
-  // stay here, so nothing waiting is hidden).
-  const advancesLoading = advanceLists.some((q) => q.data === undefined && !q.isError);
-  const ready = !requestsLoading && !advancesLoading;
+  const ready = !requestsLoading;
 
   useEffect(() => {
     if (ready && onRowCount) onRowCount(filtered.length);

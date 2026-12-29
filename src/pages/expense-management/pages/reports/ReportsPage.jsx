@@ -19,7 +19,7 @@ import Button from "@/components/Button/Button";
 import { ChartCard, TrendChart } from "@/pages/expense-management/components/dashboard/DashboardWidgets";
 import { formatMoney } from "@/pages/expense-management/components/dashboard/dashboardTheme";
 import { useDepartmentNames, useExpenseSummaryReport } from "./useExpenseSummaryReport";
-import { BreakdownTabs, RankedList, ReportSkeleton } from "./ReportWidgets";
+import { BreakdownTabs, ReportSkeleton, StatusBreakdown } from "./ReportWidgets";
 import { BarChart3, CalendarDays } from "lucide-react";
 import {
   DATE_PRESETS,
@@ -250,8 +250,8 @@ function ReportBody({ data, sections, currency }) {
     num(reimb.paidAmount) > 0 || num(reimb.awaitingPaymentAmount) > 0 || num(advances.requestedAmount) > 0 || num(advances.outstandingAmount) > 0 || num(advances.count) > 0;
 
   const advancesCard = (
-    <ChartCard title="Cash advances by status" subtitle="Advances requested in range · share by count">
-      <RankedList rows={sections.advancesByStatus} currency={currency} shareBy="count" countNoun="advances" empty="No cash advances requested in this period." />
+    <ChartCard title="Cash advances by status" subtitle="Advances requested in this period">
+      <StatusBreakdown rows={sections.advancesByStatus} currency={currency} countNoun="advances" empty="No cash advances requested in this period." />
     </ChartCard>
   );
 
@@ -317,8 +317,8 @@ function ReportBody({ data, sections, currency }) {
       <BreakdownTabs title="Spend breakdown" subtitle="Where the money went · share of total spend" tabs={breakdownTabs} currency={currency} total={spend} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <ChartCard title="Reports by status" subtitle="Share of reports, by count">
-          <RankedList rows={sections.byStatus} currency={currency} shareBy="count" countNoun="reports" />
+        <ChartCard title="Reports by status" subtitle="Expense reports with spend in this period">
+          <StatusBreakdown rows={sections.byStatus} currency={currency} countNoun="reports" />
         </ChartCard>
         {advancesCard}
       </div>

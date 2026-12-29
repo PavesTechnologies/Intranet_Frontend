@@ -41,8 +41,9 @@ export default function DisbursementConfirmationFields({
   values,
   errors = {},
   onFieldChange,
-  // Disbursements go to the employee electronically: no Cash. Repayment and settlement screens pass their own list.
-  modes = [DISBURSEMENT_MODE.BANK_TRANSFER, DISBURSEMENT_MODE.UPI, DISBURSEMENT_MODE.COMPANY_CARD],
+  // Disbursements go to the employee electronically: no Cash, and never a company card (cards are their own flow,
+  // requested under Corporate Cards). Repayment and settlement screens pass their own list.
+  modes = [DISBURSEMENT_MODE.BANK_TRANSFER, DISBURSEMENT_MODE.UPI],
   // Called with the fields read from a payment screenshot (for example, to fill the amount).
   onScreenshotRead,
 }) {

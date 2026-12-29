@@ -438,11 +438,13 @@ function EmployeeDetail({ group, departmentName, cur, onBack }) {
           { label: "Rejected", value: e.rejected, tone: STEP.stop },
           { label: "Approved", value: e.approved, tone: STEP.info },
           { label: "Adjusted against advance", value: e.coveredByAdvance, tone: STEP.advance },
+          // Paid by company card: tracked under Corporate Cards (card budget), not reimbursed and not an advance.
+          { label: "Company card", value: e.companyCard ?? 0, tone: STEP.neutral },
           { label: "No amount payable", value: e.noPaymentDue, tone: STEP.neutral },
           { label: "Paid", value: e.paid, tone: STEP.done },
           { label: "Due", value: e.due, tone: STEP.owed },
         ]}
-        check={`Approved ${short(e.approved)} = covered by advance ${short(e.coveredByAdvance)} + no payment due ${short(e.noPaymentDue)} + paid ${short(e.paid)} + due ${short(e.due)}`}
+        check={`Approved ${short(e.approved)} = covered by advance ${short(e.coveredByAdvance)} + company card ${short(e.companyCard ?? 0)} + no payment due ${short(e.noPaymentDue)} + paid ${short(e.paid)} + due ${short(e.due)}`}
       />
     </div>
   );

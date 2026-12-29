@@ -117,6 +117,68 @@ export function BreakdownTabs({ title, subtitle, tabs, currency, total }) {
   );
 }
 
+// Status colours by meaning, always shown next to the status name (never colour alone).
+const STATUS_TONES = [
+  { test: /reject|cancel|fail|declin/i, color: "#dc2626" },
+  { test: /pending|submitted|requested|review|await|settlement/i, color: "#d97706" },
+  { test: /approved|disbursed|issued|process/i, color: "#2563eb" },
+  { test: /paid|reimbursed|settled|complete/i, color: "#059669" },
+  { test: /return|correction|query|draft/i, color: "#7c3aed" },
+];
+const statusColor = (label) => STATUS_TONES.find((t) => t.test.test(label || ""))?.color ?? "#94a3b8";
+
+/**
+ * Status mix: one split bar (each status's share of the count) and a row per status with its
+ * dot, name, count, amount and share. Statuses have no rank, so they are not numbered.
+ */
+export function StatusBreakdown({ rows, currency, countNoun = "items", empty = "Nothing in this period." }) {
+  if (!rows?.length) {
+    return (
+      <div className="flex min-h-[120px] flex-col items-center justify-center gap-1.5 text-center">
+        <Inbox className="h-6 w-6 text-slate-300" />
+        <p className="text-xs text-slate-500">{empty}</p>
+      </div>
+    );
+  }
+  const sorted = [...rows].sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0));
+  const totalCount = sorted.reduce((s, r) => s + (Number(r.count) || 0), 0);
+  const totalAmount = sorted.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+  const share = (r) => (totalCount > 0 ? ((Number(r.count) || 0) / totalCount) * 100 : 0);
+
+  return (
+    <div>
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="text-sm text-slate-600">
+          <span className="text-xl font-bold tabular-nums text-slate-900">{fmtCount(totalCount)}</span> {countNoun}
+        </p>
+        <p className="text-sm font-semibold tabular-nums text-slate-700">{formatMoney(totalAmount, currency)}</p>
+      </div>
+
+      <div className="mt-3 flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-slate-100" role="img" aria-label={sorted.map((r) => `${r.label} ${fmtShare(share(r))}`).join(", ")}>
+        {sorted.map((r) => (
+          <span key={r.key} className="h-full first:rounded-l-full last:rounded-r-full" style={{ width: `${share(r)}%`, minWidth: share(r) > 0 ? 4 : 0, backgroundColor: statusColor(r.label) }} title={`${r.label}: ${fmtShare(share(r))}`} />
+        ))}
+      </div>
+
+      <ul className="mt-3 divide-y divide-slate-100">
+        {sorted.map((r) => (
+          <li key={r.key} data-status-row={r.label} className="grid grid-cols-[minmax(0,1fr)_auto_auto_3rem] items-center gap-x-4 py-2.5 text-sm">
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: statusColor(r.label) }} aria-hidden="true" />
+              <span className="truncate text-slate-800" title={r.label}>{r.label}</span>
+            </span>
+            <span className="text-right text-xs tabular-nums text-slate-500">
+              {fmtCount(r.count)} {Number(r.count) === 1 ? countNoun.replace(/s$/, "") : countNoun}
+            </span>
+            <span className="text-right font-semibold tabular-nums text-slate-900">{formatMoney(r.amount, currency)}</span>
+            <span className="text-right text-xs tabular-nums text-slate-600">{fmtShare(share(r))}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function Bone({ className = "" }) {
   return <div className={`animate-pulse rounded-md bg-slate-200/70 ${className}`} />;
 }

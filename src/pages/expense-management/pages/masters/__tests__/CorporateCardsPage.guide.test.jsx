@@ -79,17 +79,17 @@ describe("Corporate Cards: How it works", () => {
 
   it("opens the data for a notification link, and How it works still works from there", async () => {
     const user = userEvent.setup();
-    renderPage("/expense-management/corporate-cards?cardRequestFor=5100014&tripType=CASH_ADVANCE&tripId=adv-1");
+    renderPage("/expense-management/corporate-cards?cardRequestFor=5100014&tripType=CARD_REQUEST&tripId=ccr-1");
     expect(guideVisible()).toBeNull();
     await user.click(screen.getByRole("tab", { name: /How it works/ }));
     await waitFor(() => expect(guideVisible()).toBeTruthy());
   });
 
-  it("the guide's Request card button goes to the cash advance form with Corporate Card chosen", async () => {
+  it("the guide's Request a card button goes to the standalone card request form", async () => {
     const user = userEvent.setup();
     renderPage("/expense-management/corporate-cards");
     const hero = screen.getByRole("heading", { name: GUIDE_HEADING }).closest("section");
-    expect(within(hero).getByRole("button", { name: /Request card for a trip/ })).toBeTruthy();
-    await user.click(within(hero).getByRole("button", { name: /Request card for a trip/ }));
+    expect(within(hero).getByRole("button", { name: /Request a card/ })).toBeTruthy();
+    await user.click(within(hero).getByRole("button", { name: /Request a card/ }));
   });
 });

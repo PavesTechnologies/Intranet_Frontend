@@ -40,20 +40,16 @@ import { WithHint, useReportColumns } from "../../approval-engine/components/Rep
 import SplitHint from "@/pages/expense-management/components/common/SplitHint";
 import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
 import FinanceGuide from "./FinanceGuide";
-import { corporateCardApi, formatCardDate, withoutReference } from "@/pages/expense-management/api/corporateCardApi";
+import { cardRequestAssignLink, corporateCardApi, formatCardDate, isLegacyCardAdvance, withoutReference } from "@/pages/expense-management/api/corporateCardApi";
 import DeclineCardRequestModal from "../masters/DeclineCardRequestModal";
 
-const CORPORATE_CARDS_PATH = "/expense-management/corporate-cards";
-const CARD_REQUEST_KIND = { UPCOMING_TRIP: "Upcoming trip", CASH_ADVANCE: "Cash advance", EXPENSE_REPORT: "Expense report" };
+const CARD_REQUEST_KIND = { CARD_REQUEST: "Card request", UPCOMING_TRIP: "Upcoming trip", CASH_ADVANCE: "Cash advance", EXPENSE_REPORT: "Expense report" };
 
 /**
  * Corporate Cards link that opens this request's assign dialog there (the same link as Finance's notification), so
- * the card is chosen, linked to the trip or advance and given its spending limit in one place.
+ * the card is chosen and given its spending limit in one place. A card request carries tripType=CARD_REQUEST.
  */
-export const cardRequestAssignLink = (r) =>
-  r.kind === "UPCOMING_TRIP" || !r.tripId
-    ? `${CORPORATE_CARDS_PATH}?cardRequestId=${encodeURIComponent(r.requestId)}`
-    : `${CORPORATE_CARDS_PATH}?cardRequestFor=${encodeURIComponent(r.employeeId)}&tripType=${encodeURIComponent(r.kind)}&tripId=${encodeURIComponent(r.tripId)}`;
+export { cardRequestAssignLink };
 
 const EMPTY_TEXT = {
   ALL: ["Nothing to show yet.", "Reports and cash advances at every stage appear here, newest first."],
@@ -337,7 +333,8 @@ export default function FinancePage() {
     },
     staleTime: 30_000,
   });
-  const allAdvances = advancesQuery.data || [];
+  // Company cards are their own flow (Card requests stage below): legacy card-type advances are not cash advances.
+  const allAdvances = (advancesQuery.data || []).filter((adv) => !isLegacyCardAdvance(adv));
   const advanceIsPending = (adv) => (adv.status || "").toUpperCase().includes("FINANCE");
   const advanceIsRejected = (adv) => (adv.status || "").toUpperCase() === "REJECTED";
   // Decided by this user and past Finance's approval: approved, paid out, being settled or closed.
@@ -628,7 +625,6 @@ export default function FinancePage() {
           reference={advanceRef(adv)}
           chips={[
             String(adv.managerTreatment || "").toUpperCase() === "SET_OFF" && { label: "Set-off", tone: "sky", title: "The manager set off an earlier balance against this advance" },
-            adv.requestType === "CORPORATE_CARD" && { label: "Company card", tone: "amber", title: "Asked as a company card amount: assign a card on Corporate Cards rather than paying cash" },
             adv.neededByDate && { label: `Needed by ${formatDate(adv.neededByDate)}`, tone: "amber", title: "When the employee needs the cash" },
           ].filter(Boolean)}
         />

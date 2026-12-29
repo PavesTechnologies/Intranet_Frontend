@@ -83,4 +83,14 @@ describe("ReportsPage", () => {
     expect(screen.getByLabelText("From")).toHaveAttribute("type", "date");
     expect(screen.getByRole("button", { name: "Last 12 months" })).toHaveAttribute("aria-pressed", "true");
   });
+
+  it("shows status cards as a split bar with one unnumbered row per status", () => {
+    renderPage();
+    const card = screen.getByRole("heading", { name: "Cash advances by status" }).closest("section");
+    expect(within(card).getByRole("img", { name: /Approved 100%/ })).toBeInTheDocument();
+    const row = card.querySelector('[data-status-row="Approved"]');
+    expect(row).toHaveTextContent("1 advance");
+    expect(row).toHaveTextContent("100%");
+    expect(within(card).queryByText("#")).toBeNull();
+  });
 });
