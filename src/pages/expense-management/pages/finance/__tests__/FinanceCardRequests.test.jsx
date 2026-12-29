@@ -66,12 +66,17 @@ describe("Finance page: company card requests", () => {
     expect(within(row).getByRole("button", { name: /Assign a card to Sindhu Yanala/ })).toBeTruthy();
     // A request already given a card stays listed as Card assigned (the card is on its View page) and can no longer
     // be assigned or declined.
-    const done = screen.getByText("pune visit").closest("tr");
+    // Card requests lists only those waiting for a card; one already given a card is under its own status chip.
+    expect(screen.queryByText("pune visit")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Card assigned/ }));
+    const done = (await screen.findByText("pune visit")).closest("tr");
     expect(within(done).getByText("Card assigned")).toBeTruthy();
     expect(within(done).queryByText("ttk •••• 4321")).toBeNull();
     expect(within(done).getByRole("button", { name: /Assign a card to/ }).disabled).toBe(true);
 
-    fireEvent.click(within(row).getByRole("button", { name: /Decline card request/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Card requests/ }));
+    const waiting = (await screen.findByText("visit to kk")).closest("tr");
+    fireEvent.click(within(waiting).getByRole("button", { name: /Decline card request/ }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
   });
 });
