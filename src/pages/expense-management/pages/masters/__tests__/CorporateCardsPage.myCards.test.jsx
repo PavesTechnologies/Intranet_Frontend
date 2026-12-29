@@ -27,11 +27,14 @@ vi.mock("@/pages/expense-management/api/corporateCardApi", async (importOriginal
       awaitingManagerRequests: vi.fn(() => Promise.resolve([])), declineRequest: vi.fn(),
       myUpcomingTripRequests: vi.fn(),
     },
+    cardRequestApi: { mine: vi.fn(), cancel: vi.fn(() => Promise.resolve({})) },
   };
 });
+const { mockNavigate } = vi.hoisted(() => ({ mockNavigate: vi.fn() }));
+vi.mock("react-router-dom", async (importOriginal) => ({ ...(await importOriginal()), useNavigate: () => mockNavigate }));
 
 import CorporateCardsPage from "../CorporateCardsPage";
-import { corporateCardApi } from "@/pages/expense-management/api/corporateCardApi";
+import { cardRequestApi, corporateCardApi } from "@/pages/expense-management/api/corporateCardApi";
 
 const card = (over) => ({
   cardId: "c1", assignmentId: "a1", nickname: "ttk", issuingBank: "hdfc bank", network: "VISA", maskedNumber: "•••• 4321",
@@ -41,6 +44,16 @@ const requests = [
   { requestId: "r1", purpose: "ADV-1 (visit to kk)", startDate: "2026-12-19", endDate: "2026-12-20", requestedAt: "2026-12-15T09:00:00", stage: "PENDING_MANAGER" },
   { requestId: "r2", purpose: "ADV-2 (visit to jj)", startDate: "2026-12-17", endDate: "2026-12-18", requestedAt: "2026-12-15T09:00:00", stage: "PENDING_FINANCE" },
   { requestId: "r3", purpose: "ADV-3 (pune visit)", startDate: "2026-12-04", endDate: "2026-12-04", requestedAt: "2026-12-01T09:00:00", assignedCard: "ttk •••• 4321" },
+];
+
+// The caller's company card requests (GET /xms/employee/card-requests).
+const cardRequests = [
+  { requestId: "ccr-1", requestNumber: "CCR-2026-0001", purpose: "Visit to Pune", tripStartDate: "2027-01-10", tripEndDate: "2027-01-12",
+    status: "REQUESTED", stage: "PENDING_MANAGER", amountRequested: 8000, approvedLimit: null, spent: 0, overspend: 0, recovered: 0, outstanding: 0, cards: [], recoveries: [] },
+  { requestId: "ccr-2", requestNumber: "CCR-2026-0002", purpose: "Chennai audit", tripStartDate: "2026-12-01", tripEndDate: "2026-12-03",
+    status: "SETTLEMENT_PENDING", approvedLimit: 10000, spent: 11500, overspend: 1500, recovered: 0, outstanding: 1500, cards: [], recoveries: [] },
+  { requestId: "ccr-3", requestNumber: "CCR-2026-0003", purpose: "Delhi expo", tripStartDate: "2026-11-01", tripEndDate: "2026-11-02",
+    status: "CLOSED", approvedLimit: 5000, spent: 4000, overspend: 0, recovered: 0, outstanding: 0, cards: [], recoveries: [] },
 ];
 
 function renderPage() {
@@ -56,6 +69,7 @@ beforeEach(() => {
   corporateCardApi.teamCards.mockResolvedValue([]);
   corporateCardApi.pendingRequests.mockResolvedValue([]);
   corporateCardApi.myUpcomingTripRequests.mockResolvedValue(requests);
+  cardRequestApi.mine.mockResolvedValue(cardRequests);
   corporateCardApi.myCards.mockResolvedValue([
     card({ current: true, expectedReturnDate: "2099-01-01" }),
     card({ assignmentId: "a2", current: false, assignedFrom: "2026-12-01", assignedTo: "2026-12-05" }),
@@ -66,34 +80,37 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks());
 
 describe("Corporate Cards: My cards tabs", () => {
-  it("shows Requests, Actively used and Returned tabs with counts, each as a table", async () => {
+  it("lists my card requests (CCR numbers, status, limit, overspend) and lets me withdraw one still waiting", async () => {
     const user = userEvent.setup();
     renderPage();
     const tablist = await screen.findByRole("tablist", { name: "My cards" });
-    await waitFor(() => expect(within(tablist).getByRole("tab", { name: /Requests/ }).textContent).toMatch(/3/));
-    expect(within(tablist).getByRole("tab", { name: /Actively used/ }).textContent).toMatch(/1/);
-    expect(within(tablist).getByRole("tab", { name: /Returned/ }).textContent).toMatch(/2/);
-
-    // Opens on the card held right now.
-    let panel = screen.getByRole("tabpanel");
-    expect(within(panel).getByRole("columnheader", { name: "Return date" })).toBeTruthy();
-    expect(within(panel).getByText("With you")).toBeTruthy();
-    expect(within(panel).getByRole("button", { name: /I've returned the card/ })).toBeTruthy();
-
-    // Requests lists every request with its stage; one already given a card stays, with the card.
-    await user.click(within(tablist).getByRole("tab", { name: /Requests/ }));
-    panel = screen.getByRole("tabpanel");
-    expect(within(panel).getAllByRole("row")).toHaveLength(4); // header + 3
-    expect(within(panel).getByText("Waiting for manager approval")).toBeTruthy();
-    expect(within(panel).getByText("Approved · waiting for Finance")).toBeTruthy();
-    expect(within(panel).getByText(/pune visit/)).toBeTruthy();
-    expect(within(panel).getByText("Card assigned · ttk •••• 4321")).toBeTruthy();
-
-    await user.click(within(tablist).getByRole("tab", { name: /Returned/ }));
-    panel = screen.getByRole("tabpanel");
-    expect(within(panel).getByRole("columnheader", { name: "Return date" })).toBeTruthy();
-    expect(within(panel).getAllByRole("row")).toHaveLength(3);
+    const tab = within(tablist).getByRole("tab", { name: /My card requests/ });
+    await waitFor(() => expect(tab.textContent).toMatch(/3/));
+    await user.click(tab);
+    const panel = screen.getByRole("tabpanel");
+    expect(within(panel).getByText("CCR-2026-0001")).toBeTruthy();
+    expect(within(panel).getByText("Waiting for manager")).toBeTruthy();
+    expect(within(panel).getByText("Settlement pending")).toBeTruthy();
+    expect(within(panel).getByText("Closed")).toBeTruthy();
+    // Overspend and what is still to recover on the returned card.
+    expect(within(panel).getAllByText("₹1,500.00").length).toBeGreaterThan(0);
+    // Only the request still waiting can be withdrawn.
+    const withdraw = within(panel).getAllByRole("button", { name: "Withdraw" });
+    expect(withdraw).toHaveLength(1);
+    await user.click(withdraw[0]);
+    await user.click(screen.getByRole("button", { name: "Withdraw request" }));
+    await waitFor(() => expect(cardRequestApi.cancel).toHaveBeenCalledWith("ccr-1", ""));
   });
+
+  it("asks for a card on the standalone card request form, never the cash advance form", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("tablist", { name: "My cards" });
+    await user.click(screen.getAllByRole("button", { name: /Request a card/ })[0]);
+    expect(mockNavigate).toHaveBeenCalledWith("/expense-management/corporate-cards/request");
+    expect(mockNavigate).not.toHaveBeenCalledWith("/expense-management/cash-advance/request", expect.anything());
+  });
+
   it("has a Pending tab, beside Actively used, listing only my requests waiting for manager approval", async () => {
     const user = userEvent.setup();
     corporateCardApi.myUpcomingTripRequests.mockResolvedValue([

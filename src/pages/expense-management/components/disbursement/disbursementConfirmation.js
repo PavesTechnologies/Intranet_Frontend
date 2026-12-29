@@ -11,6 +11,8 @@ export const DISBURSEMENT_MODE = {
   CASH: "CASH",
   BANK_TRANSFER: "BANK_TRANSFER",
   UPI: "UPI",
+  // Legacy only: older advances were recorded as paid out by company card. Shown on those records, never offered for a
+  // new disbursement or repayment (the server refuses it: company cards are a separate flow).
   COMPANY_CARD: "COMPANY_CARD",
 };
 
@@ -18,8 +20,13 @@ export const DISBURSEMENT_MODE_OPTIONS = [
   { value: DISBURSEMENT_MODE.CASH, label: "Cash" },
   { value: DISBURSEMENT_MODE.BANK_TRANSFER, label: "Bank transfer" },
   { value: DISBURSEMENT_MODE.UPI, label: "UPI" },
-  { value: DISBURSEMENT_MODE.COMPANY_CARD, label: "Company card" },
 ];
+
+/** Display label of a recorded payout mode, including the legacy company card mode. */
+export const disbursementModeLabel = (mode) =>
+  mode === DISBURSEMENT_MODE.COMPANY_CARD
+    ? "Company card (legacy)"
+    : DISBURSEMENT_MODE_OPTIONS.find((o) => o.value === mode)?.label || mode || "";
 
 export const ACK_ALLOWED_TYPES = ["application/pdf", "image/jpeg", "image/png"];
 export const ACK_MAX_BYTES = 10 * 1024 * 1024;

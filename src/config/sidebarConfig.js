@@ -272,11 +272,19 @@ export const XMS_SUBMENU = [
     ],
   },
   {
-    // One page for everyone: Admin/Finance manage and assign cards, Finance Executive views them,
-    // managers see their team's cards, and every employee sees "My cards".
+    // Company cards are their own flow, separate from cash advances. "My Cards" is one page for everyone (Admin/Finance
+    // manage and assign cards, Finance Executive views them, managers see their team's cards, every employee sees
+    // their cards and card requests). Cards are requested only from "Request a Card"; Finance recovers overspend
+    // in "Card Settlement".
     label: "Corporate Cards",
     to: "/expense-management/corporate-cards",
     allowedRoles: XMS_EVERYONE,
+    children: [
+      // Exact match, so it is not highlighted as well on /corporate-cards/request and /corporate-cards/settlement.
+      { label: "My Cards",        to: "/expense-management/corporate-cards", end: true },
+      { label: "Request a Card",  to: "/expense-management/corporate-cards/request" },
+      { label: "Card Settlement", to: "/expense-management/corporate-cards/settlement", allowedRoles: [...XMS_FINANCE_ROLES, ...ADMIN_ROLES] },
+    ],
   },
   {
     // Finance's own work. Each page keeps its own role gate; the group shows whichever of them the user may open.

@@ -147,7 +147,9 @@ function ExampleCardExpense() {
 }
 
 export default function CorporateCardsGuide({ onRequestCard }) {
-  const requestAction = { label: "Request card for a trip", icon: Plus, onClick: onRequestCard };
+  const requestAction = onRequestCard
+    ? { label: "Request a card", icon: Plus, onClick: onRequestCard }
+    : { label: "Request a card", icon: Plus, to: "/expense-management/corporate-cards/request" };
 
   return (
     <div className="space-y-4" data-corporate-cards-guide>
@@ -171,11 +173,11 @@ export default function CorporateCardsGuide({ onRequestCard }) {
             icon: FilePlus2,
             label: "Ask for a card",
             heading: "Ask for a card before the trip",
-            body: "Click Request card for a trip. It opens the cash advance form with Corporate Card chosen, so the request carries the trip's title, dates, cost center and purpose. Submitting it sends the card request on.",
+            body: "Click Request a card. The card request has its own form and number (CCR-...): trip dates, purpose, the amount you need on the card, when you need it and when you will settle. It is separate from cash advances.",
             points: [
-              "Ask before the trip ends. A card can also be requested for an upcoming trip that has no cash advance or expense report yet.",
-              "Say how much you expect to spend on the card. It becomes the spending limit Finance starts from.",
-              "Your requests, and where each one stands, are listed under Requests. Pending shows the ones still waiting for your manager.",
+              "Ask before the trip. A card is never requested from a cash advance or an expense report.",
+              "Say how much you expect to spend on the card. Once approved it is the card's limit; spend above it is recovered when the card comes back.",
+              "Your requests, and where each one stands, are listed under My card requests. You can withdraw one while it is waiting for approval.",
             ],
             visual: <OrbitVisual icon={FilePlus2} around={[{ icon: Plane, tone: "text-indigo-600" }, { icon: CalendarDays, tone: "text-amber-500" }, { icon: CreditCard, tone: "text-sky-600" }]} />,
             action: requestAction,
@@ -274,9 +276,9 @@ export default function CorporateCardsGuide({ onRequestCard }) {
         title="See what's more"
         items={[
           { icon: ReceiptText, title: "My Expenses", body: "Add the card expenses to the trip's report. Choose Company card under How did you pay?", to: "/expense-management/expenses/my", linkLabel: "Open" },
-          { icon: HandCoins, title: "My Advances", body: "The cash advance a card request is made from, with its trip dates and settle-by date.", to: "/expense-management/cash-advance/my", linkLabel: "Open" },
+          { icon: HandCoins, title: "My card requests", body: "Each card request with its limit, spend, overspend and what is still to recover.", to: "/expense-management/corporate-cards?myTab=requests", linkLabel: "Open" },
           { icon: UserCheck, title: "My Approvals", body: "Managers decide their team's card requests here.", to: "/expense-management/approvals", linkLabel: "Open" },
-          { icon: ArrowRight, title: "Request a card", body: "Start a request for your next trip.", to: "/expense-management/cash-advance/request", linkLabel: "Request" },
+          { icon: ArrowRight, title: "Request a card", body: "Start a request for your next trip.", to: "/expense-management/corporate-cards/request", linkLabel: "Request" },
         ]}
       />
     </div>

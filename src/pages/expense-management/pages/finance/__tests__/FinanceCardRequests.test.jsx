@@ -45,8 +45,11 @@ describe("Finance page: company card requests", () => {
   it("links Assign to the request's assign dialog on Corporate Cards", () => {
     expect(cardRequestAssignLink({ kind: "UPCOMING_TRIP", requestId: "r-9" }))
       .toBe("/expense-management/corporate-cards?cardRequestId=r-9");
-    expect(cardRequestAssignLink({ kind: "CASH_ADVANCE", requestId: "a1", tripId: "a1", employeeId: "5100014" }))
-      .toBe("/expense-management/corporate-cards?cardRequestFor=5100014&tripType=CASH_ADVANCE&tripId=a1");
+    // A company card request opens with tripType=CARD_REQUEST and the request's id.
+    expect(cardRequestAssignLink({ kind: "CARD_REQUEST", requestId: "ccr-1", employeeId: "5100014" }))
+      .toBe("/expense-management/corporate-cards?cardRequestFor=5100014&tripType=CARD_REQUEST&tripId=ccr-1");
+    expect(cardRequestAssignLink({ kind: "CARD_REQUEST", requestId: "ccr-1", tripId: "ccr-1", employeeId: "5100014" }))
+      .toBe("/expense-management/corporate-cards?cardRequestFor=5100014&tripType=CARD_REQUEST&tripId=ccr-1");
   });
 
   it("shows a Card requests tile that lists approved requests with Assign and Decline", async () => {

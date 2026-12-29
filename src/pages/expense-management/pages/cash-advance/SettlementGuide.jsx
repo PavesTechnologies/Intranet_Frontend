@@ -206,7 +206,7 @@ const FINANCE_TABS = [
     icon: Banknote,
     label: "Disburse",
     heading: "Disburse an approved advance",
-    body: "Disburse is enabled only for an advance that is fully approved. Record how it was paid to the employee: bank transfer, UPI or company card. Advances are not paid in cash.",
+    body: "Disburse is enabled only for an advance that is fully approved. Record how it was paid to the employee: bank transfer or UPI. Advances are not paid in cash or by company card (cards are a separate flow under Corporate Cards).",
     points: [
       "A bank transfer needs the transaction reference and the transfer date; a payment screenshot can fill these in.",
       "If the employee's carried-forward balance covers the whole advance, no money is paid and it is recorded as disbursed by carry-forward.",

@@ -16,7 +16,6 @@ import {
   CheckCircle,
   ChevronDown,
   ArrowUpDown,
-  CreditCard,
 } from "lucide-react";
 import { formatMoney, formatDate, formatTripDates, getCostCenterValue, getStatusBadge, activeLinkedReport, linkedExpensesPath } from "@/pages/expense-management/pages/cash-advance/cashAdvanceDisplay";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
@@ -28,7 +27,7 @@ import Pagination from "@/components/Pagination/pagination";
 import ConfirmationModal from "@/components/confirmation_modal/ConfirmationModal";
 import { showStatusToast } from "@/components/toastfy/toast";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
-import { corporateCardApi, formatCardDate, formatCardMoney } from "@/pages/expense-management/api/corporateCardApi";
+import { isLegacyCardAdvance } from "@/pages/expense-management/api/corporateCardApi";
 import { useAdvanceFigures, isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 import { carryForwardRequest } from "@/pages/expense-management/pages/cash-advance/carryForwardRequest";
 import { expenseReportService } from "@/pages/expense-management/api/expenseReportsApi";
@@ -408,7 +407,8 @@ export default function MyAdvancesPage() {
         };
       });
 
-      setAdvances(enrichedAdvances);
+      // Company cards are their own flow (Corporate Cards > My card requests): legacy card-type advances are not listed.
+      setAdvances(enrichedAdvances.filter((adv) => !isLegacyCardAdvance(adv)));
     } catch (err) {
       console.error("Failed to fetch cash advances:", err);
       showStatusToast("Failed to load cash advances", "error");
@@ -419,29 +419,6 @@ export default function MyAdvancesPage() {
 
   useEffect(() => {
     fetchMyAdvances();
-  }, []);
-
-  // Company cards Finance assigned for these advances (advanceId -> card; the one still held wins, else the latest).
-  // A card given for the trip counts as disbursed on the advance's row. Without it the rows just show cash figures.
-  const [cardByAdvance, setCardByAdvance] = useState({});
-  useEffect(() => {
-    let live = true;
-    corporateCardApi
-      .myCards()
-      .then((cards) => {
-        if (!live) return;
-        const map = {};
-        (Array.isArray(cards) ? cards : []).forEach((c) => {
-          if (c?.trip?.type !== "CASH_ADVANCE" || !c.trip.id) return;
-          const prev = map[c.trip.id];
-          const newer = !prev || (c.current && !prev.current)
-            || (c.current === prev.current && String(c.assignedFrom || "") > String(prev.assignedFrom || ""));
-          if (newer) map[c.trip.id] = c;
-        });
-        setCardByAdvance(map);
-      })
-      .catch(() => live && setCardByAdvance({}));
-    return () => { live = false; };
   }, []);
 
   // Filtered Advances
@@ -678,8 +655,7 @@ export default function MyAdvancesPage() {
                   const shownAmount = cf && !f.approvedKnown ? cf.total : f.approvedKnown ? f.approved : isDraft ? draftAmount : f.requested;
 
                   const overdue = isOverdue(adv);
-                  // A corporate card request can be withdrawn while it waits (not once the card is issued).
-                  const canCancel = isDraft || isSubmitted || statusUpper === "CARD_REQUESTED";
+                  const canCancel = isDraft || isSubmitted;
                   const canAddExpenses = canSubmitLinkedExpenses(adv);
                   const addReason = canAddExpenses
                     ? activeLinkedReport(adv, f.reports) ? "Add expenses to the linked expense report" : "Add expenses for this advance"
@@ -687,11 +663,6 @@ export default function MyAdvancesPage() {
                       ? "Available once the advance is disbursed"
                       : "Nothing left to account for on this advance";
                   const settleBy = getSettlementDueDate(adv);
-                  const card = cardByAdvance[advId];
-                  const cardTitle = card
-                    ? [card.displayLabel, card.current ? `Usable from ${formatCardDate(card.assignedFrom)}` : `Returned ${formatCardDate(card.assignedTo)}`,
-                      card.spendLimit != null ? `Limit ${formatCardMoney(card.spendLimit, card.limitCurrencyCode || cur)}` : "No limit set"].join(" · ")
-                    : undefined;
                   const hint = loading ? null : advanceMovementHint(f, adv.outstandingBalance != null ? Number(adv.outstandingBalance) : undefined, overdue);
 
                   return (
@@ -700,20 +671,6 @@ export default function MyAdvancesPage() {
                       <td className="max-w-[16rem] py-3 pl-5 pr-3">
                         <p className="truncate text-[13px] font-semibold text-gray-900" title={adv.title || undefined}>{adv.title || "Cash Advance"}</p>
                         <p className="mt-0.5 font-mono text-[10.5px] text-gray-400" title={String(advId)}>{shortAdvanceId(advId)}</p>
-                        {adv.requestType === "CORPORATE_CARD" && (
-                          <span className="mt-1 mr-1 inline-flex items-center rounded-full bg-violet-50 px-2 py-0.5 text-[10.5px] font-semibold text-violet-700 ring-1 ring-inset ring-violet-600/20">
-                            Corporate card request
-                          </span>
-                        )}
-                        {card && (
-                          <span
-                            className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ring-1 ring-inset ${card.current ? "bg-indigo-50 text-indigo-700 ring-indigo-600/20" : "bg-gray-100 text-gray-600 ring-gray-500/20"}`}
-                            title={cardTitle}
-                          >
-                            <CreditCard size={11} />
-                            Corporate card{card.maskedNumber ? ` · ${card.maskedNumber}` : ""}{card.current ? "" : " · returned"}
-                          </span>
-                        )}
                       </td>
                       <td className="max-w-[10rem] py-3 px-3">
                         <span className="block truncate text-xs text-gray-700" title={getCostCenterValue(adv) || undefined}>{getCostCenterValue(adv) || "—"}</span>
@@ -730,13 +687,6 @@ export default function MyAdvancesPage() {
                       <td className="py-3 px-3 text-right whitespace-nowrap tabular-nums">
                         {loading ? (
                           <span className="text-gray-300">…</span>
-                        ) : !f.paidOut && card ? (
-                          <div className="text-right" title={cardTitle}>
-                            <p className="text-[12px] font-semibold text-emerald-700">Disbursed · Corporate card</p>
-                            <p className="mt-0.5 text-[11px] text-gray-400">
-                              {card.spendLimit != null ? `Limit ${formatCardMoney(card.spendLimit, card.limitCurrencyCode || cur)}` : "No limit set"}
-                            </p>
-                          </div>
                         ) : !f.paidOut ? (
                           <span className="text-[11px] text-gray-400" title="Nothing is outstanding until the advance is disbursed">Not disbursed</span>
                         ) : (

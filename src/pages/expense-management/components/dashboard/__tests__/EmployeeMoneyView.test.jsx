@@ -157,7 +157,7 @@ describe("Finance money view", () => {
     fireEvent.click(within(screen.getByRole("table")).getByText("Asha Rao"));
     const detail = await waitFor(() => document.querySelector('[data-employee-detail="E1"]'));
     expect(detail.textContent).toMatch(/Held 10,000 = used 6,000 \+ salary 1,500 \+ refunded 0 \+ carried forward 500 \+ outstanding 2,000/);
-    expect(detail.textContent).toMatch(/Approved 7,000 = covered by advance 6,000 \+ no payment due 0 \+ paid 800 \+ due 200/);
+    expect(detail.textContent).toMatch(/Approved 7,000 = covered by advance 6,000 \+ company card 0 \+ no payment due 0 \+ paid 800 \+ due 200/);
     expect(kpi("Department budget left")).toMatch(/INR 59,000\.00/);
   });
 
