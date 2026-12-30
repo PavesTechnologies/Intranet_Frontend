@@ -184,7 +184,7 @@ export default function MyLedgerGuide({ mode = "employee", onShowLedger }) {
       label: "Team views",
       heading: "One employee, or the payments you recorded",
       body: "Every employee's entries are in one ledger. Use the Employee and Processed by filters to narrow it to one person, or to the payments you recorded.",
-      points: ["Every line says whose money it is and who processed the payment."],
+      points: ["Every line says whose money it is."],
       visual: <OrbitVisual icon={Users} around={[{ icon: UserCheck, tone: "text-emerald-600" }, { icon: Table2 }, { icon: Wallet, tone: "text-indigo-600" }]} />,
     });
   }
