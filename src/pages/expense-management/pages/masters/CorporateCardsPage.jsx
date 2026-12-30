@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import Button from "@/components/Button/Button";
+import StatCard from "@/components/Cards/StatCard";
 import Modal from "@/components/Modal/modal";
 import ConfirmationModal from "@/components/confirmation_modal/ConfirmationModal";
 import LoadingSpinner from "@/components/LoadingSpinner";
@@ -193,7 +194,7 @@ const NetworkMark = ({ network, size }) => {
 };
 
 /** A small white badge with the card scheme's logo. Greyed out when the card is hotlisted or cancelled. */
-const CardThumb = ({ card, size = "md" }) => {
+export const CardThumb = ({ card, size = "md" }) => {
   const inactive = card.status === "CLOSED" || card.status === "BLOCKED" || (card.cardStatus && card.cardStatus !== "ACTIVE");
   return (
     <span
@@ -280,23 +281,6 @@ const HolderSpend = ({ spend, limit }) => {
   );
 };
 
-/** A count in the header strip; clicking it (when it filters the list) jumps to that filter. */
-const STAT_ACCENTS = { indigo: "bg-indigo-500", emerald: "bg-emerald-500", sky: "bg-sky-500", amber: "bg-amber-500", red: "bg-red-500", gray: "bg-gray-300" };
-const StatTile = ({ label, value, tone = "gray", onClick }) => {
-  const Tag = onClick ? "button" : "div";
-  return (
-    <Tag
-      {...(onClick ? { type: "button", onClick } : {})}
-      className={`group flex flex-col gap-1 px-5 py-3.5 text-left ${onClick ? "transition hover:bg-white" : ""}`}
-    >
-      <span className="flex items-center gap-2 text-xs font-medium text-gray-500">
-        <span className={`h-2 w-2 shrink-0 rounded-full ${STAT_ACCENTS[tone] || STAT_ACCENTS.gray}`} aria-hidden="true" />
-        <span className="truncate">{label}</span>
-      </span>
-      <span className={`text-2xl font-bold leading-none tabular-nums ${tone === "red" ? "text-red-700" : tone === "amber" ? "text-amber-700" : "text-[#0a174e]"}`}>{value}</span>
-    </Tag>
-  );
-};
 
 /** Case-insensitive "contains" across a row's searchable values. */
 const matchesSearch = (q, values) =>
@@ -383,7 +367,7 @@ const initials = (name) =>
   String(name || "?").trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("") || "?";
 
 const Avatar = ({ name }) => (
-  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-100 to-indigo-200 text-sm font-bold text-indigo-800" aria-hidden="true">
+  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-100 to-indigo-200 text-xs font-bold text-indigo-800" aria-hidden="true">
     {initials(name)}
   </span>
 );
@@ -490,6 +474,51 @@ function RowMenu({ items, label }) {
             </React.Fragment>
           ))}
         </div>,
+        document.body,
+      )}
+    </>
+  );
+}
+
+const ACTION_TONES = {
+  primary: "bg-[#0A0082] text-white hover:bg-[#08006b]",
+  amber: "bg-amber-500 text-white hover:bg-amber-600",
+  outline: "border border-gray-200 bg-white text-gray-600 hover:border-[#0A0082]/40 hover:bg-indigo-50 hover:text-[#0A0082]",
+  emerald: "border border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50",
+};
+
+/** Icon-only row action. Its label shows in a tooltip on hover or keyboard focus, and is the button's accessible name. */
+export function ActionIcon({ label, icon: Icon, onClick, tone = "outline", disabled, hint }) {
+  const [tip, setTip] = useState(null);
+  const show = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setTip({ x: r.left + r.width / 2, y: r.top });
+  };
+  const hide = () => setTip(null);
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={label}
+        onClick={(e) => { hide(); onClick?.(e); }}
+        disabled={disabled}
+        onMouseEnter={show}
+        onMouseLeave={hide}
+        onFocus={show}
+        onBlur={hide}
+        className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/40 disabled:cursor-not-allowed disabled:opacity-40 ${ACTION_TONES[tone] || ACTION_TONES.outline}`}
+      >
+        <Icon size={15} aria-hidden="true" />
+      </button>
+      {tip && createPortal(
+        <span
+          role="tooltip"
+          style={{ position: "fixed", left: tip.x, top: tip.y - 6, transform: "translate(-50%, -100%)" }}
+          className="pointer-events-none z-[1100] max-w-[260px] rounded-md bg-gray-900 px-2 py-1 text-center text-[11px] font-medium leading-snug text-white shadow-lg"
+        >
+          {label}
+          {hint && <span className="block font-normal text-gray-300">{hint}</span>}
+        </span>,
         document.body,
       )}
     </>
@@ -752,39 +781,20 @@ export default function CorporateCardsPage() {
     let primary = null;
     if (canAssign && holder && awaitingReturn) {
       primary = (
-        <Button type="button" variant="primary" size="small"
-          className="h-8 whitespace-nowrap border-amber-500 !bg-amber-500 px-3 text-xs text-white hover:!bg-amber-600"
-          onClick={() => setUnassignCard(card)}
-          title="The cardholder says they returned the card. Check you have it, then record the return.">
-          <UserMinus size={14} /> Confirm return
-        </Button>
+        <ActionIcon label="Confirm return" icon={UserMinus} tone="amber" onClick={() => setUnassignCard(card)}
+          hint="The cardholder says they returned the card. Check you have it, then record the return." />
       );
     } else if (canAssign && movableRequest) {
       primary = (
-        <Button type="button" variant="primary" size="small" className="h-8 whitespace-nowrap px-3 text-xs"
-          onClick={() => openRequest(movableRequest, card.cardId)}
-          title={`Move this card to ${movableRequest.title}: the current holding is closed today and the card is issued again to ${holder.employeeName || holder.employeeId} for the requested trip.`}>
-          <ArrowLeftRight size={14} /> Move to trip
-        </Button>
+        <ActionIcon label="Move to trip" icon={ArrowLeftRight} tone="primary" onClick={() => openRequest(movableRequest, card.cardId)}
+          hint={`Issue it again to ${holder.employeeName || holder.employeeId} for ${movableRequest.title}`} />
       );
     } else if (canAssign && card.status === "ACTIVE" && !holder) {
-      primary = (
-        <Button type="button" variant="primary" size="small" className="h-8 whitespace-nowrap px-3 text-xs" onClick={() => setAssignCard(card)}>
-          <UserCheck size={14} /> Issue
-        </Button>
-      );
+      primary = <ActionIcon label="Issue to a cardholder" icon={UserCheck} tone="primary" onClick={() => setAssignCard(card)} />;
     } else if (canAssign && holder) {
-      primary = (
-        <Button type="button" variant="outline" size="small" className="h-8 whitespace-nowrap px-3 text-xs" onClick={() => setUnassignCard(card)}>
-          <UserMinus size={14} /> Return
-        </Button>
-      );
+      primary = <ActionIcon label="Record return" icon={UserMinus} onClick={() => setUnassignCard(card)} />;
     } else if (canHotlist && card.status === "BLOCKED") {
-      primary = (
-        <Button type="button" variant="outline" size="small" className="h-8 whitespace-nowrap px-3 text-xs" onClick={() => setStatusChange({ card, status: "ACTIVE" })}>
-          <RotateCcw size={14} /> Reactivate
-        </Button>
-      );
+      primary = <ActionIcon label="Reactivate card" icon={RotateCcw} tone="emerald" onClick={() => setStatusChange({ card, status: "ACTIVE" })} />;
     }
 
     const menu = [
@@ -830,15 +840,19 @@ export default function CorporateCardsPage() {
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <Breadcrumb items={breadcrumbs} />
 
-      <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-        <div className="px-5 py-4 sm:px-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
+        <div className="p-3.5 sm:p-4">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-[#0A0082]">
+              <CreditCard size={20} aria-hidden="true" />
+            </span>
             <div className="min-w-0">
-              <h1 className="text-xl font-bold leading-tight text-[#0a174e]">Corporate Cards</h1>
-              <p className="mt-1 text-sm text-gray-500">
+              <h1 className="text-lg font-bold text-[#0a174e]">Corporate Cards</h1>
+              <p className="mt-0.5 text-xs text-gray-500">
                 {canManage
                   ? "Onboard company cards, issue them to cardholders and track what was spent."
                   : canAssign
@@ -848,22 +862,23 @@ export default function CorporateCardsPage() {
                     : "The company cards issued to you. Choose one under “How did you pay?” when you add a company-card expense."}
               </p>
             </div>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               {canAssign && (
-                <Button type="button" onClick={() => setRequestsOpen(true)} variant="outline" size="medium"
+                <Button type="button" onClick={() => setRequestsOpen(true)} variant="outline" size="small"
                   className={`shrink-0 whitespace-nowrap ${pendingRequests.length > 0 ? "!border-amber-300 !bg-amber-50 !text-amber-800" : ""}`}>
                   <UserCheck size={16} /> Card requests
                   <span className={`rounded-full px-1.5 text-[11px] font-semibold tabular-nums ${pendingRequests.length > 0 ? "bg-amber-500 text-white" : "bg-gray-100 text-gray-600"}`}>{pendingRequests.length}</span>
                 </Button>
               )}
               {canViewAll && deactivatedCards.length > 0 && (
-                <Button type="button" onClick={() => setDeactivatedOpen(true)} variant="outline" size="medium" className="shrink-0 whitespace-nowrap">
+                <Button type="button" onClick={() => setDeactivatedOpen(true)} variant="outline" size="small" className="shrink-0 whitespace-nowrap">
                   <Ban size={16} /> Deactivated
                   <span className="rounded-full bg-gray-100 px-1.5 text-[11px] font-semibold tabular-nums text-gray-600">{deactivatedCards.length}</span>
                 </Button>
               )}
               {canAdd && (
-                <Button onClick={() => setCardModal({ card: null })} variant="primary" size="medium" className="shrink-0 whitespace-nowrap shadow-sm">
+                <Button onClick={() => setCardModal({ card: null })} variant="primary" size="small" className="shrink-0 whitespace-nowrap shadow-sm">
                   <Plus size={16} /> Onboard card
                 </Button>
               )}
@@ -871,24 +886,25 @@ export default function CorporateCardsPage() {
           </div>
           {canViewAll && <HowItWorks />}
         </div>
-        {canViewAll && !loading && (
-          <div className="grid grid-cols-2 divide-x divide-y divide-gray-100 border-t border-gray-100 bg-gray-50/60 sm:grid-cols-3 sm:divide-y-0 lg:grid-cols-5">
-            <StatTile label="Total cards" value={stats.ALL} icon={CreditCard} tone="indigo" onClick={() => setView("cards")} />
-            <StatTile label="Available" value={stats.AVAILABLE} icon={CheckCircle2} tone="emerald" onClick={() => setView("cards")} />
-            <StatTile label="With cardholders" value={stats.ASSIGNED} icon={UserCheck} tone="sky" onClick={() => showIssues(ISSUE_HELD)} />
-            <StatTile label="Overdue" value={stats.OVERDUE} icon={Clock} tone={stats.OVERDUE > 0 ? "red" : "gray"} onClick={() => showIssues(ISSUE_OVERDUE)} />
-            {canAssign && (
-              <StatTile label="Requests waiting" value={pendingRequests.length} icon={Users} tone={pendingRequests.length > 0 ? "amber" : "gray"}
-                onClick={() => { setRequestStatus("pending"); setRequestsOpen(true); }} />
-            )}
-          </div>
-        )}
       </div>
 
+      {canViewAll && !loading && (
+        <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${canAssign ? "xl:grid-cols-5" : "xl:grid-cols-4"}`} data-cards-kpis>
+          <StatCard variant="detailed" title="Total cards" value={String(stats.ALL)} subtitle="Active company cards" icon={CreditCard} accent="#0A0082" onClick={() => setView("cards")} actionLabel="Show all cards" />
+          <StatCard variant="detailed" title="Available" value={String(stats.AVAILABLE)} subtitle="With Finance, ready to issue" icon={CheckCircle2} accent="#059669" onClick={() => setView("cards")} actionLabel="Show all cards" />
+          <StatCard variant="detailed" title="With cardholders" value={String(stats.ASSIGNED)} subtitle="Cards out with employees" icon={UserCheck} accent="#2563eb" onClick={() => showIssues(ISSUE_HELD)} actionLabel="Show cards with cardholders" />
+          <StatCard variant="detailed" title="Overdue" value={String(stats.OVERDUE)} subtitle="Past the return date" icon={Clock} accent="#e11d48" textColor={stats.OVERDUE > 0 ? "text-rose-700" : undefined} onClick={() => showIssues(ISSUE_OVERDUE)} actionLabel="Show overdue cards" />
+          {canAssign && (
+            <StatCard variant="detailed" title="Requests waiting" value={String(pendingRequests.length)} subtitle="Card requests to assign" icon={Users} accent="#d97706"
+              onClick={() => { setRequestStatus("pending"); setRequestsOpen(true); }} actionLabel="Open card requests" />
+          )}
+        </div>
+      )}
+
       {canViewAll && (
-        <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm" data-cards-workspace>
-          <div className="flex flex-col gap-2 border-b border-gray-200 bg-gray-50/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-            <div className="inline-flex w-full rounded-xl bg-gray-200/70 p-1 sm:w-auto" role="tablist" aria-label="Corporate cards">
+        <section className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm" data-cards-workspace>
+          <div className="flex flex-col gap-2 border-b border-gray-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap gap-1" role="tablist" aria-label="Corporate cards">
               {mainTabs.map(({ key, label, icon: Icon, count, alert }) => {
                 const selected = activeView === key;
                 return (
@@ -898,14 +914,14 @@ export default function CorporateCardsPage() {
                     role="tab"
                     aria-selected={selected}
                     onClick={() => setView(key)}
-                    className={`inline-flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition sm:flex-none ${
-                      selected ? "bg-white text-[#0a174e] shadow-sm" : "text-gray-600 hover:text-gray-900"
+                    className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      selected ? "bg-[#0A0082] text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"
                     }`}
                   >
-                    <Icon size={16} aria-hidden="true" />
+                    <Icon size={14} aria-hidden="true" />
                     {label}
-                    <span className={`min-w-[1.4rem] rounded-full px-1.5 text-center text-[11px] tabular-nums ${
-                      alert ? "bg-amber-100 text-amber-800" : selected ? "bg-[#0a174e] text-white" : "bg-white/70 text-gray-600"
+                    <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${
+                      alert ? "bg-amber-100 text-amber-800" : selected ? "bg-white/20" : "bg-white text-gray-600"
                     }`}>{count}</span>
                   </button>
                 );
@@ -918,7 +934,7 @@ export default function CorporateCardsPage() {
             </p>
           </div>
 
-          <div className="p-4 sm:p-5" role="tabpanel" aria-label={mainTabs.find((t) => t.key === activeView)?.label}>
+          <div className="p-4" role="tabpanel" aria-label={mainTabs.find((t) => t.key === activeView)?.label}>
           {activeView === "issues" ? (
             <IssuesView
               rows={issueRows === null ? null : issueFilters.filtered}
@@ -1059,10 +1075,7 @@ export default function CorporateCardsPage() {
                 const a = cardActions(c);
                 const close = (fn) => () => { setDeactivatedOpen(false); fn(); };
                 return { ...a, primary: canHotlist && c.status === "BLOCKED" ? (
-                  <Button type="button" variant="outline" size="small" className="h-8 whitespace-nowrap px-3 text-xs"
-                    onClick={close(() => setStatusChange({ card: c, status: "ACTIVE" }))}>
-                    <RotateCcw size={14} /> Reactivate
-                  </Button>
+                  <ActionIcon label="Reactivate card" icon={RotateCcw} tone="emerald" onClick={close(() => setStatusChange({ card: c, status: "ACTIVE" }))} />
                 ) : a.primary, menu: a.menu.map((m) => ({ ...m, onClick: close(m.onClick) })) };
               }} />
           </div>
@@ -1470,7 +1483,7 @@ function CardNowCell({ card }) {
 }
 
 /** Finance: what a cardholder charged on the card during one issue - requested vs used, then every expense line. */
-function CardTransactionsModal({ issue, onClose }) {
+export function CardTransactionsModal({ issue, onClose }) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -1497,31 +1510,32 @@ function CardTransactionsModal({ issue, onClose }) {
       onClose={onClose}
       title="Card transactions"
       subtitle={`${issue.card.nickname} ${issue.card.maskedNumber} · ${issue.employeeName || issue.employeeId}`}
-      size="xl"
+      size="6xl"
+      maxHeight="max-h-[90vh]"
     >
-      <div className="space-y-4 py-2" data-card-transactions>
+      <div className="min-h-[50vh] space-y-5 py-3" data-card-transactions>
         {!data && !failed && <div className="flex justify-center py-10"><LoadingSpinner /></div>}
         {failed && <p className="py-8 text-center text-sm text-gray-500">The transactions could not be loaded.</p>}
         {data && (
           <>
-            <div className="grid gap-3 sm:grid-cols-4">
-              <div className="rounded-lg border border-gray-200 p-3">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">
+              <div className="rounded-xl border border-gray-200 p-4">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Trip</p>
-                <p className="mt-1 truncate text-sm font-semibold text-gray-800" title={tripTitle(data.trip)}>{data.trip ? tripTitle(data.trip) : "Not linked"}</p>
-                <p className="text-xs text-gray-500">
+                <p className="mt-1.5 text-sm font-semibold leading-snug text-gray-800">{data.trip ? tripTitle(data.trip) : "Not linked"}</p>
+                <p className="mt-0.5 text-xs text-gray-500">
                   {formatCardDate(data.assignedFrom)} – {data.assignedTo ? formatCardDate(data.assignedTo) : "now"}
                 </p>
               </div>
-              <div className="rounded-lg border border-gray-200 p-3">
+              <div className="rounded-xl border border-gray-200 p-4">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{data.requestedLabel || "Amount requested"}</p>
-                <p className="mt-1 text-lg font-bold tabular-nums text-[#0a174e]">{requested != null ? formatAmount(requested, cur) : "—"}</p>
+                <p className="mt-1.5 text-xl font-bold tabular-nums text-[#0a174e]">{requested != null ? formatAmount(requested, cur) : "—"}</p>
               </div>
-              <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-3">
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-indigo-700">Used on the card</p>
-                <p className="mt-1 text-lg font-bold tabular-nums text-indigo-900">{formatAmount(used, cur)}</p>
+                <p className="mt-1.5 text-xl font-bold tabular-nums text-indigo-900">{formatAmount(used, cur)}</p>
                 <p className="text-xs text-indigo-700">{data.lines.length} expense{data.lines.length === 1 ? "" : "s"}</p>
               </div>
-              <div className={`rounded-lg border p-3 ${left != null && left < 0 ? "border-red-200 bg-red-50/60" : "border-emerald-200 bg-emerald-50/50"}`}>
+              <div className={`rounded-xl border p-4 ${left != null && left < 0 ? "border-red-200 bg-red-50/60" : "border-emerald-200 bg-emerald-50/50"}`}>
                 <p className={`text-[11px] font-semibold uppercase tracking-wide ${left != null && left < 0 ? "text-red-700" : "text-emerald-700"}`}>
                   {left != null && left < 0 ? "Over the requested amount" : "Not used"}
                 </p>
@@ -1554,12 +1568,12 @@ function CardTransactionsModal({ issue, onClose }) {
                         <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(l.expenseDate)}</td>
                         <td className={`${myTd} font-medium text-gray-800`}>{l.merchantName || "—"}</td>
                         <td className={`${myTd} text-gray-700`}>{l.categoryName || "—"}</td>
-                        <td className={`${myTd} max-w-[220px] text-xs text-gray-600`}>
+                        <td className={`${myTd} min-w-[200px] max-w-[360px] text-gray-600`}>
                           {l.description ? <span className="line-clamp-2" title={l.description}>{l.description}</span> : <span className="text-gray-400">—</span>}
                         </td>
-                        <td className={`${myTd} text-xs`}>
+                        <td className={`${myTd} min-w-[220px]`}>
                           <p className="font-medium text-gray-800">{l.reportTitle || l.reportNumber}</p>
-                          {l.reportStatus && <p className="text-gray-500">{l.reportStatus.replace(/_/g, " ").toLowerCase()}</p>}
+                          {l.reportStatus && <p className="text-xs capitalize text-gray-500">{l.reportStatus.replace(/_/g, " ").toLowerCase()}</p>}
                         </td>
                         <td className={`${myTd} whitespace-nowrap text-right tabular-nums`}>
                           <p className="font-semibold text-gray-800">{formatAmount(l.amount, l.currencyCode)}</p>
@@ -1572,8 +1586,8 @@ function CardTransactionsModal({ issue, onClose }) {
                   </tbody>
                   <tfoot className="bg-gray-50 text-sm">
                     <tr>
-                      <td colSpan={5} className="px-3 py-2.5 text-right font-semibold text-gray-700">Total used</td>
-                      <td className="px-3 py-2.5 text-right font-bold tabular-nums text-[#0a174e]">{formatAmount(used, cur)}</td>
+                      <td colSpan={5} className="px-2.5 py-2.5 text-right font-semibold text-gray-700">Total used</td>
+                      <td className="px-2.5 py-2.5 text-right font-bold tabular-nums text-[#0a174e]">{formatAmount(used, cur)}</td>
                     </tr>
                   </tfoot>
                 </table>
@@ -1836,7 +1850,7 @@ function IssuesView({ rows, total, search, onSearch, filters, canAssign, onRetur
         shown={rows.length} total={total} noun="issues" panel={filters.panel} chips={filters.chips}
         onClear={() => { onSearch(""); filters.clearAll(); }} />
 
-      <div className="grid grid-cols-2 divide-x divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-gray-50/50 sm:grid-cols-3 lg:grid-cols-5 lg:divide-y-0" data-issue-totals>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 rounded-lg border border-gray-200 bg-slate-50/70 px-4 py-2" data-issue-totals>
         <SummaryFigure label="With cardholders now" value={held.length} />
         <SummaryFigure label="Overdue" value={count(ISSUE_OVERDUE)} tone={count(ISSUE_OVERDUE) > 0 ? "text-red-700" : "text-[#0a174e]"} />
         <SummaryFigure label="Return pending" value={count(["Return pending"])} tone={count(["Return pending"]) > 0 ? "text-amber-700" : "text-[#0a174e]"} />
@@ -1960,115 +1974,105 @@ function spendByHolder(rows) {
 }
 
 /** Under an available card: its total budget, how much each cardholder used of it, then every issue. */
-function CardBudget({ card, rows, figures: f, onViewSpend }) {
+export function CardBudget({ card, rows, figures: f, onViewSpend }) {
   if (rows === null) return <p className="py-3 text-xs text-gray-400">Loading history…</p>;
   const users = spendByHolder(rows);
+  const usedBy = users.filter((u) => u.amount > 0);
   const cur = f.currency || card.currencyCode || "INR";
+  const Field = ({ label, children, mono }) => (
+    <div className="min-w-0">
+      <dt className="text-[11px] font-medium uppercase tracking-wide text-gray-500">{label}</dt>
+      <dd className={`mt-0.5 truncate text-sm font-medium text-gray-800 ${mono ? "font-mono" : ""}`}>{children}</dd>
+    </div>
+  );
+  const Row = ({ label, children, tone = "text-gray-800", strong }) => (
+    <div className="flex justify-between gap-3">
+      <dt className={strong ? "font-medium text-gray-700" : "text-gray-500"}>{label}</dt>
+      <dd className={`tabular-nums ${strong ? "font-bold" : "font-semibold"} ${tone}`}>{children}</dd>
+    </div>
+  );
+  const owed = f.recovery.owed - f.recovery.withPayroll;
   return (
-    <div className="space-y-3" data-card-budget={card.cardId}>
-      <div className="grid gap-3 lg:grid-cols-[minmax(220px,0.8fr)_minmax(220px,0.8fr)_2fr]">
-        <div className="rounded-lg border border-gray-200 bg-white p-3" data-card-details>
-          <p className="text-[11px] font-bold uppercase tracking-wide text-gray-500">Card details</p>
-          <dl className="mt-2 space-y-1.5 text-sm">
-            <div className="flex justify-between gap-3"><dt className="text-gray-500">Nickname</dt><dd className="truncate font-semibold text-gray-800">{card.nickname}</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-gray-500">Card number</dt><dd className="font-mono text-gray-800">{card.maskedNumber}</dd></div>
-            {card.cardProfile && <div className="flex justify-between gap-3"><dt className="text-gray-500">Configuration</dt><dd className="truncate text-gray-800">{card.cardProfile.name}</dd></div>}
-            <div className="flex justify-between gap-3"><dt className="text-gray-500">Type</dt><dd className="text-gray-800">{CARD_TYPES.find((t) => t.value === card.cardType)?.label || card.cardType || "—"}</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-gray-500">Bank</dt><dd className="truncate text-gray-800">{card.issuingBank || "—"}</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-gray-500">Network</dt><dd className="text-gray-800">{networkLabel(card.network) || "—"}</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-gray-500">Card limit</dt><dd className="font-semibold tabular-nums text-[#0a174e]">{f.limit != null ? formatAmount(f.limit, cur) : "Not set"}</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-gray-500">Now with</dt><dd className="truncate text-gray-800">{card.currentHolder ? (card.currentHolder.employeeName || card.currentHolder.employeeId) : "Finance (free)"}</dd></div>
+    <div className="space-y-4" data-card-budget={card.cardId}>
+      <div className="grid gap-4 lg:grid-cols-2">
+        {/* Left: what the card is. */}
+        <div className="rounded-xl border border-gray-200 bg-white p-4" data-card-details>
+          <p className="text-xs font-bold uppercase tracking-wide text-[#0a174e]">Card details</p>
+          <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
+            <Field label="Card number" mono>{card.maskedNumber}</Field>
+            <Field label="Type">{CARD_TYPES.find((t) => t.value === card.cardType)?.label || card.cardType || "—"}</Field>
+            <Field label="Network">{networkLabel(card.network) || "—"}</Field>
+            <Field label="Bank">{card.issuingBank || "—"}</Field>
+            {card.cardProfile && <Field label="Configuration">{card.cardProfile.name}</Field>}
+            <Field label="Card limit"><span className="font-semibold tabular-nums text-[#0a174e]">{f.limit != null ? formatAmount(f.limit, cur) : "Not set"}</span></Field>
+            <Field label="Now with">{card.currentHolder ? (card.currentHolder.employeeName || card.currentHolder.employeeId) : "Finance (free)"}</Field>
           </dl>
-          <p className="mt-2 text-[11px] text-gray-400">{cardCostCenterText(card)}</p>
+          <p className="mt-3 border-t border-gray-100 pt-2 text-[11px] text-gray-500">{cardCostCenterText(card)}</p>
         </div>
-        <div className="rounded-lg border border-gray-200 bg-white p-3">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-gray-500">Credit limit &amp; utilisation</p>
-          <dl className="mt-2 space-y-1.5 text-sm">
-            <div className="flex justify-between"><dt className="text-gray-500">Credit limit</dt><dd className="font-semibold tabular-nums text-[#0a174e]">{f.limit != null ? formatAmount(f.limit, cur) : "Not set"}</dd></div>
-            <div className="flex justify-between"><dt className="text-gray-500">Utilised</dt><dd className="font-semibold tabular-nums text-indigo-800">{formatAmount(f.spent, cur)}</dd></div>
-            <div className="flex justify-between"><dt className="text-gray-500">Available limit</dt><dd className={`font-semibold tabular-nums ${f.left != null && f.left < 0 ? "text-red-700" : "text-emerald-700"}`}>{f.left != null ? formatAmount(f.left, cur) : "—"}</dd></div>
-          </dl>
-          {f.recovery.overBy > 0 && (
-            <dl className="mt-2 space-y-1.5 border-t border-dashed border-gray-200 pt-2 text-sm" data-card-recovery>
-              <div className="flex justify-between"><dt className="text-gray-500">Excess over spend limit</dt><dd className="font-semibold tabular-nums text-gray-800">{formatAmount(f.recovery.overBy, cur)}</dd></div>
-              {f.recovery.salary > 0 && <div className="flex justify-between"><dt className="text-gray-500">Recovered via salary deduction</dt><dd className="font-semibold tabular-nums text-emerald-700">− {formatAmount(f.recovery.salary, cur)}</dd></div>}
-              {f.recovery.repaid > 0 && <div className="flex justify-between"><dt className="text-gray-500">Repaid by cardholder</dt><dd className="font-semibold tabular-nums text-emerald-700">− {formatAmount(f.recovery.repaid, cur)}</dd></div>}
-              {f.recovery.waived > 0 && <div className="flex justify-between"><dt className="text-gray-500">Waived by Finance</dt><dd className="font-semibold tabular-nums text-gray-700">{formatAmount(f.recovery.waived, cur)}</dd></div>}
-              {f.recovery.withPayroll > 0 && <div className="flex justify-between"><dt className="text-gray-500">Salary deduction pending</dt><dd className="font-semibold tabular-nums text-amber-700">{formatAmount(f.recovery.withPayroll, cur)}</dd></div>}
-              {f.recovery.owed - f.recovery.withPayroll > 0 && <div className="flex justify-between"><dt className="text-gray-500">Outstanding recovery</dt><dd className="font-semibold tabular-nums text-red-700">{formatAmount(f.recovery.owed - f.recovery.withPayroll, cur)}</dd></div>}
-              <div className="flex justify-between border-t border-gray-100 pt-1.5"><dt className="font-medium text-gray-700">Net cost to company</dt><dd className="font-bold tabular-nums text-[#0a174e]">{formatAmount(f.netCost, cur)}</dd></div>
-            </dl>
-          )}
+
+        {/* Right: how much of the limit is used, by whom, and any overspend to recover. */}
+        <div className="rounded-xl border border-gray-200 bg-white p-4" data-card-utilisation>
+          <p className="text-xs font-bold uppercase tracking-wide text-[#0a174e]">Credit limit &amp; utilisation</p>
+          <div className="mt-3 grid grid-cols-3 gap-3">
+            {[
+              ["Credit limit", f.limit != null ? formatAmount(f.limit, cur) : "Not set", "text-[#0a174e]"],
+              ["Utilised", formatAmount(f.spent, cur), "text-indigo-800"],
+              ["Available", f.left != null ? formatAmount(f.left, cur) : "—", f.left != null && f.left < 0 ? "text-red-700" : "text-emerald-700"],
+            ].map(([label, value, tone]) => (
+              <div key={label} className="min-w-0 rounded-lg bg-slate-50 px-3 py-2">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">{label}</p>
+                <p className={`mt-0.5 truncate text-sm font-bold tabular-nums ${tone}`}>{value}</p>
+              </div>
+            ))}
+          </div>
           {f.limit > 0 && (
             <div className="mt-3">
-              <div className="flex h-2.5 overflow-hidden rounded-full bg-gray-200" title="Limit utilised, by cardholder">
-                {users.filter((u) => u.amount > 0).map((u, i) => (
+              <div className="flex h-2 overflow-hidden rounded-full bg-gray-200" title="Limit utilised, by cardholder">
+                {usedBy.map((u, i) => (
                   <span key={u.employeeId} className={`h-full ${BUDGET_COLORS[i % BUDGET_COLORS.length]}`} style={{ width: `${Math.min(100, (u.amount / f.limit) * 100)}%` }} />
                 ))}
               </div>
-              <p className="mt-1 text-[11px] text-gray-500">{f.pct ?? 0}% of the credit limit utilised by {users.filter((u) => u.amount > 0).length} cardholder(s)</p>
+              <p className="mt-1 text-[11px] text-gray-500">{f.pct ?? 0}% of the credit limit utilised by {usedBy.length} cardholder(s)</p>
             </div>
           )}
-        </div>
-
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white" role="region" aria-label={`${card.nickname} utilisation by cardholder`}>
-          <table className="min-w-full divide-y divide-gray-100 text-sm">
-            <thead className={myThead}>
-              <tr>
-                <th className={myTh}>Cardholder</th>
-                <th className={`${myTh} text-right`}>Times held</th>
-                <th className={myTh}>Held between</th>
-                <th className={`${myTh} text-right`}>Expenses</th>
-                <th className={`${myTh} text-right`}>Used</th>
-                <th className={myTh}>Share of limit</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {users.length === 0 ? (
-                <tr><td colSpan={6} className="px-3 py-4 text-center text-xs text-gray-500">Never issued. The full credit limit is available.</td></tr>
-              ) : users.map((u, i) => {
-                const share = f.limit > 0 ? (u.amount / f.limit) * 100 : null;
-                return (
-                  <tr key={u.employeeId}>
-                    <td className={myTd}>
-                      <span className="flex items-center gap-2">
-                        <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${BUDGET_COLORS[i % BUDGET_COLORS.length]}`} aria-hidden="true" />
-                        <EmployeeCell name={u.employeeName} id={u.employeeId} />
-                      </span>
-                    </td>
-                    <td className={`${myTd} text-right tabular-nums text-gray-700`}>{u.issues}</td>
-                    <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(u.first)} – {u.last ? formatCardDate(u.last) : "now"}</td>
-                    <td className={`${myTd} text-right tabular-nums text-gray-700`}>{u.lines}</td>
-                    <td className={`${myTd} whitespace-nowrap text-right font-semibold tabular-nums text-gray-800`}>{formatAmount(u.amount, u.currencyCode || cur)}</td>
-                    <td className={myTd}>
-                      {share == null ? <span className="text-xs text-gray-400">—</span> : (
-                        <span className="flex items-center gap-2">
-                          <span className="h-1.5 w-20 overflow-hidden rounded-full bg-gray-200">
-                            <span className={`block h-full ${BUDGET_COLORS[i % BUDGET_COLORS.length]}`} style={{ width: `${Math.min(100, Math.max(share, u.amount > 0 ? 3 : 0))}%` }} />
-                          </span>
-                          <span className="text-xs tabular-nums text-gray-600">{share < 1 && share > 0 ? share.toFixed(2) : Math.round(share)}%</span>
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
+          <ul className="mt-2 space-y-1 text-xs" role="region" aria-label={`${card.nickname} utilisation by cardholder`}>
+            {users.length === 0 ? (
+              <li className="text-gray-500">Never issued. The full credit limit is available.</li>
+            ) : users.map((u, i) => {
+              const share = f.limit > 0 ? (u.amount / f.limit) * 100 : null;
+              return (
+                <li key={u.employeeId} className="flex items-center gap-2">
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${BUDGET_COLORS[i % BUDGET_COLORS.length]}`} aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate text-gray-700">{u.employeeName || u.employeeId}</span>
+                  <span className="font-semibold tabular-nums text-gray-800">{formatAmount(u.amount, u.currencyCode || cur)}</span>
+                  {share != null && <span className="w-12 text-right tabular-nums text-gray-500">{share < 1 && share > 0 ? share.toFixed(2) : Math.round(share)}%</span>}
+                </li>
+              );
+            })}
             {users.length > 1 && (
-              <tfoot className="bg-gray-50 text-xs">
-                <tr>
-                  <td colSpan={4} className="px-3 py-2 text-right font-semibold text-gray-600">Total utilised</td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right font-bold tabular-nums text-[#0a174e]">{formatAmount(f.spent, cur)}</td>
-                  <td className="px-3 py-2 text-gray-500">{f.limit != null ? `${formatAmount(f.left, cur)} available` : ""}</td>
-                </tr>
-              </tfoot>
+              <li className="flex items-center gap-2 border-t border-gray-100 pt-1 font-semibold text-gray-700">
+                <span className="flex-1">Total utilised</span>
+                <span className="tabular-nums text-[#0a174e]">{formatAmount(f.spent, cur)}</span>
+                <span className="font-normal text-gray-500">{f.limit != null ? `· ${formatAmount(f.left, cur)} available` : ""}</span>
+              </li>
             )}
-          </table>
+          </ul>
+          {f.recovery.overBy > 0 && (
+            <dl className="mt-3 space-y-1 border-t border-dashed border-gray-200 pt-2 text-xs" data-card-recovery>
+              <Row label="Excess over spend limit">{formatAmount(f.recovery.overBy, cur)}</Row>
+              {f.recovery.salary > 0 && <Row label="Recovered via salary deduction" tone="text-emerald-700">− {formatAmount(f.recovery.salary, cur)}</Row>}
+              {f.recovery.repaid > 0 && <Row label="Repaid by cardholder" tone="text-emerald-700">− {formatAmount(f.recovery.repaid, cur)}</Row>}
+              {f.recovery.waived > 0 && <Row label="Waived by Finance" tone="text-gray-700">{formatAmount(f.recovery.waived, cur)}</Row>}
+              {f.recovery.withPayroll > 0 && <Row label="Salary deduction pending" tone="text-amber-700">{formatAmount(f.recovery.withPayroll, cur)}</Row>}
+              {owed > 0 && <Row label="Outstanding recovery" tone="text-red-700">{formatAmount(owed, cur)}</Row>}
+              <Row label="Net cost to company" tone="text-[#0a174e]" strong>{formatAmount(f.netCost, cur)}</Row>
+            </dl>
+          )}
         </div>
       </div>
 
       <div>
-        <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-gray-500">Every issue of this card</p>
+        <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-[#0a174e]">Every issue of this card</p>
         <IssueHistory card={card} rows={rows} figures={f} onViewSpend={onViewSpend} />
       </div>
     </div>
@@ -2143,12 +2147,43 @@ function RecoveryNote({ rec, cur, className = "" }) {
   );
 }
 
+/**
+ * The overspend of one issue, said once: the amount, then one word on where it stands (to recover, recovered,
+ * with Payroll, waived). A split is shown only when the overspend was settled in more than one way.
+ */
+function OverspendCell({ rec, cur }) {
+  if (!rec || rec.overBy <= 0) return <span className="text-xs text-gray-400">—</span>;
+  // Nothing recorded against the excess yet: all of it is still to recover.
+  const open = rec.tracked ? rec.owed - rec.withPayroll : rec.overBy;
+  const settledBy = [
+    rec.salary > 0 && ["salary", rec.salary],
+    rec.repaid > 0 && ["repaid", rec.repaid],
+    rec.waived > 0 && ["waived", rec.waived],
+  ].filter(Boolean);
+  const state = open > 0
+    ? { label: "To recover", tone: "bg-red-50 text-red-700 ring-red-600/20" }
+    : rec.withPayroll > 0
+      ? { label: "With Payroll", tone: "bg-amber-50 text-amber-700 ring-amber-600/20" }
+      : rec.waived > 0 && settledBy.length === 1
+        ? { label: "Waived", tone: "bg-gray-100 text-gray-700 ring-gray-500/20" }
+        : { label: "Recovered", tone: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" };
+  return (
+    <div className="space-y-0.5">
+      <p className={`font-semibold tabular-nums ${open > 0 ? "text-red-700" : "text-gray-800"}`}>{formatAmount(rec.overBy, cur)}</p>
+      <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${state.tone}`}>{state.label}</span>
+      {(settledBy.length > 1 || (open > 0 && settledBy.length > 0)) && (
+        <p className="text-[11px] text-gray-500">{settledBy.map(([k, v]) => `${formatAmount(v, cur)} ${k}`).join(" · ")}</p>
+      )}
+    </div>
+  );
+}
+
 /** Newest issue first; the one held now always on top. */
-const sortIssues = (rows) =>
+export const sortIssues = (rows) =>
   [...(rows || [])].sort((a, b) => Number(isCurrentIssue(b)) - Number(isCurrentIssue(a)) || String(b.assignedFrom || "").localeCompare(String(a.assignedFrom || "")));
 
 /** One card's figures for the report: limit, spent across every issue, what is left, and how often it was issued. */
-function cardFigures(card, rows) {
+export function cardFigures(card, rows) {
   const spentFromHistory = (rows || []).reduce((s, r) => s + issueSpent(r), 0);
   const spent = card.spend?.total != null ? Number(card.spend.total) : spentFromHistory;
   const limit = card.creditLimit != null ? Number(card.creditLimit) : null;
@@ -2239,10 +2274,10 @@ const StatusBadge = ({ status }) => (
 );
 
 const SummaryFigure = ({ label, value, sub, tone = "text-[#0a174e]" }) => (
-  <div className="px-4 py-3">
-    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{label}</p>
-    <p className={`mt-0.5 text-lg font-bold tabular-nums ${tone}`}>{value}</p>
-    {sub && <p className="text-[11px] text-gray-500">{sub}</p>}
+  <div className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
+    <span className="text-xs text-gray-500">{label}</span>
+    <span className={`text-sm font-bold tabular-nums ${tone}`}>{value}</span>
+    {sub && <span className="text-[11px] text-gray-400">({sub})</span>}
   </div>
 );
 
@@ -2259,49 +2294,36 @@ function CardsReport({ cards, histories, actionsFor, onViewSpend, scopeLabel }) 
   const totalSpent = sum("spent");
   const totalSalary = figures.reduce((s, f) => s + f.recovery.salary, 0);
   const held = cards.filter((c) => c.currentHolder).length;
-  const [expanded, setExpanded] = useState(() => new Set());
-  const allOpen = cards.length > 0 && cards.every((c) => expanded.has(c.cardId));
-  const toggle = (id) => setExpanded((prev) => {
-    const next = new Set(prev);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  });
 
   return (
     <div className="space-y-4" data-cards-report>
-      <div className="grid grid-cols-2 divide-x divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-gray-50/50 sm:grid-cols-3 lg:grid-cols-5 lg:divide-y-0" data-report-totals>
-        <SummaryFigure label="Cards" value={cards.length} sub={held > 0 ? `${held} assigned · ${cards.length - held} free` : "All free, with Finance"} />
-        <SummaryFigure label="Total limit" value={formatAmount(totalLimit, cur)} />
-        <SummaryFigure label="Total spent" value={histories ? formatAmount(totalSpent, cur) : "…"} tone="text-indigo-800"
-          sub={histories && totalSalary > 0 ? `${formatAmount(totalSalary, cur)} recovered from salary` : undefined} />
-        <SummaryFigure label="Limit left" value={histories ? formatAmount(totalLimit - totalSpent, cur) : "…"}
-          tone={totalLimit - totalSpent < 0 ? "text-red-700" : "text-emerald-700"} />
-        <SummaryFigure label="Used" value={histories && totalLimit > 0 ? `${((totalSpent / totalLimit) * 100).toFixed(totalSpent > 0 && totalSpent / totalLimit < 0.01 ? 2 : 0)}%` : "—"}
-          sub={histories ? `${sum("issues")} issues · ${sum("lines")} expenses` : undefined} />
-      </div>
-
       <div className="overflow-hidden rounded-xl border border-gray-200">
         <div className="flex flex-col gap-2 border-b border-gray-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-sm font-bold text-[#0a174e]">Corporate cards report · {scopeLabel}</h2>
-            <p className="text-xs text-gray-500">As on {formatCardDate(todayIso())}. Open a card for its credit limit, utilisation by cardholder, and every issue.</p>
+            <p className="text-xs text-gray-500">As on {formatCardDate(todayIso())}. View a card for its credit limit, utilisation by cardholder, and every issue.</p>
           </div>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => setExpanded(allOpen ? new Set() : new Set(cards.map((c) => c.cardId)))}
-              className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50">
-              {allOpen ? <ChevronDown size={14} className="rotate-180" /> : <ChevronDown size={14} />} {allOpen ? "Collapse all" : "Expand all"}
-            </button>
             <Button type="button" variant="outline" size="small" className="h-8 whitespace-nowrap px-3 text-xs" disabled={!histories}
               onClick={() => downloadText(`corporate-cards-report-${todayIso()}.csv`, cardsReportCsv(cards, histories))}>
               <Download size={14} /> Export CSV
             </Button>
           </div>
         </div>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 border-b border-gray-200 bg-slate-50/70 px-4 py-2" data-report-totals>
+          <SummaryFigure label="Cards" value={cards.length} sub={held > 0 ? `${held} assigned · ${cards.length - held} free` : "All free, with Finance"} />
+          <SummaryFigure label="Total limit" value={formatAmount(totalLimit, cur)} />
+          <SummaryFigure label="Total spent" value={histories ? formatAmount(totalSpent, cur) : "…"} tone="text-indigo-800"
+            sub={histories && totalSalary > 0 ? `${formatAmount(totalSalary, cur)} recovered from salary` : undefined} />
+          <SummaryFigure label="Limit left" value={histories ? formatAmount(totalLimit - totalSpent, cur) : "…"}
+            tone={totalLimit - totalSpent < 0 ? "text-red-700" : "text-emerald-700"} />
+          <SummaryFigure label="Used" value={histories && totalLimit > 0 ? `${((totalSpent / totalLimit) * 100).toFixed(totalSpent > 0 && totalSpent / totalLimit < 0.01 ? 2 : 0)}%` : "—"}
+            sub={histories ? `${sum("issues")} issues · ${sum("lines")} expenses` : undefined} />
+        </div>
         <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-100 text-sm" aria-label="Cards report">
+          <table className="min-w-full divide-y divide-gray-100 text-xs" aria-label="Cards report">
             <thead className={myThead}>
               <tr>
-                <th className={`${myTh} w-8`}><span className="sr-only">Expand</span></th>
                 <th className={myTh}>Card</th>
                 <th className={`${myTh} text-right`}>Card limit</th>
                 <th className={`${myTh} text-right`}>Spent</th>
@@ -2315,14 +2337,13 @@ function CardsReport({ cards, histories, actionsFor, onViewSpend, scopeLabel }) 
             <tbody className="divide-y divide-gray-100 bg-white">
               {cards.map((c, i) => (
                 <ReportCardRow key={c.cardId} card={c} rows={histories ? sortIssues(histories.get(c.cardId)) : null} figures={figures[i]}
-                  actions={actionsFor(c)} open={expanded.has(c.cardId)} onToggle={() => toggle(c.cardId)} onViewSpend={onViewSpend} />
+                  actions={actionsFor(c)} />
               ))}
             </tbody>
             {histories && cards.length > 1 && (
-              <tfoot className="bg-gray-50 text-sm">
+              <tfoot className="bg-gray-50 text-xs">
                 <tr>
-                  <td />
-                  <td className="px-3 py-2.5 font-semibold text-gray-700">Total · {cards.length} cards</td>
+                  <td className="px-2.5 py-2 font-semibold text-gray-700">Total · {cards.length} cards</td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right font-bold tabular-nums text-[#0a174e]">{formatAmount(totalLimit, cur)}</td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right font-bold tabular-nums text-indigo-800">{formatAmount(totalSpent, cur)}</td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right font-bold tabular-nums text-emerald-700">{formatAmount(totalLimit - totalSpent, cur)}</td>
@@ -2349,21 +2370,16 @@ function UsedBar({ pct }) {
   );
 }
 
-function ReportCardRow({ card, rows, figures: f, actions, open, onToggle, onViewSpend }) {
+function ReportCardRow({ card, rows, figures: f, actions }) {
+  const navigate = useNavigate();
   const holder = card.currentHolder;
   const cardType = CARD_TYPES.find((t) => t.value === card.cardType)?.label || card.cardType;
   const { primary, menu, awaitingReturn } = actions;
   return (
     <>
-      <tr className={`cursor-pointer align-middle transition-colors ${open ? "bg-indigo-50/40" : awaitingReturn ? "bg-amber-50/50 hover:bg-amber-50" : "hover:bg-gray-50"}`}
-        onClick={(e) => { if (!e.target.closest("button, a, input")) onToggle(); }} aria-expanded={open} data-report-card={card.cardId}>
+      <tr className={`align-middle transition-colors ${awaitingReturn ? "bg-amber-50/50 hover:bg-amber-50" : "hover:bg-gray-50"}`}
+        data-report-card={card.cardId}>
         <td className={`${myTd} align-middle ${awaitingReturn ? "shadow-[inset_3px_0_0_0_#f59e0b]" : ""}`}>
-          <button type="button" onClick={onToggle} aria-label={open ? `Hide ${card.nickname} details` : `Open ${card.nickname}`}
-            className="inline-flex h-6 w-6 items-center justify-center rounded text-gray-400 hover:bg-gray-100 hover:text-gray-700">
-            {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-          </button>
-        </td>
-        <td className={`${myTd} align-middle`}>
           <div className="flex min-w-[220px] items-center gap-3">
             <CardThumb card={card} />
             <div className="min-w-0">
@@ -2402,7 +2418,7 @@ function ReportCardRow({ card, rows, figures: f, actions, open, onToggle, onView
             <div className="flex min-w-[180px] items-center gap-2">
               <Avatar name={holder.employeeName || holder.employeeId} />
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-gray-800">{holder.employeeName || holder.employeeId}</p>
+                <p className="truncate text-xs font-semibold text-gray-800">{holder.employeeName || holder.employeeId}</p>
                 <p className={`truncate ${holder.overdue ? "font-semibold text-red-600" : "text-gray-500"}`}>
                   {issueStartsLater(holder) ? "Scheduled from " : "Since "}{formatCardDate(holder.assignedFrom)}
                   {holder.expectedReturnDate && <> · {holder.overdue ? "overdue: return was by " : "return by "}{formatCardDate(holder.expectedReturnDate)}</>}
@@ -2426,18 +2442,12 @@ function ReportCardRow({ card, rows, figures: f, actions, open, onToggle, onView
         </td>
         <td className={`${myTd} align-middle`}>
           <div className="flex items-center justify-end gap-1.5">
+            <ActionIcon label="View card details" icon={Eye} onClick={() => navigate(`/expense-management/corporate-cards/${card.cardId}`)} />
             {primary}
             {menu.length > 0 && <RowMenu items={menu} label={`More actions for ${card.nickname}`} />}
           </div>
         </td>
       </tr>
-      {open && (
-        <tr className="bg-indigo-50/20">
-          <td colSpan={9} className="px-4 pb-4 pt-1">
-            <CardBudget card={card} rows={rows} figures={f} onViewSpend={onViewSpend} />
-          </td>
-        </tr>
-      )}
     </>
   );
 }
@@ -2473,7 +2483,7 @@ function IssueHistory({ card, rows, figures: f, onViewSpend }) {
             <th className={myTh}>Returned</th>
             <th className={`${myTh} text-right`}>Spending limit</th>
             <th className={`${myTh} text-right`}>Spent</th>
-            <th className={myTh}>Spent on</th>
+            <th className={myTh}>Overspend</th>
             <th className={myTh}>Status</th>
             <th className={`${myTh} text-right`}><span className="sr-only">Transactions</span></th>
           </tr>
@@ -2487,6 +2497,8 @@ function IssueHistory({ card, rows, figures: f, onViewSpend }) {
             const over = rec.overBy > 0 && (!rec.tracked || rec.owed > 0);
             const expanded = open.has(r.assignmentId);
             const cur = (r.usage || []).find((u) => u.currencyCode)?.currencyCode || f.currency;
+            const tripName = r.trip ? String(tripTitle(r.trip) || "").trim().toLowerCase() : "";
+            const otherReports = (r.usage || []).filter((u) => String(u.title || u.reportNumber || "").trim().toLowerCase() !== tripName);
             return (
               <React.Fragment key={r.assignmentId}>
                 <tr className={isCurrentIssue(r) ? "bg-violet-50/30" : ""}>
@@ -2507,6 +2519,11 @@ function IssueHistory({ card, rows, figures: f, onViewSpend }) {
                         </button>
                       ) : <p className="truncate text-indigo-700" title={tripTitle(r.trip)}>{tripTitle(r.trip)}</p>
                     ) : <span className="text-gray-400">Not linked</span>}
+                    {otherReports.length > 0 && (
+                      <p className="truncate text-[11px] text-gray-500" title={otherReports.map((u) => u.title || u.reportNumber).join(", ")}>
+                        Charged on {otherReports.map((u) => u.title || u.reportNumber || "report").join(", ")}
+                      </p>
+                    )}
                   </td>
                   <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(r.assignedFrom)}</td>
                   <td className={`${myTd} whitespace-nowrap text-gray-700`}>
@@ -2519,18 +2536,9 @@ function IssueHistory({ card, rows, figures: f, onViewSpend }) {
                   <td className={`${myTd} whitespace-nowrap text-right tabular-nums`}>
                     <p className={`font-semibold ${over ? "text-red-700" : "text-gray-800"}`}>{formatAmount(spent, cur)}</p>
                     <p className="text-[11px] text-gray-400">{issueLines(r)} expense{issueLines(r) === 1 ? "" : "s"}</p>
-                    <RecoveryNote rec={rec} cur={cur} className="max-w-[220px] whitespace-normal" />
                   </td>
-                  <td className={`${myTd} max-w-[240px] text-xs text-gray-600`}>
-                    {(r.usage || []).length === 0 ? <span className="text-gray-400">Nothing charged</span> : (
-                      <ul className="space-y-0.5">
-                        {r.usage.map((u) => (
-                          <li key={u.reportId || u.reportNumber} className="truncate" title={`${u.reportNumber || "Report"}${u.title ? ` · ${u.title}` : ""}`}>
-                            {u.title || u.reportNumber || "Report"} <span className="tabular-nums text-gray-400">· {formatAmount(u.amount, u.currencyCode || cur)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                  <td className={`${myTd} min-w-[160px] max-w-[220px]`}>
+                    <OverspendCell rec={rec} cur={cur} />
                   </td>
                   <td className={myTd}><StatusBadge status={st} /></td>
                   <td className={`${myTd} text-right`}>
@@ -2552,9 +2560,9 @@ function IssueHistory({ card, rows, figures: f, onViewSpend }) {
         </tbody>
         <tfoot className="bg-gray-50 text-xs">
           <tr>
-            <td colSpan={6} className="px-3 py-2 text-right font-semibold text-gray-600">{rows.length} issue{rows.length === 1 ? "" : "s"} · total spent</td>
-            <td className="whitespace-nowrap px-3 py-2 text-right font-bold tabular-nums text-[#0a174e]">{formatAmount(f.spent, f.currency)}</td>
-            <td colSpan={3} className="px-3 py-2 text-gray-500">
+            <td colSpan={6} className="px-2.5 py-2 text-right font-semibold text-gray-600">{rows.length} issue{rows.length === 1 ? "" : "s"} · total spent</td>
+            <td className="whitespace-nowrap px-2.5 py-2 text-right font-bold tabular-nums text-[#0a174e]">{formatAmount(f.spent, f.currency)}</td>
+            <td colSpan={3} className="px-2.5 py-2 text-gray-500">
               {f.limit != null ? `${formatAmount(f.left, f.currency)} of ${formatAmount(f.limit, card.currencyCode || f.currency)} left` : ""}
             </td>
           </tr>
@@ -2804,8 +2812,8 @@ const MY_CARD_TABS = [
   { key: "returned", label: "Returned", icon: History },
 ];
 
-const myTh = "px-3 py-2.5 whitespace-nowrap";
-const myTd = "px-3 py-2.5 align-top";
+const myTh = "px-2.5 py-2 whitespace-nowrap";
+const myTd = "px-2.5 py-2 align-top";
 
 /** A held card's state: overdue, due today, hotlisted, or simply with the employee. */
 function activeCardStatus(c, today) {
@@ -2832,7 +2840,7 @@ function MyCardsTableShell({ children, empty, emptyText }) {
   );
 }
 
-const myThead = "bg-gray-50 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500";
+const myThead = "bg-gradient-to-r from-blue-900 to-indigo-900 text-left text-xs font-semibold uppercase text-white";
 
 function CardCell({ card: c }) {
   return (
