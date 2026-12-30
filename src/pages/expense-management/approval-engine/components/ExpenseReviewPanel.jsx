@@ -354,7 +354,10 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
                     </div>
                   ) : (
                     <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4">
-                      <Field label="Gross Amount" value={formatMoney(selectedLine.amount, selectedLine.currencyCode)} />
+                      {/* Read left to right as a sum: net + tax = gross (the amount on the bill, tax included). */}
+                      {selectedLine.netAmount != null && (
+                        <Field label="Net Amount" value={formatMoney(selectedLine.netAmount, selectedLine.currencyCode)} />
+                      )}
                       {selectedLine.taxAmount != null && (
                         <div>
                           <Field
@@ -368,9 +371,7 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
                           </div>
                         </div>
                       )}
-                      {selectedLine.netAmount != null && (
-                        <Field label="Net Amount" value={formatMoney(selectedLine.netAmount, selectedLine.currencyCode)} />
-                      )}
+                      <Field label="Gross Amount (incl. tax)" value={formatMoney(selectedLine.amount, selectedLine.currencyCode)} />
                       <Field label="Report Total" value={formatMoney(totalAmount, currencyCode)} />
                     </div>
                   )}
@@ -402,18 +403,22 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
           </div>
 
           {canAct && (
-            <div className="sticky bottom-0 flex shrink-0 flex-col gap-2 border-t border-gray-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <div className="sticky bottom-0 flex shrink-0 flex-col gap-2 border-t border-gray-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:pl-6 sm:pr-24">
+              {/* One row: reject on the left, the line decisions on the right. Right padding keeps the last button
+                  clear of the floating chat button. */}
               <Button
                 variant="danger"
+                size="small"
                 className="whitespace-nowrap"
                 disabled={isMutating}
                 onClick={() => setIsRejecting(true)}
               >
                 <XCircle className="h-4 w-4" /> Reject report
               </Button>
-              <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+              <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:justify-end">
                 <Button
                   variant="outline"
+                  size="small"
                   className="whitespace-nowrap"
                   disabled={isMutating || !canActOnSelected}
                   onClick={() => setFlaggingLine(selectedRelevant)}
@@ -422,6 +427,7 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
                 </Button>
                 <Button
                   variant="success"
+                  size="small"
                   className="whitespace-nowrap"
                   disabled={isMutating || !canActOnSelected}
                   loading={reviewLineItem.isPending || reviewSplit.isPending}
@@ -432,6 +438,7 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
                 {queueItem?.eligibleForBulkApprove && (
                   <Button
                     variant="success"
+                    size="small"
                     className="whitespace-nowrap"
                     disabled={isMutating}
                     loading={bulkApprove.isPending}

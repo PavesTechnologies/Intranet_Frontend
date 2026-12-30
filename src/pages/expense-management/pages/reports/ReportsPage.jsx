@@ -16,12 +16,11 @@ import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import PageHeader from "@/components/ui/PageHeader";
 import StatCard from "@/components/Cards/StatCard";
 import Button from "@/components/Button/Button";
-import FormInput from "@/components/forms/FormInput";
 import { ChartCard, TrendChart } from "@/pages/expense-management/components/dashboard/DashboardWidgets";
 import { formatMoney } from "@/pages/expense-management/components/dashboard/dashboardTheme";
 import { useDepartmentNames, useExpenseSummaryReport } from "./useExpenseSummaryReport";
-import { RankedList, ReportSkeleton } from "./ReportWidgets";
-import { BarChart3 } from "lucide-react";
+import { BreakdownTabs, RankedList, ReportSkeleton } from "./ReportWidgets";
+import { BarChart3, CalendarDays } from "lucide-react";
 import {
   DATE_PRESETS,
   SCOPE_LABELS,
@@ -113,47 +112,56 @@ export default function ReportsPage() {
 }
 
 function DateRangeBar({ range, onChange, activePreset, error }) {
+  const dateInput =
+    "h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-800 focus:border-[#0A0082] focus:outline-none focus:ring-2 focus:ring-[#0A0082]/20";
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div className="grid grid-cols-2 gap-3 sm:w-[420px]">
-          <FormInput
-            label="From"
-            name="reportFrom"
-            type="date"
-            value={range.from}
-            max={range.to || undefined}
-            onChange={(e) => onChange((r) => ({ ...r, from: e.target.value }))}
-          />
-          <FormInput
-            label="To"
-            name="reportTo"
-            type="date"
-            value={range.to}
-            min={range.from || undefined}
-            onChange={(e) => onChange((r) => ({ ...r, to: e.target.value }))}
-          />
-        </div>
-        <div className="flex flex-wrap gap-2">
+    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div role="group" aria-label="Quick ranges" className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">
           {DATE_PRESETS.map((p) => (
             <button
               key={p.key}
               type="button"
               onClick={() => onChange(presetRange(p.key))}
               aria-pressed={activePreset === p.key}
-              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
-                activePreset === p.key
-                  ? "border-[#0A0082] bg-[#0A0082] text-white"
-                  : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/30 ${
+                activePreset === p.key ? "bg-white text-[#0A0082] shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:text-slate-900"
               }`}
             >
               {p.label}
             </button>
           ))}
         </div>
+        <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+          <CalendarDays className="h-4 w-4 text-slate-400" aria-hidden="true" />
+          <label htmlFor="reportFrom" className="font-medium">
+            From
+          </label>
+          <input
+            id="reportFrom"
+            name="reportFrom"
+            type="date"
+            className={dateInput}
+            value={range.from}
+            max={range.to || undefined}
+            onChange={(e) => onChange((r) => ({ ...r, from: e.target.value }))}
+          />
+          <label htmlFor="reportTo" className="font-medium">
+            To
+          </label>
+          <input
+            id="reportTo"
+            name="reportTo"
+            type="date"
+            className={dateInput}
+            value={range.to}
+            min={range.from || undefined}
+            onChange={(e) => onChange((r) => ({ ...r, to: e.target.value }))}
+          />
+        </div>
       </div>
       {error && (
-        <p className="mt-3 flex items-center gap-1.5 text-xs text-rose-600">
+        <p role="alert" className="mt-2 flex items-center gap-1.5 text-xs text-rose-600">
           <AlertTriangle className="h-3.5 w-3.5" /> {error}
         </p>
       )}
@@ -203,7 +211,7 @@ function ReportBody({ data, sections, currency }) {
       value: formatMoney(reimb.paidAmount, currency),
       subtitle: `${plural(reimb.paidCount, "report")} paid in range`,
       icon: BadgeCheck,
-      tone: "text-emerald-700",
+      accent: "#059669",
     },
     {
       key: "awaiting",
@@ -211,7 +219,7 @@ function ReportBody({ data, sections, currency }) {
       value: formatMoney(reimb.awaitingPaymentAmount, currency),
       subtitle: `${plural(reimb.awaitingPaymentCount, "report")} approved, as of now`,
       icon: Hourglass,
-      tone: "text-amber-700",
+      accent: "#d97706",
     },
     {
       key: "advRequested",
@@ -219,6 +227,7 @@ function ReportBody({ data, sections, currency }) {
       value: formatMoney(advances.requestedAmount, currency),
       subtitle: plural(advances.count, "advance"),
       icon: HandCoins,
+      accent: "#7c3aed",
     },
     {
       key: "advOutstanding",
@@ -226,14 +235,14 @@ function ReportBody({ data, sections, currency }) {
       value: formatMoney(advances.outstandingAmount, currency),
       subtitle: "Not yet settled",
       icon: Wallet,
-      tone: num(advances.outstandingAmount) > 0 ? "text-rose-700" : undefined,
+      accent: num(advances.outstandingAmount) > 0 ? "#e11d48" : "#64748b",
     },
   ];
   const spendKpis = [
-    { key: "spend", title: "Total spend", value: formatMoney(spend, currency), subtitle: plural(totals.lineItemCount, "line item"), icon: TrendingUp, tone: "text-indigo-700" },
-    { key: "reports", title: "Reports", value: fmtCount(totals.reportCount), subtitle: "With spend in range", icon: FileText },
-    { key: "employees", title: "Employees", value: fmtCount(totals.employeeCount), subtitle: "Who claimed expenses", icon: Users },
-    { key: "avg", title: "Avg per report", value: formatMoney(totals.averagePerReport, currency), icon: Calculator },
+    { key: "spend", title: "Total spend", value: formatMoney(spend, currency), subtitle: plural(totals.lineItemCount, "line item"), icon: TrendingUp, accent: "#4f46e5" },
+    { key: "reports", title: "Reports", value: fmtCount(totals.reportCount), subtitle: "With spend in range", icon: FileText, accent: "#2a78d6" },
+    { key: "employees", title: "Employees", value: fmtCount(totals.employeeCount), subtitle: "Who claimed expenses", icon: Users, accent: "#0d9488" },
+    { key: "avg", title: "Avg per report", value: formatMoney(totals.averagePerReport, currency), icon: Calculator, accent: "#64748b", subtitle: "Spend ÷ reports" },
   ];
 
   const hasSpend = num(totals.lineItemCount) > 0;
@@ -258,7 +267,7 @@ function ReportBody({ data, sections, currency }) {
         </div>
         {hasOtherFigures && (
           <>
-            <KpiGrid kpis={moneyKpis} />
+            <KpiGrid title="Payments & advances" kpis={moneyKpis} />
             {sections.advancesByStatus.length > 0 && advancesCard}
           </>
         )}
@@ -266,27 +275,48 @@ function ReportBody({ data, sections, currency }) {
     );
   }
 
+  const peak = sections.trend.reduce((best, p) => (p.primary > (best?.primary || 0) ? p : best), null);
+  const activeMonths = sections.trend.filter((p) => p.primary > 0).length;
+  const breakdownTabs = [
+    { key: "category", label: "Category", rows: sections.byCategory },
+    { key: "costCenter", label: "Cost center", rows: sections.byCostCenter, note: "Split allocations are counted under each cost center." },
+    { key: "department", label: "Department", rows: sections.byDepartment },
+    { key: "employee", label: "Employee", rows: sections.byEmployee, note: `Top ${sections.byEmployee.length} employees by spend.` },
+  ];
+
   return (
     <>
-      <KpiGrid kpis={[...spendKpis, ...moneyKpis]} />
+      <KpiGrid title="Spend" kpis={spendKpis} />
+      <KpiGrid title="Payments & advances" kpis={moneyKpis} />
 
-      <ChartCard title="Monthly spend" subtitle={`Line items by expense date · amounts in ${currency}`}>
-        <TrendChart points={sections.trend} currency={currency} mode="money" primaryLabel="Spend" countLabel="Line items" />
+      <ChartCard
+        title="Monthly spend"
+        subtitle={`Line items by expense date · amounts in ${currency}`}
+        action={
+          peak && (
+            <dl className="flex shrink-0 gap-5 text-right">
+              <div>
+                <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Highest month</dt>
+                <dd className="text-sm font-semibold tabular-nums text-slate-900">
+                  {peak.label} · {formatMoney(peak.primary, currency)}
+                </dd>
+              </div>
+              <div className="hidden sm:block">
+                <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Months with spend</dt>
+                <dd className="text-sm font-semibold tabular-nums text-slate-900">
+                  {activeMonths} of {sections.trend.length}
+                </dd>
+              </div>
+            </dl>
+          )
+        }
+      >
+        <TrendChart points={sections.trend} currency={currency} mode="moneyBars" primaryLabel="Spend" countLabel="Line items" />
       </ChartCard>
 
+      <BreakdownTabs title="Spend breakdown" subtitle="Where the money went · share of total spend" tabs={breakdownTabs} currency={currency} total={spend} />
+
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <ChartCard title="By category" subtitle="Share of total spend">
-          <RankedList rows={sections.byCategory} currency={currency} total={spend} />
-        </ChartCard>
-        <ChartCard title="By cost center" subtitle="Split allocations counted per cost center">
-          <RankedList rows={sections.byCostCenter} currency={currency} total={spend} />
-        </ChartCard>
-        <ChartCard title="By department" subtitle="Share of total spend">
-          <RankedList rows={sections.byDepartment} currency={currency} total={spend} />
-        </ChartCard>
-        <ChartCard title="By employee" subtitle={`Top ${sections.byEmployee.length} by spend · share of total spend`}>
-          <RankedList rows={sections.byEmployee} currency={currency} total={spend} />
-        </ChartCard>
         <ChartCard title="Reports by status" subtitle="Share of reports, by count">
           <RankedList rows={sections.byStatus} currency={currency} shareBy="count" countNoun="reports" />
         </ChartCard>
@@ -296,12 +326,15 @@ function ReportBody({ data, sections, currency }) {
   );
 }
 
-function KpiGrid({ kpis }) {
+function KpiGrid({ title, kpis }) {
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      {kpis.map((k) => (
-        <StatCard key={k.key} title={k.title} value={k.value} subtitle={k.subtitle} icon={k.icon} textColor={k.tone || "text-slate-800"} />
-      ))}
-    </div>
+    <section aria-label={title}>
+      <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</h2>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {kpis.map((k) => (
+          <StatCard key={k.key} variant="detailed" title={k.title} value={k.value} subtitle={k.subtitle} icon={k.icon} accent={k.accent} />
+        ))}
+      </div>
+    </section>
   );
 }

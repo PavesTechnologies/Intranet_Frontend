@@ -4,12 +4,12 @@ import { amountBreakdown } from "../MyExpensesPage";
 describe("amountBreakdown (info icon on every Total Amount)", () => {
   it("explains a fully paid report too, not only split ones", () => {
     const parts = amountBreakdown({ reportStatus: "REIMBURSED", totalAmount: 4007.82, reimbursableAmount: 4007.82, paidAmount: 4007.82 });
-    expect(parts).toEqual([expect.objectContaining({ label: "Bank credited", amount: 4007.82 })]);
+    expect(parts).toEqual([expect.objectContaining({ label: "Expense credited", amount: 4007.82 })]);
   });
 
   it("lists every part of a split settlement, adding up to the total", () => {
     const parts = amountBreakdown({ reportStatus: "APPROVED", cashAdvanceId: "a1", totalAmount: 2059.55, reimbursableAmount: 59.55, paidAmount: 59.55 });
-    expect(parts.map((p) => p.label)).toEqual(["Advance adjusted", "Bank credited"]);
+    expect(parts.map((p) => p.label)).toEqual(["Advance adjusted", "Expense credited"]);
     expect(parts.reduce((n, p) => n + p.amount, 0)).toBeCloseTo(2059.55);
   });
 

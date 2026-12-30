@@ -221,12 +221,12 @@ export default function CardRequestApprovals({
               <td className="px-2.5 py-1.5 text-right whitespace-nowrap">
                 <RowActions>
                   <RowActionButton tone="view" icon={Eye} label={`View card request from ${r.employeeName}`} title="Open the request" onClick={() => navigate(`/expense-management/approvals/corporate-card/${r.requestId}`)} />
-                  <RowActionButton tone="approve" icon={CheckCircle2} label={`Approve card request from ${r.employeeName}`} title={isPendingView ? "Approve: Finance will assign a card" : "Already decided"}
-                    disabled={!isPendingView || busyId !== null} onClick={() => approve(r)} />
+                  <RowActionButton tone="approve" icon={CheckCircle2} label={`Approve card request from ${r.employeeName}`} title={isPendingView ? "Open the request to check and approve it" : "Already decided"}
+                    disabled={!isPendingView || busyId !== null} onClick={() => navigate(`/expense-management/approvals/corporate-card/${r.requestId}`)} />
                   <RowActionButton tone="clarify" icon={MessageSquareWarning} label="Ask for clarification" title="Not available for card requests: reject with a reason instead"
                     disabled onClick={() => {}} />
-                  <RowActionButton tone="reject" icon={XCircle} label={`Reject card request from ${r.employeeName}`} title={isPendingView ? "Reject with a reason" : "Already decided"}
-                    disabled={!isPendingView || busyId !== null} onClick={() => startReject(r)} />
+                  <RowActionButton tone="reject" icon={XCircle} label={`Reject card request from ${r.employeeName}`} title={isPendingView ? "Open the request to check and reject it" : "Already decided"}
+                    disabled={!isPendingView || busyId !== null} onClick={() => navigate(`/expense-management/approvals/corporate-card/${r.requestId}`)} />
                 </RowActions>
               </td>
             </tr>

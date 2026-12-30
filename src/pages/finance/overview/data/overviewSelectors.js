@@ -451,27 +451,9 @@ export function buildOverviewModel(data, { range, prevRange, filters, vendors })
 }
 
 /**
- * Customers ranked by amount outstanding at the range end (highest first), for the
- * customer filter's "Top customers" list. Ignores the customer filter itself so the
- * ranking doesn't change when a customer is picked.
+ * Every department's spend vs budget, ignoring the department filter, so the
+ * budget card keeps listing all departments while one of them is selected.
  */
-export function rankCustomersByOutstanding(data, { range, filters }) {
-  const f = filterData(data, { ...filters, customer: ALL });
-  return Object.values(arMetrics(f, range).snapshot.parties)
-    .sort((a, b) => b.outstanding - a.outstanding)
-    .map((p) => ({ id: p.id, outstanding: p.outstanding }));
-}
-
-/** Vendors ranked by amount we owe them at the range end (ignores the vendor filter). */
-export function rankVendorsByOutstanding(data, { range, filters }) {
-  const f = filterData(data, { ...filters, vendor: ALL });
-  return Object.values(apMetrics(f, range).snapshot.parties)
-    .sort((a, b) => b.outstanding - a.outstanding)
-    .map((p) => ({ id: p.id, outstanding: p.outstanding }));
-}
-
-/** Departments ranked by expense claims in the range, excl. rejected (ignores the department filter). */
-export function rankDepartmentsBySpend(data, { range, filters }) {
-  const f = filterData(data, { ...filters, department: ALL });
-  return departmentBreakdown(f, range).map((d) => ({ id: d.department, spent: d.actual }));
+export function departmentsForBudgetCard(data, { range, filters }) {
+  return departmentBreakdown(filterData(data, { ...filters, department: ALL }), range);
 }

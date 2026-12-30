@@ -1,4 +1,4 @@
-import { SUPP_STATUS } from "@/pages/expense-management/api/supplementaryClaimApi";
+import { SUPP_STATUS, SUPP_STATUS_LABEL } from "@/pages/expense-management/api/supplementaryClaimApi";
 
 // Supplementary (late-bill) claims shown inside their original expense report: their expenses sit in the report's
 // line item table with Type "Supplementary". The report itself is never changed; each claim keeps its own approval
@@ -22,6 +22,48 @@ export function supplementaryTotal(claims = []) {
 /** How many supplementary expenses are counted in that amount (same claims as supplementaryTotal). */
 export function supplementaryCount(claims = []) {
   return claims.filter((c) => !NOT_COUNTED.includes(c.status)).reduce((n, c) => n + (c.items || []).length, 0);
+}
+
+/**
+ * The supplementary side of a report's summary: how many expenses, their amount before GST, the GST and the total
+ * (before GST + GST), over the same claims as supplementaryTotal (cancelled and rejected ones are not counted).
+ */
+export function supplementaryBreakdown(claims = []) {
+  const rows = supplementaryRows(claims.filter((c) => !NOT_COUNTED.includes(c.status)));
+  const total = round2(rows.reduce((s, r) => s + r.amount, 0));
+  const gst = round2(rows.reduce((s, r) => s + (Number(r.taxAmount) || 0), 0));
+  return { count: rows.length, beforeGst: round2(total - gst), gst, total };
+}
+
+/**
+ * The report tracker's extra "Supplementary" milestone, after the report's own Done: null when there is no claim
+ * (cancelled ones do not count).
+ *  - done     every live claim is paid; the date is the last payment.
+ *  - stopped  every claim was rejected.
+ *  - current  otherwise; the caption is the least advanced open claim's status, its date when it was sent.
+ */
+const SUPP_PROGRESS = [
+  SUPP_STATUS.DRAFT, SUPP_STATUS.CLARIFICATION_REQUIRED, SUPP_STATUS.PENDING_MANAGER, SUPP_STATUS.PENDING_FINANCE,
+  SUPP_STATUS.APPROVED, SUPP_STATUS.PAYMENT_PENDING, SUPP_STATUS.SETTLED,
+];
+const REJECTED = [SUPP_STATUS.MANAGER_REJECTED, SUPP_STATUS.FINANCE_REJECTED];
+
+export function supplementaryMilestone(claims = []) {
+  const live = claims.filter((c) => c.status !== SUPP_STATUS.CANCELLED);
+  if (!live.length) return null;
+  const count = live.length;
+  const open = live.filter((c) => !REJECTED.includes(c.status));
+  if (!open.length) {
+    return { state: "stopped", caption: count > 1 ? `${count} claims rejected` : SUPP_STATUS_LABEL[live[0].status], date: null, count };
+  }
+  const waiting = open.filter((c) => c.status !== SUPP_STATUS.SETTLED);
+  if (!waiting.length) {
+    const last = open.map((c) => c.settledAt).filter(Boolean).sort().pop() || null;
+    return { state: "done", caption: open.length > 1 ? `${open.length} claims paid` : "Paid", date: last, count };
+  }
+  const behind = [...waiting].sort((a, b) => SUPP_PROGRESS.indexOf(a.status) - SUPP_PROGRESS.indexOf(b.status))[0];
+  const caption = SUPP_STATUS_LABEL[behind.status] || behind.status;
+  return { state: "current", caption: count > 1 ? `${caption} · ${count} claims` : caption, date: behind.submittedAt || behind.createdAt || null, count };
 }
 
 /** The draft claim new late bills are added to, so a second claim is not opened while one is still being prepared. */

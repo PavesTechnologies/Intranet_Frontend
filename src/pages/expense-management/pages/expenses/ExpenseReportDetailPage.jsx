@@ -46,12 +46,12 @@ import {
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import { PageCard, PageCardContent } from "@/components/Cards/PageCard";
 import GenericTable from "@/components/Table/table";
+import SortHeader, { SEARCH_FROM, sortExpenses, useColumnSort } from "@/pages/expense-management/components/expense-reports/SortHeader";
 import Button from "@/components/Button/Button";
 import SearchInput from "@/components/filter/Searchbar";
 import Modal from "@/components/Modal/modal";
 import ConfirmationModal from "@/components/confirmation_modal/ConfirmationModal";
 import LoadingSpinner from "@/components/LoadingSpinner";
-import FormSelect from "@/components/forms/FormSelect";
 import { useAuth } from "@/contexts/AuthContext";
 import { showStatusToast } from "@/components/toastfy/toast";
 import {
@@ -159,14 +159,6 @@ const DetailField = ({ icon, label, value }) => (
     </div>
   </div>
 );
-
-const SORT_OPTIONS = [
-  { label: "Date (Newest first)", value: "date_desc" },
-  { label: "Date (Oldest first)", value: "date_asc" },
-  { label: "Amount (High to Low)", value: "amount_desc" },
-  { label: "Amount (Low to High)", value: "amount_asc" },
-  { label: "Merchant (A-Z)", value: "merchant_asc" },
-];
 
 /**
  * The server's already-claimed check on a receipt (upload, receipt list or OCR result):
@@ -321,7 +313,8 @@ export default function ExpenseReportDetailPage() {
   const [lookupsLoading, setLookupsLoading] = useState(true);
 
   const [searchTerm, setSearchTerm] = useState("");
-  const [sortBy, setSortBy] = useState("date_desc");
+  // Sorted by clicking the Expense, Date or Total header (newest first to start).
+  const [sort, toggleSort] = useColumnSort();
 
   const [isLineItemDrawerOpen, setIsLineItemDrawerOpen] = useState(false);
   const [selectedLineItem, setSelectedLineItem] = useState(null);
@@ -511,24 +504,11 @@ export default function ExpenseReportDetailPage() {
         return merchant.includes(q) || category.includes(q) || desc.includes(q);
       });
 
-    list = [...list].sort((a, b) => {
-      switch (sortBy) {
-        case "date_asc":
-          return new Date(a.expenseDate || 0) - new Date(b.expenseDate || 0);
-        case "amount_desc":
-          return (Number(b.amount) || 0) - (Number(a.amount) || 0);
-        case "amount_asc":
-          return (Number(a.amount) || 0) - (Number(b.amount) || 0);
-        case "merchant_asc":
-          return (a.merchantName || "").localeCompare(b.merchantName || "");
-        case "date_desc":
-        default:
-          return new Date(b.expenseDate || 0) - new Date(a.expenseDate || 0);
-      }
-    });
+    // Total column: the amount in the base currency.
+    list = sortExpenses(list, sort, (li) => Number(li.baseAmount ?? li.amount) || 0);
 
     return list;
-  }, [lineItems, suppRows, searchTerm, sortBy]);
+  }, [lineItems, suppRows, searchTerm, sort]);
 
   const openAddLineItem = () => {
     setIsSelectionDialogOpen(true);
@@ -848,7 +828,16 @@ export default function ExpenseReportDetailPage() {
   // The Actions column always renders (it holds "View", which every role that can reach
   // this page is allowed to use) — only the Edit/Delete buttons inside it are role/status-gated.
   const lineBaseCurrency = lineItems.find((li) => li.baseCurrencyCode)?.baseCurrencyCode || report?.baseCurrencyCode || "";
-  const headers = ["Expense", "Type", "Date", "Cost Center", "Policy", "Net & GST", `Total${lineBaseCurrency ? ` (${lineBaseCurrency})` : ""}`, "Actions"];
+  const headers = [
+    <SortHeader key="merchant" label="Expense" sortKey="merchant" sort={sort} onSort={toggleSort} />,
+    "Type",
+    <SortHeader key="date" label="Date" sortKey="date" sort={sort} onSort={toggleSort} />,
+    "Cost Center",
+    "Policy",
+    "Net & GST",
+    <SortHeader key="amount" label={`Total${lineBaseCurrency ? ` (${lineBaseCurrency})` : ""}`} sortKey="amount" sort={sort} onSort={toggleSort} />,
+    "Actions",
+  ];
   const columns = ["expense", "type", "date", "costCenter", "policy", "amount", "base", "actions"];
 
   const typeBadge = (supplementary, sub) => (
@@ -888,7 +877,7 @@ export default function ExpenseReportDetailPage() {
         </div>
       ),
       type: typeBadge(true),
-      date: formatDate(row.expenseDate),
+      date: <span className="whitespace-nowrap text-xs font-normal text-gray-700">{formatDate(row.expenseDate)}</span>,
       costCenter: <span className="text-xs text-gray-700">{row.costCenterName || "—"}</span>,
       // Supplementary claims carry no policy results of their own (the backend does not evaluate them), so they show
       // the same neutral Active badge as a clean expense instead of a blank dash.
@@ -972,7 +961,7 @@ export default function ExpenseReportDetailPage() {
         </div>
       ),
       type: typeBadge(false),
-      date: formatDate(li.expenseDate),
+      date: <span className="whitespace-nowrap text-xs font-normal text-gray-700">{formatDate(li.expenseDate)}</span>,
       amount: (
         <div className="whitespace-nowrap text-left">
           <p className="font-semibold tabular-nums text-gray-900">
@@ -1105,17 +1094,18 @@ export default function ExpenseReportDetailPage() {
         <div className="lg:col-span-2 space-y-4">
           {/* Report header: status in plain words, total, actions, key facts and progress */}
           <ReportHeroCard
+            supplementaryClaims={suppClaims}
             report={{ ...report, totalAmount: lineItems.length ? lineItems.reduce((sum, li) => sum + (Number(li.baseAmount) || 0), 0) : report.totalAmount, lineItemCount: lineItems.length, supplementaryAmount: suppAmount, supplementaryCount: supplementaryCount(suppClaims) }}
             statusPill={
               <ApprovalStatusPill
                     status={report.reportStatus || "DRAFT"}
-                    label={
-                      report.reportStatus === "PENDING_APPROVAL" && approvalStatus?.currentLevelDisplayName
-                        ? `Pending ${approvalStatus.currentLevelDisplayName}`
-                        : undefined
-                    }
                     correctionRequestedBy={approvalStatus?.correctionRequestedBy}
                   />
+            }
+            nextStep={
+              report.reportStatus === "PENDING_APPROVAL" && approvalStatus?.currentLevelDisplayName
+                ? `With your ${approvalStatus.currentLevelDisplayName}`
+                : undefined
             }
             deadline={(deadlineInfo || report.lateSubmissionReason || report.cashAdvanceId) && (
                   <>
@@ -1342,12 +1332,12 @@ export default function ExpenseReportDetailPage() {
               />
             )}
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 mb-4">
-              <div className="sm:col-span-2">
-                <SearchInput value={searchTerm} onSearch={setSearchTerm} placeholder="Search by merchant, category, description..." />
+            {/* Search only when the list is long enough to need it; sort by clicking a column header. */}
+            {lineItems.length + suppRows.length >= SEARCH_FROM && (
+              <div className="mb-3 sm:ml-auto sm:max-w-xs">
+                <SearchInput value={searchTerm} onSearch={setSearchTerm} placeholder="Search merchant, category…" />
               </div>
-              <FormSelect name="sortBy" value={sortBy} onChange={(e) => setSortBy(e.target.value)} options={SORT_OPTIONS} />
-            </div>
+            )}
 
             {filteredLineItems.length === 0 ? (
               <PageCard>

@@ -4,14 +4,11 @@ import { Check, ChevronDown, Search } from "lucide-react";
 /**
  * Labelled searchable select: the field itself is the search box (type to filter the list).
  *
- *   options    — [{ value, label, meta? }] every choice; `meta` is shown on the right
+ *   options    — [{ value, label }] every choice
  *   allOption  — optional { value, label } "All …" choice, always listed first
- *   topValues  — optional: values to list when the search box is empty (e.g. the
- *                top 5); typing searches every option. Omit to list every option.
- *   topHeading — small heading above that short list
- *   noun       — plural word for the hint and empty message, e.g. "customers"
+ *   noun       — plural word for the search placeholder and empty message, e.g. "customers"
  */
-export default function SearchSelect({ label, value, onChange, options, allOption, topValues, topHeading, noun = "items", icon: Icon, className = "" }) {
+export default function SearchSelect({ label, value, onChange, options, allOption, noun = "items", icon: Icon, className = "" }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -23,16 +20,11 @@ export default function SearchSelect({ label, value, onChange, options, allOptio
   const selected = allOption && value === allOption.value ? allOption : options.find((o) => o.value === value);
   const q = query.trim().toLowerCase();
 
-  // Empty search: "All" + the top list (plus the current choice if it isn't in it).
-  // Typing: every option whose name matches.
+  // Empty search: "All" + every option. Typing: every option whose name matches.
   const items = useMemo(() => {
     if (q) return options.filter((o) => o.label.toLowerCase().includes(q));
-    const head = allOption ? [allOption] : [];
-    if (!topValues) return [...head, ...options];
-    const top = topValues.map((v) => options.find((o) => o.value === v)).filter(Boolean);
-    const extra = selected && selected !== allOption && !topValues.includes(selected.value) ? [selected] : [];
-    return [...head, ...extra, ...top];
-  }, [q, options, topValues, selected, allOption]);
+    return allOption ? [allOption, ...options] : options;
+  }, [q, options, allOption]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -75,7 +67,6 @@ export default function SearchSelect({ label, value, onChange, options, allOptio
     }
   }
 
-  const topStart = q || !topValues ? -1 : items.findIndex((o) => topValues.includes(o.value));
   const selectedLabel = selected?.label ?? allOption?.label ?? "";
   const FieldIcon = open ? Search : Icon;
 
@@ -116,19 +107,16 @@ export default function SearchSelect({ label, value, onChange, options, allOptio
 
       {open && (
         <div className="absolute left-0 top-full z-40 mt-1 w-full overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg">
-          <ul ref={listRef} id={`${id}-list`} role="listbox" aria-label={label} className="max-h-40 overflow-y-auto overscroll-contain py-1 [scrollbar-width:thin]">
+          <ul ref={listRef} id={`${id}-list`} role="listbox" aria-label={label} className="max-h-56 overflow-y-auto overscroll-contain py-1 [scrollbar-width:thin]">
             {items.length === 0 && <li className="px-3 py-3 text-center text-sm text-slate-500">No {noun} match “{query}”</li>}
             {items.map((o, i) => (
               <li key={o.value} role="presentation">
-                {i === topStart && topHeading && (
-                  <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{topHeading}</p>
-                )}
                 <div
                   id={`${id}-opt-${i}`}
                   data-index={i}
                   role="option"
                   aria-selected={o.value === value}
-                  title={o.meta ? `${o.label} · ${o.meta}` : o.label}
+                  title={o.label}
                   onMouseEnter={() => setActive(i)}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(o)}
@@ -138,18 +126,11 @@ export default function SearchSelect({ label, value, onChange, options, allOptio
                 >
                   {/* One line; hovering shows the full name as a tooltip. */}
                   <span className="min-w-0 flex-1 truncate">{o.label}</span>
-                  {o.meta && <span className="shrink-0 text-[11px] tabular-nums text-slate-400">{o.meta}</span>}
                   {o.value === value && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                 </div>
               </li>
             ))}
           </ul>
-
-          {!q && topValues && options.length > topValues.length && (
-            <p className="border-t border-slate-100 px-3 py-1.5 text-[11px] text-slate-400">
-              Showing top {topValues.length} of {options.length} {noun} · type to search all
-            </p>
-          )}
         </div>
       )}
     </div>

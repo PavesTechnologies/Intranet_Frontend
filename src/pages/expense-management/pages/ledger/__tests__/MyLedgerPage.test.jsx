@@ -93,20 +93,11 @@ describe("MyLedgerPage", () => {
     expect(tableRows(container)[3].querySelector("[data-outstanding-unchanged]")).not.toBeNull();
   });
 
-  it("sorts newest first and hides the opening and closing rows then", async () => {
+  it("keeps By date in ledger order: no sort control there, so the running balance always reads down", async () => {
     const { container } = renderPage();
     await screen.findAllByText("Advance received");
-    fireEvent.change(screen.getByLabelText("Sort entries"), { target: { value: "DATE_DESC" } });
-    expect(tableRows(container).map((r) => r.dataset.direction)).toEqual(["IN", "OUT", "MEMO", "IN"]);
-    expect(tableRows(container)[0].textContent).toContain("ER-010");
-    expect(container.querySelector("table").textContent).not.toContain("Closing balance");
-  });
-
-  it("sorts by amount", async () => {
-    const { container } = renderPage();
-    await screen.findAllByText("Advance received");
-    fireEvent.change(screen.getByLabelText("Sort entries"), { target: { value: "AMOUNT_ASC" } });
-    expect(tableRows(container)[0].textContent).toContain("ER-010");
+    expect(screen.queryByLabelText("Sort records")).toBeNull();
+    expect(container.querySelector("table").textContent).toContain("Closing balance");
   });
 
   it("pages through entries and changes the page size", async () => {
@@ -217,8 +208,11 @@ describe("Team Ledger (Finance)", () => {
     expect(ledgerApi.getTeamLedger).toHaveBeenCalled();
     expect(ledgerApi.getMyLedger).not.toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "Team Ledger" })).toBeTruthy();
-    expect(container.querySelector("thead").textContent).toContain("Debit");
-    expect(container.querySelector("thead").textContent).toContain("Company paid employee");
+    // The company's books: Debit (paid to the employee) comes before Credit (paid back by the employee).
+    const head = container.querySelector("thead").textContent;
+    expect(head).toContain("DebitPaid to employee");
+    expect(head).toContain("CreditPaid back by employee");
+    expect(head.indexOf("Debit")).toBeLessThan(head.indexOf("Credit"));
     expect(whose(container)).toEqual(["Advance paid to Asha Rao", "Reimbursed to Ravi Kumar", "Reimbursed to you", "Deducted from Asha Rao's salary"]);
     expect(tableRows(container)[1].textContent).toContain("Processed by AP User");
     // Advance opens the settlement page Finance can see; a report reference is plain text.

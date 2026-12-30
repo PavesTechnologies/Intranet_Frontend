@@ -22,11 +22,15 @@ vi.mock('react-router-dom', async () => ({
   useNavigate: () => navigateMock,
 }));
 
-function renderWithProviders(ui) {
+// `entry`: the decision chosen at the bottom of an advance's page comes back to the list as ?decide=<id>&action=...
+const APPROVE_URL = '/expense-management/approvals?decide=adv-1&action=approve';
+const REJECT_URL = '/expense-management/approvals?decide=adv-1&action=reject';
+
+function renderWithProviders(ui, entry = '/') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}>{ui}</MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -59,17 +63,26 @@ describe('CashAdvanceApprovalsList - EP04-S2: Manager Approval', () => {
     });
   });
 
+  describe('Row actions open the advance first', () => {
+    it('approve and reject on the row open the advance page, to be checked before deciding', async () => {
+      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />);
+      fireEvent.click(await screen.findByRole('button', { name: /approve business trip/i }));
+      expect(navigateMock).toHaveBeenCalledWith('/expense-management/approvals/cash-advance/adv-1');
+      fireEvent.click(screen.getByRole('button', { name: /reject business trip/i }));
+      expect(navigateMock).toHaveBeenLastCalledWith('/expense-management/approvals/cash-advance/adv-1');
+      expect(screen.queryByText(/decide on cash advance request/i)).not.toBeInTheDocument();
+    });
+  });
+
   describe('Approval Confirmation Dialog', () => {
-    it('after the manager has decided, approve opens the Finance approval dialog on the same page', async () => {
+    it("after the manager has decided, approve (from the advance's page) opens the Finance approval dialog", async () => {
       cashAdvanceApi.getMyApprovals.mockResolvedValue({
         data: { data: [{ ...mockAdvances[0], status: 'PENDING_FINANCE_APPROVAL' }] },
       });
       cashAdvanceApi.getApprovalTrail.mockResolvedValue({ data: { data: [] } });
       cashAdvanceApi.approvalBalance.mockResolvedValue({});
       cashAdvanceApi.approve.mockResolvedValue({ data: { data: {} } });
-      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />);
-
-      fireEvent.click(await screen.findByRole('button', { name: /approve/i }));
+      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />, APPROVE_URL);
 
       expect(await screen.findByText('Finance Approval')).toBeInTheDocument();
       expect(navigateMock).not.toHaveBeenCalled();
@@ -81,12 +94,8 @@ describe('CashAdvanceApprovalsList - EP04-S2: Manager Approval', () => {
     });
 
     it('should show approval confirmation modal when approve button clicked', async () => {
-      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />);
-
-      await waitFor(() => {
-        const approveButton = screen.getByRole('button', { name: /approve/i });
-        fireEvent.click(approveButton);
-      });
+      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />, APPROVE_URL);
+      await screen.findByText(/decide on cash advance request/i);
 
       await waitFor(() => {
         expect(screen.getByText(/decide on cash advance request/i)).toBeInTheDocument();
@@ -96,12 +105,8 @@ describe('CashAdvanceApprovalsList - EP04-S2: Manager Approval', () => {
     });
 
     it('should display advance details in confirmation dialog', async () => {
-      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />);
-
-      await waitFor(() => {
-        const approveButton = screen.getByRole('button', { name: /approve/i });
-        fireEvent.click(approveButton);
-      });
+      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />, APPROVE_URL);
+      await screen.findByText(/decide on cash advance request/i);
 
       // A new request shows one figure, and the outcome line says what Finance pays for the chosen decision.
       await waitFor(() => {
@@ -114,12 +119,8 @@ describe('CashAdvanceApprovalsList - EP04-S2: Manager Approval', () => {
     });
 
     it('should allow adding optional remarks before approval', async () => {
-      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />);
-
-      await waitFor(() => {
-        const approveButton = screen.getByRole('button', { name: /approve/i });
-        fireEvent.click(approveButton);
-      });
+      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />, APPROVE_URL);
+      await screen.findByText(/decide on cash advance request/i);
 
       const remarksField = screen.getByPlaceholderText(/explain the decision/i);
       await userEvent.type(remarksField, 'Approved with budget review');
@@ -128,12 +129,8 @@ describe('CashAdvanceApprovalsList - EP04-S2: Manager Approval', () => {
     });
 
     it('should close confirmation dialog on cancel', async () => {
-      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />);
-
-      await waitFor(() => {
-        const approveButton = screen.getByRole('button', { name: /approve/i });
-        fireEvent.click(approveButton);
-      });
+      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />, APPROVE_URL);
+      await screen.findByText(/decide on cash advance request/i);
 
       const cancelButton = screen.getByRole('button', { name: /cancel/i });
       fireEvent.click(cancelButton);
@@ -150,12 +147,8 @@ describe('CashAdvanceApprovalsList - EP04-S2: Manager Approval', () => {
         data: { data: { ...mockAdvances[0], status: 'APPROVED' } },
       });
 
-      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />);
-
-      await waitFor(() => {
-        const approveButton = screen.getByRole('button', { name: /approve/i });
-        fireEvent.click(approveButton);
-      });
+      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />, APPROVE_URL);
+      await screen.findByText(/decide on cash advance request/i);
 
       const confirmButton = screen.getByRole('button', { name: /confirm decision/i });
       fireEvent.click(confirmButton);
@@ -170,12 +163,8 @@ describe('CashAdvanceApprovalsList - EP04-S2: Manager Approval', () => {
         new Promise(resolve => setTimeout(() => resolve({ data: { data: mockAdvances[0] } }), 500))
       );
 
-      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />);
-
-      await waitFor(() => {
-        const approveButton = screen.getByRole('button', { name: /approve/i });
-        fireEvent.click(approveButton);
-      });
+      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />, APPROVE_URL);
+      await screen.findByText(/decide on cash advance request/i);
 
       const confirmButton = screen.getByRole('button', { name: /confirm decision/i });
       fireEvent.click(confirmButton);
@@ -188,12 +177,8 @@ describe('CashAdvanceApprovalsList - EP04-S2: Manager Approval', () => {
 
   describe('Rejection Dialog', () => {
     it('should show rejection reason modal when reject clicked', async () => {
-      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />);
-
-      await waitFor(() => {
-        const rejectButton = screen.getByRole('button', { name: /reject/i });
-        fireEvent.click(rejectButton);
-      });
+      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />, REJECT_URL);
+      await screen.findByRole('heading', { name: /reject cash advance request/i });
 
       await waitFor(() => {
         expect(screen.getByRole('heading', { name: /reject cash advance request/i })).toBeInTheDocument();
@@ -201,12 +186,8 @@ describe('CashAdvanceApprovalsList - EP04-S2: Manager Approval', () => {
     });
 
     it('should require rejection reason', async () => {
-      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />);
-
-      await waitFor(() => {
-        const rejectButton = screen.getByRole('button', { name: /reject/i });
-        fireEvent.click(rejectButton);
-      });
+      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />, REJECT_URL);
+      await screen.findByRole('heading', { name: /reject cash advance request/i });
 
       const confirmRejectButton = screen.getByRole('button', { name: /confirm reject/i });
       fireEvent.click(confirmRejectButton);
@@ -222,12 +203,8 @@ describe('CashAdvanceApprovalsList - EP04-S2: Manager Approval', () => {
         data: { data: { ...mockAdvances[0], status: 'REJECTED' } },
       });
 
-      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />);
-
-      await waitFor(() => {
-        const rejectButton = screen.getByRole('button', { name: /reject/i });
-        fireEvent.click(rejectButton);
-      });
+      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />, REJECT_URL);
+      await screen.findByRole('heading', { name: /reject cash advance request/i });
 
       const reasonTextarea = screen.getByPlaceholderText(/reason for rejecting/i);
       await userEvent.type(reasonTextarea, 'Insufficient documentation');
@@ -276,12 +253,8 @@ describe('CashAdvanceApprovalsList - EP04-S2: Manager Approval', () => {
         response: { data: { message: 'Cannot approve - manager not authorized' } },
       });
 
-      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />);
-
-      await waitFor(() => {
-        const approveButton = screen.getByRole('button', { name: /approve/i });
-        fireEvent.click(approveButton);
-      });
+      renderWithProviders(<CashAdvanceApprovalsList activeTab="pending" />, APPROVE_URL);
+      await screen.findByText(/decide on cash advance request/i);
 
       const confirmButton = screen.getByRole('button', { name: /confirm decision/i });
       fireEvent.click(confirmButton);

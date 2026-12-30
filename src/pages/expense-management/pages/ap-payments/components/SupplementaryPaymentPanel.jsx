@@ -194,14 +194,9 @@ export default function SupplementaryPaymentPanel({ payment, onClose, onRecordPa
                               {formatMoney(it.amount, it.currencyCode || cur)}
                             </td>
                             <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-gray-700">
-                              {Number(it.taxAmount) > 0 ? (
-                                <>
-                                  <p>{formatMoney(it.taxAmount, it.currencyCode || cur)}</p>
-                                  {it.taxCode && <p className="text-[11px] text-gray-400">{it.taxCode}</p>}
-                                </>
-                              ) : (
-                                <span className="text-gray-400">—</span>
-                              )}
+                              {/* No tax on the bill shows as 0.00, not a dash. */}
+                              <p>{formatMoney(Number(it.taxAmount) || 0, it.currencyCode || cur)}</p>
+                              {it.taxCode && <p className="text-[11px] text-gray-400">{it.taxCode}</p>}
                             </td>
                           </tr>
                         ))}

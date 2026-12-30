@@ -3,13 +3,11 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { BarChart3 } from "lucide-react";
 import Breadcrumb from "../../../components/Breadcrumb/Breadcrumb";
 import { isFinanceEnabled } from "../../../utils/applicationRoutes";
-import { AP_ROUTES } from "../../accounts-payable/constants/routes";
 import { useFinanceAccess } from "../hooks/useFinanceAccess";
 import { OVERVIEW_DATA, CUSTOMERS, VENDORS, DEPARTMENTS } from "./data/overviewMockData";
-import { buildOverviewModel, rankCustomersByOutstanding, rankDepartmentsBySpend, rankVendorsByOutstanding } from "./data/overviewSelectors";
+import { buildOverviewModel, departmentsForBudgetCard } from "./data/overviewSelectors";
 import { useOverviewFilters } from "./hooks/useOverviewFilters";
-import FilterPanel, { ActiveFilters } from "./components/FilterPanel";
-import DetailDrawer from "./components/DetailDrawer";
+import FilterBar from "./components/FilterPanel";
 import AllModulesView from "./views/AllModulesView";
 
 /** Brief loading state after filters change, so the update is visible. */
@@ -28,8 +26,6 @@ export default function FinancialOverview() {
   const filters = useOverviewFilters();
   const navigate = useNavigate();
   const { modules, reportsRoute, canOpenReports } = useFinanceAccess();
-  const [detail, setDetail] = useState(null);
-  const [queueTab, setQueueTab] = useState("approvals");
   const [scrollTarget, setScrollTarget] = useState(null);
   const [loading, setLoading] = useState(false);
   const timer = useRef(null);
@@ -41,17 +37,9 @@ export default function FinancialOverview() {
     [range.start, range.end, prevRange.start, prevRange.end, customer, vendor, department]
   );
 
-  // Customer dropdown: ranked by outstanding, ignoring the customer filter itself.
-  const customerRanking = useMemo(
-    () => rankCustomersByOutstanding(OVERVIEW_DATA, { range, filters: { vendor, department } }),
-    [range, vendor, department]
-  );
-  const vendorRanking = useMemo(
-    () => rankVendorsByOutstanding(OVERVIEW_DATA, { range, filters: { customer, department } }),
-    [range, customer, department]
-  );
-  const departmentRanking = useMemo(
-    () => rankDepartmentsBySpend(OVERVIEW_DATA, { range, filters: { customer, vendor } }),
+  // The budget card lists every department, even while one is selected.
+  const allDepartments = useMemo(
+    () => departmentsForBudgetCard(OVERVIEW_DATA, { range, filters: { customer, vendor } }),
     [range, customer, vendor]
   );
 
@@ -65,8 +53,6 @@ export default function FinancialOverview() {
 
   const scrollTo = useCallback((id) => setScrollTarget({ id, at: Date.now() }), []);
 
-  const openRow = useCallback((row) => setDetail({ type: row.module, module: row.module, record: row.raw }), []);
-  const closeDetail = useCallback(() => setDetail(null), []);
 
   // Filters were applied or reset: show the content loading, then the new figures
   // (a real API would fetch here).
@@ -78,13 +64,7 @@ export default function FinancialOverview() {
 
   if (!isFinanceEnabled()) return <Navigate to="/dashboard" replace />;
 
-  // Existing module pages, offered only when the user's roles can open them.
-  // Records open the module's list page; "Open module" opens its dashboard.
-  const moduleLinks = {
-    ar: modules.ar.visible ? modules.ar.to : undefined,
-    ap: modules.ap.visible ? AP_ROUTES.INVOICE_LIST : undefined,
-    exp: modules.xms.visible ? modules.xms.to : undefined,
-  };
+  // Module dashboards, offered only when the user's roles can open them.
   const moduleHomes = {
     ar: modules.ar.visible ? modules.ar.to : undefined,
     ap: modules.ap.visible ? modules.ap.to : undefined,
@@ -93,11 +73,9 @@ export default function FinancialOverview() {
 
   const ctx = {
     filters,
+    allDepartments,
     loading,
     scrollTo,
-    openRow,
-    queueTab,
-    setQueueTab,
     openModule: (key) => moduleHomes[key] && navigate(moduleHomes[key]),
     canOpenModule: (key) => !!moduleHomes[key],
     openReports: canOpenReports ? () => navigate(reportsRoute) : undefined,
@@ -113,31 +91,24 @@ export default function FinancialOverview() {
             <BarChart3 className="h-6 w-6" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h1 className="font-heading text-2xl font-semibold tracking-tight text-slate-900">Financial Dashboard</h1>
-            <p className="mt-0.5 text-sm text-slate-500">Receivables, payables and expenses in one place — filter by period, customer, vendor or department.</p>
+            <h1 className="text-lg font-bold text-slate-900">Financial Dashboard</h1>
+            <p className="mt-0.5 text-sm text-slate-500">Receivables, payables and expenses in one place.</p>
           </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <FilterPanel
-            filters={filters}
-            customers={CUSTOMERS}
-            vendors={VENDORS}
-            departments={DEPARTMENTS}
-            customerRanking={customerRanking}
-            vendorRanking={vendorRanking}
-            departmentRanking={departmentRanking}
-            onApplied={showLoading}
-          />
         </div>
       </header>
 
-      <ActiveFilters filters={filters} customers={CUSTOMERS} vendors={VENDORS} onChanged={showLoading} />
+      <FilterBar
+        filters={filters}
+        customers={CUSTOMERS}
+        vendors={VENDORS}
+        departments={DEPARTMENTS}
+        onApplied={showLoading}
+      />
 
       <div aria-busy={loading} className={`transition-opacity ${loading ? "pointer-events-none opacity-60" : ""}`}>
         <AllModulesView model={model} ctx={ctx} />
       </div>
 
-      <DetailDrawer detail={detail} onClose={closeDetail} moduleLinks={moduleLinks} />
     </div>
   );
 }
