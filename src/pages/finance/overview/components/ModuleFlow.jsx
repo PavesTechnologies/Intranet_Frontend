@@ -77,17 +77,37 @@ function Step({ step, last }) {
  * with something to act on open the matching work queue.
  *   headline — { label, amount, info?, side?: { label, value, tone: late|plain, info? } }
  *   steps    — [{ label, amount, sub, tone: waiting|progress|late|done|closed, onClick?, actionLabel? }]
+ *
+ * Collapsed, the card keeps the parts that are read at a glance - the module
+ * name, its Open link and the headline figures - and hides the stage-by-stage
+ * breakdown, so the three modules fit on screen together. `open` is owned by
+ * the section around it and `onToggle` flips it, so the chevron beside any
+ * module name expands or collapses all three cards at once.
  */
-export default function ModuleFlow({ module, title, icon: Icon, onOpen, headline, steps }) {
+export default function ModuleFlow({ module, title, icon: Icon, onOpen, headline, steps, open = false, onToggle, stepsId }) {
   const color = MODULE_COLORS[module];
+  const fallbackId = useId();
+  const panelId = stepsId ?? fallbackId;
   return (
     <section aria-label={`${title} summary`} className="flex min-w-0 flex-col bg-white p-5">
       <header className="flex items-center justify-between gap-2">
-        <h3 className="flex min-w-0 items-center gap-2.5 text-sm font-semibold text-slate-900">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white" style={{ backgroundColor: color }}>
+        <h3 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-slate-900">
+          {onToggle && (
+            <button
+              type="button"
+              onClick={onToggle}
+              aria-expanded={open}
+              aria-controls={panelId}
+              aria-label={open ? "Collapse every module's stages" : "Expand every module's stages"}
+              className="-ml-1 inline-flex shrink-0 rounded-md p-0.5 text-slate-400 transition hover:bg-slate-100 hover:text-[#0A0082] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/40"
+            >
+              <ChevronRight className={`h-4 w-4 transition-transform duration-200 ${open ? "rotate-90" : ""}`} aria-hidden="true" />
+            </button>
+          )}
+          <span className="ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white" style={{ backgroundColor: color }}>
             <Icon className="h-3.5 w-3.5" aria-hidden="true" />
           </span>
-          {title}
+          <span className="ml-1 truncate">{title}</span>
         </h3>
         {onOpen && (
           <button
@@ -124,17 +144,20 @@ export default function ModuleFlow({ module, title, icon: Icon, onOpen, headline
         )}
       </div>
 
-      {/* Column captions for the steps below. */}
-      <div className="mt-4 flex items-center justify-between border-b border-slate-100 pb-1.5 pr-6 text-[11px] font-semibold uppercase tracking-wide text-slate-400" aria-hidden="true">
-        <span>Stage</span>
-        <span>Amount</span>
-      </div>
+      {/* The stage breakdown: hidden until the card is expanded. */}
+      <div id={panelId} hidden={!open}>
+        {/* Column captions for the steps below. */}
+        <div className="mt-4 flex items-center justify-between border-b border-slate-100 pb-1.5 pr-6 text-[11px] font-semibold uppercase tracking-wide text-slate-400" aria-hidden="true">
+          <span>Stage</span>
+          <span>Amount</span>
+        </div>
 
-      <ol className="-mx-2 mt-1" aria-label={`${title} flow`}>
-        {steps.map((s, i) => (
-          <Step key={s.label} step={s} last={i === steps.length - 1} />
-        ))}
-      </ol>
+        <ol className="-mx-2 mt-1" aria-label={`${title} flow`}>
+          {steps.map((s, i) => (
+            <Step key={s.label} step={s} last={i === steps.length - 1} />
+          ))}
+        </ol>
+      </div>
     </section>
   );
 }

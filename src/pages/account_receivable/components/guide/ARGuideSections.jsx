@@ -1,6 +1,21 @@
-import React, { Fragment, useState } from "react";
+import React, { Fragment, createContext, useContext, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
+
+/**
+ * Which links the reader may follow. A guide page passes the signed-in user's hasRole; an action or
+ * related-page link that declares `allowedRoles` is left out for anyone the route would turn away,
+ * so a guide never points at a page that answers "unauthorized". Without a provider every link shows.
+ */
+const ARGuideAccessContext = createContext(() => true);
+
+export function ARGuideAccessProvider({ hasRole, children }) {
+  const canOpen = (allowedRoles) =>
+    !allowedRoles?.length || typeof hasRole !== "function" || hasRole(allowedRoles);
+  return <ARGuideAccessContext.Provider value={canOpen}>{children}</ARGuideAccessContext.Provider>;
+}
+
+const useCanOpen = () => useContext(ARGuideAccessContext);
 
 /**
  * Building blocks for an Account Receivable "How it works" view, laid out the same way Expense Management
@@ -36,7 +51,9 @@ export function ARGuideSection({ title, subtitle, children, className = "", tint
 }
 
 function ARGuideAction({ action }) {
-  const { label, icon: Icon, onClick, to, variant = "primary", disabled, title } = action;
+  const canOpen = useCanOpen();
+  const { label, icon: Icon, onClick, to, variant = "primary", disabled, title, allowedRoles } = action;
+  if (!canOpen(allowedRoles)) return null;
   const classes = `inline-flex items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold shadow-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 disabled:cursor-not-allowed disabled:opacity-50 ${
     variant === "primary"
       ? "text-white hover:opacity-90"
@@ -64,7 +81,9 @@ function ARGuideAction({ action }) {
 }
 
 /** Left: icon, title, description and actions. Right: example cards with "1 of N" paging. */
-export function ARGuideHero({ icon: Icon, title, description, highlights = [], actions = [], slides = [] }) {
+export function ARGuideHero({ icon: Icon, title, description, highlights = [], actions: allActions = [], slides = [] }) {
+  const canOpen = useCanOpen();
+  const actions = allActions.filter((action) => canOpen(action.allowedRoles));
   const [index, setIndex] = useState(0);
   const slide = slides[index];
   const count = slides.length;
@@ -151,6 +170,7 @@ export function ARGuideHero({ icon: Icon, title, description, highlights = [], a
 
 /** Vertical tabs on the left, the chosen tab's explanation and picture on the right. */
 export function ARGuideTabs({ title, subtitle, tabs = [] }) {
+  const canOpen = useCanOpen();
   const [activeKey, setActiveKey] = useState(tabs[0]?.key);
   const active = tabs.find((t) => t.key === activeKey) || tabs[0];
   if (!active) return null;
@@ -203,7 +223,7 @@ export function ARGuideTabs({ title, subtitle, tabs = [] }) {
                 ))}
               </ul>
             )}
-            {active.action && (
+            {active.action && canOpen(active.action.allowedRoles) && (
               <div className="mt-4 border-t border-gray-100 pt-4">
                 <ARGuideAction action={{ variant: "outline", ...active.action }} />
               </div>
@@ -433,10 +453,13 @@ export function ARGuideStatusTable({ title, subtitle, rows = [], columns }) {
 
 /** Related pages, one row each, with a link on the right. */
 export function ARGuideMoreList({ title, items = [] }) {
+  const canOpen = useCanOpen();
+  const visible = items.filter((item) => canOpen(item.allowedRoles));
+  if (visible.length === 0) return null;
   return (
     <ARGuideSection title={title}>
       <ul>
-        {items.map(({ icon: Icon, title: itemTitle, body, to, linkLabel = "Open" }) => (
+        {visible.map(({ icon: Icon, title: itemTitle, body, to, linkLabel = "Open" }) => (
           <li
             key={itemTitle}
             className="flex flex-col gap-3 border-b border-gray-100 px-5 py-4 last:border-0 sm:flex-row sm:items-center"

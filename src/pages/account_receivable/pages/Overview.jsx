@@ -526,6 +526,15 @@ export default function Overview() {
       label: "Deactivate",
       icon: <Ban className="h-4 w-4" />,
       hidden: !(config.approvalStatus === "APPROVED" && config.billingStatus === "ACTIVE"),
+      // Shown but disabled, not hidden, once the client has been invoiced from
+      // this setup: the action belongs on an approved + active row, and the
+      // reason it is closed is worth saying. The backend refuses it either way
+      // (BillingConfigurationServiceImpl.deactivateBillingConfiguration) - this
+      // is so the user is told before clicking rather than by an error.
+      disabled: Boolean(config.invoiceSentToClient),
+      title: config.invoiceSentToClient
+        ? "An invoice raised from this billing setup has already been sent to the client, so it can no longer be deactivated."
+        : undefined,
       danger: true,
       onClick: () => setDeactivateTarget(config),
     },

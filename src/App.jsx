@@ -275,6 +275,8 @@ const XmsTaxConfigurationPage = lazy(() => import("./pages/expense-management/pa
 const XmsCardConfigurationPage = lazy(() => import("./pages/expense-management/pages/masters/CardConfigurationPage.jsx"));
 const XmsBudgetAllocationPage = lazy(() => import("./pages/expense-management/pages/masters/BudgetAllocationPage.jsx"));
 const XmsCorporateCardsPage = lazy(() => import("./pages/expense-management/pages/masters/CorporateCardsPage.jsx"));
+const XmsRequestCardPage = lazy(() => import("./pages/expense-management/pages/corporate-card/RequestCardPage.jsx"));
+const XmsCardSettlementPage = lazy(() => import("./pages/expense-management/pages/corporate-card/CardSettlementPage.jsx"));
 const XmsPolicyDashboardPage = lazy(() => import("./pages/expense-management/pages/PolicyDashboard.jsx"));
 const XmsPolicyBundlesPage = lazy(() => import("./pages/expense-management/pages/PolicyBundles.jsx"));
 const XmsPolicyRulesPage = lazy(() => import("./pages/expense-management/pages/PolicyRules.jsx"));
@@ -344,6 +346,12 @@ const AccountReceivableLayout = lazy(() => import("./pages/account_receivable/pa
 const AccountReceivableDashboard = lazy(() => import("./pages/account_receivable/dashboard/pages/ARDashboardPage.jsx"));
 const Overview = lazy(() => import("./pages/account_receivable/pages/Overview.jsx"));
 const BillingInvoiceGuide = lazy(() => import("./pages/account_receivable/pages/BillingInvoiceGuide.jsx"));
+const ReceivablesPaymentsGuide = lazy(() => import("./pages/account_receivable/pages/guides/ReceivablesPaymentsGuide.jsx"));
+const CustomerManagementGuide = lazy(() => import("./pages/account_receivable/pages/guides/CustomerManagementGuide.jsx"));
+const CollectionsRemindersGuide = lazy(() => import("./pages/account_receivable/pages/guides/CollectionsRemindersGuide.jsx"));
+const ReportsAdjustmentsGuide = lazy(() => import("./pages/account_receivable/pages/guides/ReportsAdjustmentsGuide.jsx"));
+const TaxManagementGuide = lazy(() => import("./pages/account_receivable/pages/guides/TaxManagementGuide.jsx"));
+const ConfigurationGuide = lazy(() => import("./pages/account_receivable/pages/guides/ConfigurationGuide.jsx"));
 const BillingConfigurations = lazy(() => import("./pages/account_receivable/pages/BillingConfigurations.jsx"));
 const NewConfigurationWizard = lazy(() => import("./pages/account_receivable/pages/NewConfigurationWizard.jsx"));
 const BillingApprovals = lazy(() => import("./pages/account_receivable/pages/BillingApprovals.jsx"));
@@ -391,6 +399,15 @@ const CustomerLedgerPicker = lazy(() => import("./pages/account_receivable/pages
 const CustomerLedgerDetail = lazy(() => import("./pages/account_receivable/pages/reporting/CustomerLedgerDetail.jsx"));
 const CollectionPerformance = lazy(() => import("./pages/account_receivable/pages/reporting/CollectionPerformance.jsx"));
 const ArReconciliation = lazy(() => import("./pages/account_receivable/pages/operations/Reconciliation.jsx"));
+const ArGstConfiguration = lazy(() => import("./pages/account_receivable/pages/tax/GstConfiguration.jsx"));
+const ArTdsConfiguration = lazy(() => import("./pages/account_receivable/pages/tax/TdsConfiguration.jsx"));
+const ArLutManagement = lazy(() => import("./pages/account_receivable/pages/tax/LutManagement.jsx"));
+const ArCustomerTaxProfiles = lazy(() => import("./pages/account_receivable/pages/tax/CustomerTaxProfiles.jsx"));
+const ArTaxDashboard = lazy(() => import("./pages/account_receivable/pages/tax/TaxDashboard.jsx"));
+const ArTdsReceivable = lazy(() => import("./pages/account_receivable/pages/tax/TdsReceivable.jsx"));
+const ArTdsReconciliation = lazy(() => import("./pages/account_receivable/pages/tax/TdsReconciliation.jsx"));
+const ArGstReturns = lazy(() => import("./pages/account_receivable/pages/tax/GstReturns.jsx"));
+const ArTaxReports = lazy(() => import("./pages/account_receivable/pages/tax/TaxReports.jsx"));
 const Configurations = lazy(() => import("./pages/account_receivable/pages/Configurations.jsx"));
 const MasterDataOverview = lazy(() => import("./pages/account_receivable/pages/master-data/MasterDataOverview.jsx"));
 const BillingTypeMasterPage = lazy(() => import("./pages/account_receivable/pages/master-data/BillingTypeMasterPage.jsx"));
@@ -1045,6 +1062,19 @@ const AppRoutes = () => {
               path="billing-invoicing/how-it-works"
               element={<ProtectedRoute allowedRoles={AR_MAKER_ROLES}><BillingInvoiceGuide /></ProtectedRoute>}
             />
+            {/* How It Works guides for the other menu groups — each open to the roles that can use that
+                group's pages (see navigationMenus.js). The bare group path redirects to its guide. */}
+            <Route path="receivables-payments" element={<Navigate to="how-it-works" replace />} />
+            <Route path="receivables-payments/how-it-works" element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><ReceivablesPaymentsGuide /></ProtectedRoute>} />
+            <Route path="customer-management" element={<Navigate to="how-it-works" replace />} />
+            <Route path="customer-management/how-it-works" element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><CustomerManagementGuide /></ProtectedRoute>} />
+            <Route path="collections-reminders" element={<Navigate to="how-it-works" replace />} />
+            <Route path="collections-reminders/how-it-works" element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><CollectionsRemindersGuide /></ProtectedRoute>} />
+            <Route path="reports-adjustments" element={<Navigate to="how-it-works" replace />} />
+            <Route path="reports-adjustments/how-it-works" element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><ReportsAdjustmentsGuide /></ProtectedRoute>} />
+            <Route path="tax-management" element={<Navigate to="how-it-works" replace />} />
+            <Route path="tax-management/how-it-works" element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><TaxManagementGuide /></ProtectedRoute>} />
+            <Route path="configuration/how-it-works" element={<ProtectedRoute allowedRoles={AR_MAKER_ROLES}><ConfigurationGuide /></ProtectedRoute>} />
             <Route
               path="project-billing-setup"
               element={<Navigate to="overview" replace />}
@@ -1252,6 +1282,17 @@ const AppRoutes = () => {
               path="operations/reconciliation"
               element={<ProtectedRoute allowedRoles={AR_CHECKER_ROLES}><ArReconciliation /></ProtectedRoute>}
             />
+            {/* Tax Management (GST, customer TDS, LUT) — Finance roles, matching the backend's @AnyFinanceRole; approvals are Finance Manager on the backend. */}
+            <Route path="tax/dashboard" element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><ArTaxDashboard /></ProtectedRoute>} />
+            <Route path="tax/gst-configuration" element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><ArGstConfiguration /></ProtectedRoute>} />
+            <Route path="tax/tds-configuration" element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><ArTdsConfiguration /></ProtectedRoute>} />
+            <Route path="tax/luts" element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><ArLutManagement /></ProtectedRoute>} />
+            <Route path="tax/customer-profiles" element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><ArCustomerTaxProfiles /></ProtectedRoute>} />
+            <Route path="tax/tds-receivable" element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><ArTdsReceivable /></ProtectedRoute>} />
+            <Route path="tax/tds-reconciliation" element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><ArTdsReconciliation /></ProtectedRoute>} />
+            <Route path="tax/gst-returns" element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><ArGstReturns /></ProtectedRoute>} />
+            <Route path="tax/reports" element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><ArTaxReports /></ProtectedRoute>} />
+            <Route path="tax/exchange-rates" element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><CurrencyExchangeRateMasterPage /></ProtectedRoute>} />
             {/* Post-invoice flow — payments, ledger & aging, credit/debit notes, reminders & collections. */}
             <Route
               path="payments"
@@ -1264,8 +1305,9 @@ const AppRoutes = () => {
               element={<Navigate to="/account-receivable/outstanding-receivables/ledger" replace />}
             />
             <Route
+              // Credit / debit notes and write-offs: /api/v1/receivable-adjustments is @AnyFinanceRole.
               path="adjustment-notes"
-              element={<ProtectedRoute allowedRoles={AR_ALL_ROLES}><AdjustmentNotes /></ProtectedRoute>}
+              element={<ProtectedRoute allowedRoles={AR_FINANCE_ROLES}><AdjustmentNotes /></ProtectedRoute>}
             />
             <Route
               path="collections"
@@ -1325,12 +1367,13 @@ const AppRoutes = () => {
               element={<Navigate to="/account-receivable/master-data/company-profile" replace />}
             />
             <Route
+              // Exchange rates moved to Tax Management (maker-checker; Finance Manager approves, so both finance roles).
               path="master-data/exchange-rates"
-              element={<ProtectedRoute allowedRoles={AR_MAKER_ROLES}><CurrencyExchangeRateMasterPage /></ProtectedRoute>}
+              element={<Navigate to="/account-receivable/tax/exchange-rates" replace />}
             />
             <Route
               path="configurations/exchange-rates"
-              element={<Navigate to="/account-receivable/master-data/exchange-rates" replace />}
+              element={<Navigate to="/account-receivable/tax/exchange-rates" replace />}
             />
           </Route>
           <Route path="/intranet-form" element={<IntranetForm />} />
@@ -2223,6 +2266,10 @@ const AppRoutes = () => {
           <Route path="/expense-management/masters/budget-allocation" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin", "Finance", "Finance_Executive"]}><XmsBudgetAllocationPage /></ProtectedRoute>} />
           {/* Corporate cards: the page adapts to the role (manage / view / team / my cards); the backend enforces each action. */}
           <Route path="/expense-management/corporate-cards" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin", "Finance", "Finance_Executive", "Manager", "General"]}><XmsCorporateCardsPage /></ProtectedRoute>} />
+          {/* The only way to ask for a company card: its own request (CCR-...), never part of a cash advance or report. */}
+          <Route path="/expense-management/corporate-cards/request" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin", "Finance", "Finance_Executive", "Manager", "General"]}><XmsRequestCardPage /></ProtectedRoute>} />
+          {/* Finance: card spend against the approved limit, and recovery of overspend when the card comes back. */}
+          <Route path="/expense-management/corporate-cards/settlement" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin", "Finance", "Finance_Executive"]}><XmsCardSettlementPage /></ProtectedRoute>} />
 
           <Route path="/expense-management/policy-engine/dashboard" element={<ProtectedRoute allowedRoles={POLICY_VIEW_ROLES}><XmsPolicyDashboardPage /></ProtectedRoute>} />
           <Route path="/expense-management/policy-engine/bundles" element={<ProtectedRoute allowedRoles={POLICY_VIEW_ROLES}><XmsPolicyBundlesPage /></ProtectedRoute>} />

@@ -25,6 +25,8 @@ const COLUMNS = [
     lines: [
       { key: "drApproved", label: "Approved amount", keys: ["drApproved"] },
       { key: "drPending", label: "Pending disbursement", keys: ["drToSendAp", "drPendingAp"] },
+      // Late bills are inside the figures above; this says how much of the approved amount they are.
+      { key: "drSuppApproved", label: "Incl. supplementary claims", keys: ["drSuppApproved"], sub: true },
     ],
   },
   {
@@ -49,13 +51,69 @@ const COLUMNS = [
     lines: [
       { key: "erAdvanceOffset", label: "Adjusted against advance", keys: ["erAdvanceOffset"] },
       { key: "erPayable", label: "Reimbursable amount", keys: ["erPayable"] },
+      { key: "erSuppApproved", label: "Incl. supplementary claims", keys: ["erSuppApproved"], sub: true },
     ],
   },
 ];
 
 const money = (v, currency) => (v === null ? "-" : formatMoney(v, currency));
+const n = (v) => Number(v) || 0;
 
-export default function EmployeeOverview({ byKey, currency, quickActions = [] }) {
+/**
+ * The employee's company cards, from their own card requests: a separate flow (the company pays the card), so it is
+ * never part of reimbursement, cash advance or the consolidated total. `requests` = GET /xms/employee/card-requests.
+ */
+export function cardSummary(requests = []) {
+  const live = requests.filter((r) => !["REJECTED", "CANCELLED"].includes(r.status));
+  return {
+    spent: live.reduce((s, r) => s + n(r.spent), 0),
+    limit: live.reduce((s, r) => s + n(r.approvedLimit), 0),
+    owed: live.reduce((s, r) => s + n(r.outstanding), 0),
+    cardsOut: live.filter((r) => r.cardWithEmployee).length,
+    waiting: live.filter((r) => r.status === "REQUESTED").length,
+    count: live.length,
+  };
+}
+
+/** Fourth column: your company cards. Opens Corporate Cards, where the requests and cards are. */
+function CardsColumn({ cards, currency, onOpen }) {
+  const lines = [
+    { key: "cardLimit", label: "Card limit approved", value: cards.limit },
+    { key: "cardOwed", label: "Overspend to repay", value: cards.owed },
+  ];
+  return (
+    <button
+      type="button"
+      data-money-col="cards"
+      onClick={onOpen}
+      className="relative rounded-xl bg-white/[0.07] py-2.5 pl-4 pr-3 text-left ring-1 ring-white/15 transition hover:bg-white/[0.16] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+    >
+      <span aria-hidden="true" className="absolute inset-y-3 left-1.5 w-1 rounded-full" style={{ background: "#5fa8ff" }} />
+      <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/85">Company cards</p>
+      <p className="mt-1 text-xs text-white/60">Spent on your cards</p>
+      <p data-money-main className="truncate text-2xl font-bold tabular-nums">{money(cards.spent, currency)}</p>
+      <dl className="mt-1.5 space-y-0.5 border-t border-white/10 pt-1.5 text-xs">
+        {lines.map((l) => (
+          <div key={l.key} data-money-line={l.key} className="flex justify-between gap-3">
+            <dt className="truncate text-white/60">{l.label}</dt>
+            <dd className={`whitespace-nowrap tabular-nums ${l.key === "cardOwed" && l.value > 0 ? "font-semibold text-amber-200" : "text-white/90"}`}>
+              {money(l.value, currency)}
+            </dd>
+          </div>
+        ))}
+        <div data-money-line="cardStatus" className="flex justify-between gap-3 pl-2 text-[11px] italic">
+          <dt className="truncate text-white/60">
+            {cards.count === 0 ? "No card requests yet" : `${cards.cardsOut} card${cards.cardsOut === 1 ? "" : "s"} with you`}
+          </dt>
+          <dd className="whitespace-nowrap text-white/90">{cards.waiting > 0 ? `${cards.waiting} waiting` : "Paid by the company"}</dd>
+        </div>
+      </dl>
+    </button>
+  );
+}
+
+// `cards` (optional, from cardSummary): shows the company card column, kept apart from the three money flows.
+export default function EmployeeOverview({ byKey, currency, quickActions = [], cards = null, onOpenCards }) {
   return (
     <section
       data-overview
@@ -66,7 +124,7 @@ export default function EmployeeOverview({ byKey, currency, quickActions = [] })
         <span aria-hidden="true" className="pointer-events-none absolute -bottom-24 right-40 h-56 w-56 rounded-full bg-[#ff3d72]/[0.12] blur-2xl" />
 
         <p className="relative text-[11px] font-semibold uppercase tracking-[0.14em] text-white/60">Your expense money</p>
-        <div className="relative mt-2 grid gap-2 sm:grid-cols-3">
+        <div className={`relative mt-2 grid gap-2 ${cards ? "md:grid-cols-2 xl:grid-cols-4" : "sm:grid-cols-3"}`}>
           {COLUMNS.map((c) => (
             <button
               key={c.key}
@@ -82,8 +140,8 @@ export default function EmployeeOverview({ byKey, currency, quickActions = [] })
               <p className="mt-1 text-xs text-white/60">{c.main.label}</p>
               <p data-money-main className="truncate text-2xl font-bold tabular-nums">{money(sumOf(byKey, c.main.keys), currency)}</p>
               <dl className="mt-1.5 space-y-0.5 border-t border-white/10 pt-1.5 text-xs">
-                {c.lines.map((l) => (
-                  <div key={l.key} data-money-line={l.key} className="flex justify-between gap-3">
+                {c.lines.filter((l) => !l.sub || (sumOf(byKey, l.keys) || 0) > 0).map((l) => (
+                  <div key={l.key} data-money-line={l.key} className={`flex justify-between gap-3 ${l.sub ? "pl-2 text-[11px] italic" : ""}`}>
                     <dt className="truncate text-white/60">{l.label}</dt>
                     <dd className="whitespace-nowrap tabular-nums text-white/90">{money(sumOf(byKey, l.keys, l.minus), currency)}</dd>
                   </div>
@@ -91,6 +149,7 @@ export default function EmployeeOverview({ byKey, currency, quickActions = [] })
               </dl>
             </button>
           ))}
+          {cards && <CardsColumn cards={cards} currency={currency} onOpen={onOpenCards} />}
         </div>
         <HeroQuickActions actions={quickActions} />
       </div>

@@ -7,7 +7,7 @@ import { ArrowDown, ArrowUp, ChevronDown, Minus } from "lucide-react";
  * AR / AP / Expenses stay distinguishable everywhere they appear together.
  * Comparison series use NEUTRAL so the module colour always marks the focus.
  */
-export const MODULE_COLORS = { ar: "#4f46e5", ap: "#d9480f", exp: "#0d9488" };
+export const MODULE_COLORS = { ar: "#4f46e5", ap: "#d9480f", exp: "#0d9488", cards: "#2a78d6" };
 export const NEUTRAL = "#94a3b8";
 
 // ---------------------------------------------------------------------------

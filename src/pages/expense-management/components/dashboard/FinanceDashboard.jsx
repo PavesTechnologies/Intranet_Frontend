@@ -14,6 +14,7 @@ import {
 import SectionCard from "@/components/ui/SectionCard";
 import EmployeeMoneyView from "./EmployeeMoneyView";
 import BudgetAllocationCard from "./BudgetAllocationCard";
+import MoneyFlows from "./MoneyFlows";
 import { financeClaimService, unwrapList } from "@/pages/expense-management/api/supplementaryClaimApi";
 import { financeWaitingSummary } from "@/pages/expense-management/pages/dashboard/SupplementaryWaitingCard";
 import { HeroQuickActions } from "./DashboardHero";
@@ -321,6 +322,8 @@ export default function FinanceDashboard({ data, config, currency }) {
       <FinanceHero m={m} currency={currency} quickActions={quickActions} />
 
       <Insights items={insights} />
+
+      <MoneyFlows currency={currency} />
 
       <BudgetAllocationCard currency={currency} />
 

@@ -1,4 +1,5 @@
 import api from "../../../api/axiosInstance";
+import { formatDisplayDateTime } from "../utils/format";
 import { fetchActiveBillingConfigurations } from "./billingDataAcquisitionService";
 export { fetchActiveBillingConfigurations };
 import { getActiveBillingFrequencies, normalizeBillingFrequency } from "./billingFrequencyService";
@@ -67,16 +68,10 @@ const normalizeBillingTypeValue = (value) => {
   return normalized;
 };
 
-const formatDate = (value) => {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-};
+// The API sends LocalDateTime as an array ([2026, 12, 24, 14, 51, 26, 601525000]); new Date() cannot read
+// that, and the old local formatter handed the array back, which React printed as "20261224145126601525000".
+// formatDisplayDateTime reads arrays and ISO strings alike: "24 Dec 2026, 14:51". Empty stays empty.
+const formatLastUpdated = (value) => (value === null || value === undefined || value === "" ? "" : formatDisplayDateTime(value));
 
 // The backend's BillingConfigurationResponseDto carries two independent
 // statuses (see billingApprovalService.js, which is built the same way for
@@ -669,7 +664,7 @@ export const normalizeBillingConfiguration = (config = {}) => {
       ),
       false,
     ),
-    lastUpdated: formatDate(config.lastUpdated || config.updatedAt || config.modifiedAt || config.createdAt),
+    lastUpdated: formatLastUpdated(config.lastUpdated || config.updatedAt || config.modifiedAt || config.createdAt),
     // Raw timestamp behind lastUpdated (which is a display string) — used for sorting.
     lastUpdatedAt: config.lastUpdated || config.updatedAt || config.modifiedAt || config.createdAt || null,
     updatedBy: config.updatedBy || config.modifiedBy || config.createdBy || "",
@@ -1525,6 +1520,9 @@ export const getBillingConfigurationById = async (billingConfigurationId) => {
         };
       }
     } catch (error) {
+      // Not "no recurring details" (a 404 returns null above): the lookup itself failed, so the view must
+      // not claim the details are missing.
+      detail.billingConfig.recurringLoadFailed = true;
       console.warn("Unable to load recurring billing configuration", error);
     }
   }
@@ -2419,7 +2417,6 @@ const REQUIRED_BILLING_CONFIGURATION_FIELDS = [
   "billingFrequencyId",
   "paymentTermId",
   "currency",
-  "taxRegionId",
   "invoiceGenerationType",
   "pricingModel",
   "expenseBillingEligible",
@@ -2588,7 +2585,9 @@ export const buildBillingConfigurationRequestPayload = (wizardPayload = {}) => {
     currency,
     currencyId,
     currencyCode: currency,
-    taxRegionId: controls.taxRegionId || wizardPayload.taxRegionId || "",
+    // Always null: the backend assigns the tax region (Telangana by default) on create, edit and draft.
+    // The applied region comes back as taxRegionName and is shown read-only.
+    taxRegionId: null,
     // Optional project-level SAC (approved SAC master code); null lets the backend fall back to the customer / company default.
     sacCode: String(controls.sacCode || wizardPayload.sacCode || "").trim() || null,
     invoiceGenerationType:
@@ -2825,6 +2824,12 @@ export const saveBillingConfiguration = async (payload, billingConfigurationId, 
         await createBillingRecurring(configId, recurringPayload);
       }
     } catch (error) {
+      // On the final save (isDraftSave: false) a Recurring configuration must not
+      // go on to Submit without its recurring details: that is how configurations
+      // were approved with nothing to bill. Rethrow so the wizard stops here and
+      // shows the backend's own message. A plain Save Draft may still be
+      // incomplete, so it only logs the failure.
+      if (options.isDraftSave === false) throw error;
       console.warn("Unable to save recurring billing configuration", error);
     }
   }

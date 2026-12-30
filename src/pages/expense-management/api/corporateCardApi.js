@@ -33,30 +33,20 @@ export const corporateCardApi = {
     api.put(`${ADMIN}/${cardId}/spend-limit`, { spendLimit, reason }, config()).then(unwrap),
   // Finance: every expense charged on the card during one issue, with the trip's requested amount and the total used.
   transactions: (assignmentId) => api.get(`${ADMIN}/assignments/${assignmentId}/transactions`, config()).then(unwrap),
-  // The employee's open trips (expense reports and cash advances) a card can be given for.
+  // The employee's open trips a card can be given for (card requests and expense reports; never cash advances).
   tripOptions: (employeeId) => api.get(`${ADMIN}/trip-options`, config({ employeeId })).then(unwrap),
 
   // Employee: own cards, or the report owner's cards. With a date, each card says if it can be used that day.
   myCards: ({ reportId, date } = {}) =>
     api.get("/xms/employee/corporate-cards", config({ reportId: reportId || undefined, date: date || undefined })).then(unwrap),
 
-  // Owner, approvers and Finance: the company card on a cash advance (request, manager decision, card assigned, its
-  // limit and return). Null when no card was asked for or given.
-  advanceCardHistory: (advanceId) =>
-    api.get(`/xms/employee/corporate-cards/advances/${advanceId}/history`, config()).then(unwrap),
-
   // Report owner, reviewers and Finance: how much of each company card's spending limit a report has used.
   limitsForReport: (reportId) =>
     api.get("/xms/employee/corporate-cards/limits", config({ reportId })).then(unwrap),
 
-  // Employee: ask Finance for a card for one of their trips (tripType EXPENSE_REPORT | CASH_ADVANCE).
-  // Optional amountNeeded: how much they expect to spend on the card; Finance's spending limit is pre-filled with it.
-  requestStatus: (tripType, tripId) =>
-    api.get("/xms/employee/corporate-cards/requests", config({ tripType, tripId })).then(unwrap),
-  requestCard: (payload) => api.post("/xms/employee/corporate-cards/requests", payload, config()).then(unwrap),
-  // Employee: their own open cash advances (trip not ended) a card can be requested for.
-  requestableAdvances: () => api.get("/xms/employee/corporate-cards/requests/advances", config()).then(unwrap),
-  // Employee: ask for a card for an upcoming trip that has no report or advance yet; and their recent requests.
+  // A card is never requested from a cash advance or an expense report: only from the standalone "Request a company
+  // card" form. Employee: send a company card request (response requestId = the card request id, kind CARD_REQUEST);
+  // and their recent requests.
   requestUpcomingTrip: (payload) => api.post("/xms/employee/corporate-cards/requests/planned", payload, config()).then(unwrap),
   // Employee: "I've handed this card back" - Finance is notified and confirms by unassigning.
   reportHandedBack: (assignmentId, note) =>
@@ -88,6 +78,92 @@ export const corporateCardApi = {
   rejectRequest: (requestId, reason) =>
     api.post(`/xms/manager/corporate-cards/requests/${requestId}/reject`, { note: reason }, config()).then(unwrap),
 };
+
+/**
+ * Company card requests (CCR-YYYY-NNNN): the card flow on its own, separate from cash advances. Created by the
+ * standalone "Request a company card" form (corporateCardApi.requestUpcomingTrip); each has its own status, approved
+ * limit, spend, overspend and the overspend recoveries Finance records when the card comes back.
+ */
+const asList = (d) => (Array.isArray(d) ? d : []);
+// Repeated ?status=A&status=B (no [] brackets), as the server expects.
+const statusParams = (statuses) => {
+  const list = (Array.isArray(statuses) ? statuses : [statuses]).filter(Boolean);
+  if (!list.length) return undefined;
+  const p = new URLSearchParams();
+  list.forEach((s) => p.append("status", s));
+  return p;
+};
+export const cardRequestApi = {
+  // Employee: their own card requests.
+  mine: () => api.get("/xms/employee/card-requests", config()).then(unwrap).then(asList),
+  get: (id) => api.get(`/xms/employee/card-requests/${id}`, config()).then(unwrap),
+  // Employee: withdraw a request still waiting for approval (status REQUESTED).
+  cancel: (id, reason) => api.post(`/xms/employee/card-requests/${id}/cancel`, { reason: reason || null }, config()).then(unwrap),
+  // Finance: every card request, optionally only some statuses.
+  financeList: (statuses) =>
+    api.get("/xms/finance/card-requests", config(statusParams(statuses))).then(unwrap).then(asList),
+  // Finance: recover overspend on a request in SETTLEMENT_PENDING.
+  recordRecovery: (id, payload) => api.post(`/xms/finance/card-requests/${id}/recoveries`, payload, config()).then(unwrap),
+  // Finance: card KPIs for a period (yyyy-mm-dd), with a monthly spent / recovered series.
+  summary: ({ from, to } = {}) =>
+    api.get("/xms/finance/card-requests/summary", config({ from: from || undefined, to: to || undefined })).then(unwrap),
+};
+
+/**
+ * Corporate Cards link that opens a waiting request's assign dialog (the same link as Finance's notification). A company
+ * card request (kind CARD_REQUEST) carries tripType=CARD_REQUEST&tripId=<card request id>; older upcoming-trip requests
+ * use ?cardRequestId=.
+ */
+export const cardRequestAssignLink = (r) => {
+  const base = "/expense-management/corporate-cards";
+  if (r?.kind === "CARD_REQUEST") {
+    return `${base}?cardRequestFor=${encodeURIComponent(r.employeeId)}&tripType=CARD_REQUEST&tripId=${encodeURIComponent(r.tripId || r.requestId)}`;
+  }
+  return r?.kind === "UPCOMING_TRIP" || !r?.tripId
+    ? `${base}?cardRequestId=${encodeURIComponent(r?.requestId)}`
+    : `${base}?cardRequestFor=${encodeURIComponent(r.employeeId)}&tripType=${encodeURIComponent(r.kind)}&tripId=${encodeURIComponent(r.tripId)}`;
+};
+
+/** True for an advance that was really a company card request (legacy CORPORATE_CARD type, now a card request). */
+export const isLegacyCardAdvance = (adv) => String(adv?.requestType || "").toUpperCase() === "CORPORATE_CARD";
+
+export const CARD_REQUEST_STATUSES = ["REQUESTED", "REJECTED", "CANCELLED", "CARD_ASSIGNED", "SETTLEMENT_PENDING", "CLOSED"];
+
+/** The employee-facing label of a card request's status (stage tells which approver it is waiting for). */
+export const cardRequestStatusLabel = (status, stage) => {
+  switch (status) {
+    case "REQUESTED":
+      return stage === "PENDING_FINANCE" ? "Waiting for Finance" : "Waiting for manager";
+    case "CARD_ASSIGNED":
+      return "Card assigned";
+    case "SETTLEMENT_PENDING":
+      return "Settlement pending";
+    case "CLOSED":
+      return "Closed";
+    case "REJECTED":
+      return "Rejected";
+    case "CANCELLED":
+      return "Withdrawn";
+    default:
+      return status ? String(status).replaceAll("_", " ").toLowerCase() : "—";
+  }
+};
+
+export const CARD_REQUEST_STATUS_STYLE = {
+  REQUESTED: "bg-amber-50 text-amber-700 ring-amber-600/20",
+  CARD_ASSIGNED: "bg-blue-50 text-blue-700 ring-blue-600/20",
+  SETTLEMENT_PENDING: "bg-violet-50 text-violet-700 ring-violet-600/20",
+  CLOSED: "bg-emerald-50 text-emerald-700 ring-emerald-600/20",
+  REJECTED: "bg-rose-50 text-rose-700 ring-rose-600/20",
+  CANCELLED: "bg-gray-100 text-gray-600 ring-gray-500/20",
+};
+
+export const RECOVERY_METHODS = [
+  { value: "SALARY_DEDUCTION", label: "Salary deduction" },
+  { value: "EMPLOYEE_REPAYMENT", label: "Employee repayment" },
+  { value: "OVERSPEND_APPROVED", label: "Overspend approved (written off)" },
+];
+export const recoveryMethodLabel = (m) => RECOVERY_METHODS.find((r) => r.value === m)?.label || m || "—";
 
 /**
  * Card requests waiting for the caller as reporting manager. Shared by the "Company card requests" panel and the
@@ -285,7 +361,12 @@ export const formatCardDate = (iso) => {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 };
 
-export const TRIP_TYPE_LABELS = { EXPENSE_REPORT: "Expense report", CASH_ADVANCE: "Cash advance", UPCOMING_TRIP: "Upcoming trip" };
+export const TRIP_TYPE_LABELS = {
+  EXPENSE_REPORT: "Expense report",
+  CASH_ADVANCE: "Cash advance",
+  UPCOMING_TRIP: "Upcoming trip",
+  CARD_REQUEST: "Card request",
+};
 
 /**
  * The trip to show for a card's holder: the linked report or advance, else the upcoming-trip request the card was

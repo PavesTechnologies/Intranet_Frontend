@@ -5,6 +5,7 @@ import Sidebar from "./Sidebar";
 import { APPLICATIONS } from "../../utils/applicationRoutes";
 import { useAuth } from "../../contexts/AuthContext";
 import { findActiveArCategory, getArSubmenu } from "../../config/navigationMenus";
+import appSource from "../../App.jsx?raw";
 
 vi.mock("../../contexts/AuthContext", () => ({ useAuth: vi.fn() }));
 
@@ -23,11 +24,12 @@ describe("AR menu configuration", () => {
     expect(tree([FE, FM])).toEqual({
       Dashboard: ["Dashboard"],
       "Billing & Invoicing": ["How It Works", "Project Billing Setup", "Billing Approvals", "Billing Data Acquisition", "Tax Calculation", "Invoice Generation", "Invoice Approval"],
-      "Receivables & Payments": ["Outstanding Receivables", "Payment Tracking", "Payment Confirmations", "Promise-to-Pay", "Payments"],
-      "Customer Management": ["Incoming Client Emails", "Customer Follow-ups", "Customer Issues"],
-      "Collections & Reminders": ["Payment Reminders", "Reminders & Collections"],
-      "Reports & Adjustments": ["Aging & Customer Ledger", "Credit & Debit Notes", "Reconciliation"],
-      Configuration: ["Configuration"],
+      "Receivables & Payments": ["How It Works", "Outstanding Receivables", "Payment Tracking", "Payment Confirmations", "Promise-to-Pay", "Payments"],
+      "Customer Management": ["How It Works", "Incoming Client Emails", "Customer Follow-ups", "Customer Issues"],
+      "Collections & Reminders": ["How It Works", "Payment Reminders"],
+      "Reports & Adjustments": ["How It Works", "Aging & Customer Ledger", "Credit & Debit Notes", "Reconciliation"],
+      "Tax Management": ["How It Works", "Tax Dashboard", "GST Configuration", "TDS Configuration", "LUT Management", "Customer Tax Profile", "TDS Receivable", "TDS Reconciliation", "GST Returns", "Tax Reports", "Exchange Rate Management"],
+      Configuration: ["How It Works", "Master Data"],
     });
   });
 
@@ -38,55 +40,85 @@ describe("AR menu configuration", () => {
       [
         "Dashboard", "How It Works", "Project Billing Setup", "Billing Data Acquisition", "Tax Calculation", "Invoice Generation", "Outstanding Receivables",
         "Payment Tracking", "Payment Confirmations", "Promise-to-Pay", "Payments", "Incoming Client Emails", "Customer Follow-ups",
-        "Customer Issues", "Payment Reminders", "Reminders & Collections", "Aging & Customer Ledger", "Credit & Debit Notes", "Configuration",
+        "Customer Issues", "Payment Reminders", "Aging & Customer Ledger", "Credit & Debit Notes", "Master Data",
+        ...["Tax Dashboard", "GST Configuration", "TDS Configuration", "LUT Management", "Customer Tax Profile", "TDS Receivable", "TDS Reconciliation", "GST Returns", "Tax Reports", "Exchange Rate Management"],
+        // One How It Works guide per group the Executive sees besides Billing: five Finance groups and Configuration.
+        ...Array(6).fill("How It Works"),
       ].sort()
     );
     // Finance Manager only: approvals + receivables pages + operations reconciliation; no Maker pages,
-    // and not the How It Works guide — the Checker's part of billing is just the two approvals.
+    // and not the Billing & Invoicing guide — the Checker's part of billing is just the two approvals.
+    // Every Finance group does open with its own How It Works guide.
     expect(tree([FM])).toEqual({
       "Billing & Invoicing": ["Billing Approvals", "Invoice Approval"],
-      "Receivables & Payments": ["Outstanding Receivables", "Payment Tracking", "Payment Confirmations", "Promise-to-Pay", "Payments"],
-      "Customer Management": ["Incoming Client Emails", "Customer Follow-ups", "Customer Issues"],
-      "Collections & Reminders": ["Payment Reminders", "Reminders & Collections"],
-      "Reports & Adjustments": ["Aging & Customer Ledger", "Credit & Debit Notes", "Reconciliation"],
+      "Receivables & Payments": ["How It Works", "Outstanding Receivables", "Payment Tracking", "Payment Confirmations", "Promise-to-Pay", "Payments"],
+      "Customer Management": ["How It Works", "Incoming Client Emails", "Customer Follow-ups", "Customer Issues"],
+      "Collections & Reminders": ["How It Works", "Payment Reminders"],
+      "Reports & Adjustments": ["How It Works", "Aging & Customer Ledger", "Credit & Debit Notes", "Reconciliation"],
+      "Tax Management": ["How It Works", "Tax Dashboard", "GST Configuration", "TDS Configuration", "LUT Management", "Customer Tax Profile", "TDS Receivable", "TDS Reconciliation", "GST Returns", "Tax Reports", "Exchange Rate Management"],
     });
-    // Super Admin: Maker pages, but none of the Finance-only screens — an empty category disappears.
+    // Super Admin: Maker pages, but none of the Finance-only screens — an empty category disappears. Credit & Debit Notes
+    // and Tax Management are Finance-only (the backend's /receivable-adjustments and tax APIs are @AnyFinanceRole).
     expect(tree([SA])).toEqual({
       Dashboard: ["Dashboard"],
       "Billing & Invoicing": ["How It Works", "Project Billing Setup", "Billing Data Acquisition", "Tax Calculation", "Invoice Generation"],
       // Outstanding Receivables is AR_FINANCE_ROLES (the backend's @AnyFinanceRole), which excludes Super Admin.
       "Receivables & Payments": ["Payments"],
-      "Collections & Reminders": ["Reminders & Collections"],
-      "Reports & Adjustments": ["Credit & Debit Notes"],
-      Configuration: ["Configuration"],
+      Configuration: ["How It Works", "Master Data"],
     });
   });
 
   it("links every page to its existing route", () => {
-    expect(Object.fromEntries(pages([FE, FM]).map((p) => [p.label, p.to]))).toEqual({
-      Dashboard: "/account-receivable/dashboard",
-      "How It Works": "/account-receivable/billing-invoicing/how-it-works",
-      "Project Billing Setup": "/account-receivable/project-billing-setup/overview",
-      "Billing Approvals": "/account-receivable/billing-approvals",
-      "Billing Data Acquisition": "/account-receivable/billing-data-acquisition/workspace",
-      "Tax Calculation": "/account-receivable/tax-calculation",
-      "Invoice Generation": "/account-receivable/invoice-generation",
-      "Invoice Approval": "/account-receivable/invoice-approval",
-      "Outstanding Receivables": "/account-receivable/receivables",
-      "Payment Tracking": "/account-receivable/payment-tracking",
-      "Payment Confirmations": "/account-receivable/payment-confirmations",
-      "Promise-to-Pay": "/account-receivable/promise-to-pay",
-      Payments: "/account-receivable/payments",
-      "Incoming Client Emails": "/account-receivable/incoming-emails",
-      "Customer Follow-ups": "/account-receivable/customer-follow-ups",
-      "Customer Issues": "/account-receivable/customer-issues",
-      "Payment Reminders": "/account-receivable/payment-reminders",
-      "Reminders & Collections": "/account-receivable/collections",
-      "Aging & Customer Ledger": "/account-receivable/outstanding-receivables",
-      "Credit & Debit Notes": "/account-receivable/adjustment-notes",
-      Reconciliation: "/account-receivable/operations/reconciliation",
-      Configuration: "/account-receivable/master-data",
-    });
+    const AR = "/account-receivable";
+    // Labels repeat (each group has a How It Works), so compare [group, page, route] in menu order.
+    const links = getArSubmenu(hasRoleFor([FE, FM])).flatMap((group) =>
+      (group.children || [group]).map((p) => [group.label, p.label, p.to])
+    );
+    expect(links).toEqual([
+      ["Dashboard", "Dashboard", `${AR}/dashboard`],
+      ["Billing & Invoicing", "How It Works", `${AR}/billing-invoicing/how-it-works`],
+      ["Billing & Invoicing", "Project Billing Setup", `${AR}/project-billing-setup/overview`],
+      ["Billing & Invoicing", "Billing Approvals", `${AR}/billing-approvals`],
+      ["Billing & Invoicing", "Billing Data Acquisition", `${AR}/billing-data-acquisition/workspace`],
+      ["Billing & Invoicing", "Tax Calculation", `${AR}/tax-calculation`],
+      ["Billing & Invoicing", "Invoice Generation", `${AR}/invoice-generation`],
+      ["Billing & Invoicing", "Invoice Approval", `${AR}/invoice-approval`],
+      ["Receivables & Payments", "How It Works", `${AR}/receivables-payments/how-it-works`],
+      ["Receivables & Payments", "Outstanding Receivables", `${AR}/receivables`],
+      ["Receivables & Payments", "Payment Tracking", `${AR}/payment-tracking`],
+      ["Receivables & Payments", "Payment Confirmations", `${AR}/payment-confirmations`],
+      ["Receivables & Payments", "Promise-to-Pay", `${AR}/promise-to-pay`],
+      ["Receivables & Payments", "Payments", `${AR}/payments`],
+      ["Customer Management", "How It Works", `${AR}/customer-management/how-it-works`],
+      ["Customer Management", "Incoming Client Emails", `${AR}/incoming-emails`],
+      ["Customer Management", "Customer Follow-ups", `${AR}/customer-follow-ups`],
+      ["Customer Management", "Customer Issues", `${AR}/customer-issues`],
+      ["Collections & Reminders", "How It Works", `${AR}/collections-reminders/how-it-works`],
+      ["Collections & Reminders", "Payment Reminders", `${AR}/payment-reminders`],
+      ["Reports & Adjustments", "How It Works", `${AR}/reports-adjustments/how-it-works`],
+      ["Reports & Adjustments", "Aging & Customer Ledger", `${AR}/outstanding-receivables`],
+      ["Reports & Adjustments", "Credit & Debit Notes", `${AR}/adjustment-notes`],
+      ["Reports & Adjustments", "Reconciliation", `${AR}/operations/reconciliation`],
+      ["Tax Management", "How It Works", `${AR}/tax-management/how-it-works`],
+      ["Tax Management", "Tax Dashboard", `${AR}/tax/dashboard`],
+      ["Tax Management", "GST Configuration", `${AR}/tax/gst-configuration`],
+      ["Tax Management", "TDS Configuration", `${AR}/tax/tds-configuration`],
+      ["Tax Management", "LUT Management", `${AR}/tax/luts`],
+      ["Tax Management", "Customer Tax Profile", `${AR}/tax/customer-profiles`],
+      ["Tax Management", "TDS Receivable", `${AR}/tax/tds-receivable`],
+      ["Tax Management", "TDS Reconciliation", `${AR}/tax/tds-reconciliation`],
+      ["Tax Management", "GST Returns", `${AR}/tax/gst-returns`],
+      ["Tax Management", "Tax Reports", `${AR}/tax/reports`],
+      ["Tax Management", "Exchange Rate Management", `${AR}/tax/exchange-rates`],
+      ["Configuration", "How It Works", `${AR}/configuration/how-it-works`],
+      ["Configuration", "Master Data", `${AR}/master-data`],
+    ]);
+  });
+
+  it("gives every How It Works guide a route of its own in App.jsx", () => {
+    for (const slug of ["billing-invoicing", "receivables-payments", "customer-management", "collections-reminders", "reports-adjustments", "tax-management", "configuration"]) {
+      expect(appSource).toContain(`path="${slug}/how-it-works"`);
+    }
   });
 
   it("finds the category of any AR page, including detail and edit sub-routes", () => {
@@ -100,10 +132,16 @@ describe("AR menu configuration", () => {
     expect(cat("/account-receivable/receivables")).toBe("Receivables & Payments");
     expect(cat("/account-receivable/customer-issues/i-1")).toBe("Customer Management");
     expect(cat("/account-receivable/payment-reminders/calendar")).toBe("Collections & Reminders");
+    expect(cat("/account-receivable/collections-reminders/how-it-works")).toBe("Collections & Reminders");
+    // Reminders & Collections is not in the menu, so its page belongs to no category.
+    expect(cat("/account-receivable/collections")).toBeNull();
     expect(cat("/account-receivable/outstanding-receivables/ledger")).toBe("Reports & Adjustments");
     expect(cat("/account-receivable/customer-ledger/c-1")).toBe("Reports & Adjustments");
     expect(cat("/account-receivable/master-data/tax-configuration")).toBe("Configuration");
     expect(cat("/account-receivable/configurations")).toBe("Configuration");
+    expect(cat("/account-receivable/configuration/how-it-works")).toBe("Configuration");
+    expect(cat("/account-receivable/tax-management/how-it-works")).toBe("Tax Management");
+    expect(cat("/account-receivable/reports-adjustments/how-it-works")).toBe("Reports & Adjustments");
     expect(cat("/finance/dashboard")).toBeNull();
   });
 });
@@ -137,10 +175,10 @@ describe("AR sidebar flyouts", () => {
     renderSidebar([FE]);
     openAr();
     const rows = within(firstLevel()).getAllByRole("menuitem").map((r) => r.textContent);
-    expect(rows).toEqual(["Dashboard", "Billing & Invoicing", "Receivables & Payments", "Customer Management", "Collections & Reminders", "Reports & Adjustments", "Configuration"]);
-    // Dashboard and Configuration are direct links; categories are expandable buttons.
+    expect(rows).toEqual(["Dashboard", "Billing & Invoicing", "Receivables & Payments", "Customer Management", "Collections & Reminders", "Reports & Adjustments", "Tax Management", "Configuration"]);
+    // Dashboard is a direct link; every other row, Configuration included, is an expandable group.
     expect(category("Dashboard")).toHaveAttribute("href", "/account-receivable/dashboard");
-    expect(category("Configuration")).toHaveAttribute("href", "/account-receivable/master-data");
+    expect(category("Configuration")).toHaveAttribute("aria-expanded", "false");
     expect(category("Billing & Invoicing")).toHaveAttribute("aria-expanded", "false");
 
     fireEvent.click(category("Billing & Invoicing"));
@@ -158,7 +196,10 @@ describe("AR sidebar flyouts", () => {
 
     fireEvent.click(category("Collections & Reminders"));
     expect(secondLevel("Billing & Invoicing")).toBeNull();
-    expect(within(secondLevel("Collections & Reminders")).getAllByRole("menuitem").map((a) => a.textContent)).toEqual(["Payment Reminders", "Reminders & Collections"]);
+    expect(within(secondLevel("Collections & Reminders")).getAllByRole("menuitem").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["How It Works", "/account-receivable/collections-reminders/how-it-works"],
+      ["Payment Reminders", "/account-receivable/payment-reminders"],
+    ]);
 
     fireEvent.click(category("Collections & Reminders"));
     expect(secondLevel("Collections & Reminders")).toBeNull();
@@ -169,7 +210,7 @@ describe("AR sidebar flyouts", () => {
     openAr();
     fireEvent.mouseEnter(category("Customer Management").closest("li"));
     expect(within(secondLevel("Customer Management")).getAllByRole("menuitem").map((a) => a.textContent)).toEqual([
-      "Incoming Client Emails", "Customer Follow-ups", "Customer Issues",
+      "How It Works", "Incoming Client Emails", "Customer Follow-ups", "Customer Issues",
     ]);
   });
 
@@ -193,11 +234,13 @@ describe("AR sidebar flyouts", () => {
     expect(within(menu).getByRole("menuitem", { name: "Payments" })).not.toHaveAttribute("aria-current");
   });
 
-  it("highlights a direct-link page (Configuration sub-route) without opening a flyout", () => {
+  it("highlights Master Data, not its guide, on a Configuration sub-route", () => {
     renderSidebar([FE], "/account-receivable/master-data/payment-terms");
     openAr();
-    expect(category("Configuration")).toHaveAttribute("aria-current", "page");
-    expect(screen.getAllByRole("menu")).toHaveLength(1);
+    expect(category("Configuration").className).toContain("bg-blue-100");
+    const menu = secondLevel("Configuration");
+    expect(within(menu).getByRole("menuitem", { name: "Master Data" })).toHaveAttribute("aria-current", "page");
+    expect(within(menu).getByRole("menuitem", { name: "How It Works" })).not.toHaveAttribute("aria-current");
   });
 
   it("closes when clicking outside", () => {
@@ -234,7 +277,7 @@ describe("AR sidebar flyouts", () => {
     renderSidebar([FM]);
     openAr();
     expect(within(firstLevel()).getAllByRole("menuitem").map((r) => r.textContent)).toEqual([
-      "Billing & Invoicing", "Receivables & Payments", "Customer Management", "Collections & Reminders", "Reports & Adjustments",
+      "Billing & Invoicing", "Receivables & Payments", "Customer Management", "Collections & Reminders", "Reports & Adjustments", "Tax Management",
     ]);
     fireEvent.click(category("Billing & Invoicing"));
     expect(within(secondLevel("Billing & Invoicing")).getAllByRole("menuitem").map((a) => a.textContent)).toEqual(["Billing Approvals", "Invoice Approval"]);

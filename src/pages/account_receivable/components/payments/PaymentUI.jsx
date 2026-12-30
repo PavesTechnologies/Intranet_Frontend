@@ -27,7 +27,11 @@ export function Money({ amount, currency, className = "" }) {
   return <span className={`tabular-nums ${className}`}>{formatMoney(amount, currency)}</span>;
 }
 
-/** Centered modal: role="dialog", closes on Escape (unless busy). */
+/**
+ * Centered modal: role="dialog", closes on Escape (unless busy).
+ * Stacks above SidePanel (z-[1000]) — dialogs are often opened from a panel's footer,
+ * and one rendered underneath it is hidden and its clicks land on the panel's backdrop.
+ */
 export function Dialog({ open, title, onClose, busy = false, size = "md", children, footer }) {
   useEffect(() => {
     if (!open) return undefined;
@@ -40,7 +44,7 @@ export function Dialog({ open, title, onClose, busy = false, size = "md", childr
   if (!open) return null;
   const width = { md: "max-w-lg", lg: "max-w-3xl", xl: "max-w-5xl" }[size] || "max-w-lg";
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 px-4 py-6">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-black/40 px-4 py-6">
       <div role="dialog" aria-modal="true" aria-label={title} className={`flex max-h-full w-full ${width} flex-col rounded-xl bg-white shadow-xl`}>
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
           <h3 className="text-base font-semibold text-slate-900">{title}</h3>

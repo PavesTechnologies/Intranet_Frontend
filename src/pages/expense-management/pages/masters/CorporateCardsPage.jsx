@@ -58,6 +58,7 @@ import {
   cardBankApi,
   cardProfileApi,
   corporateCardApi,
+  cardRequestApi,
   errorMessage,
   formatCardDate,
   formatCardMoney,
@@ -90,10 +91,12 @@ import {
   RETURN_WINDOW_DAYS,
   returnByError,
   returnByRange,
+  shortlistSummary,
   TakenBackNotAssignedError,
   validate,
 } from "./cardRequestAssign";
 import DeclineCardRequestModal from "./DeclineCardRequestModal";
+import MyCardRequests from "@/pages/expense-management/pages/corporate-card/components/MyCardRequests";
 
 /**
  * Corporate Cards.
@@ -517,8 +520,8 @@ export default function CorporateCardsPage() {
   const isManager = hasRole(["Manager"]);
 
   // Opened from an employee's card request notification, either
-  //   ?cardRequestFor=<employeeId>&tripType=CASH_ADVANCE&tripId=..   (asked from a cash advance), or
-  //   ?cardRequestId=<id>                                             (asked for an upcoming trip, dates only).
+  //   ?cardRequestFor=<employeeId>&tripType=CARD_REQUEST&tripId=<card request id>   (a company card request), or
+  //   ?cardRequestId=<id>                                                          (older upcoming-trip requests).
   // The matching waiting request opens straight in the assign dialog (see the effect below).
   const [searchParams, setSearchParams] = useSearchParams();
   const clearCardRequest = useCallback(() => {
@@ -613,7 +616,7 @@ export default function CorporateCardsPage() {
   useEffect(() => {
     if ((!linkedTripId && !linkedRequestId) || !requestsLoaded) return;
     const match = pendingRequests.find((r) =>
-      linkedRequestId ? r.requestId === linkedRequestId : r.tripId === linkedTripId);
+      linkedRequestId ? r.requestId === linkedRequestId : r.tripId === linkedTripId || r.requestId === linkedTripId);
     if (match) {
       openRequest(match, cardsHeldByRequester(cards, match)[0]?.cardId || null);
     } else {
@@ -1092,7 +1095,16 @@ export default function CorporateCardsPage() {
 
 // ---------------------------------------------------------------------------------------------- sections
 
-const REQUEST_KIND_LABELS = { UPCOMING_TRIP: "Upcoming trip", CASH_ADVANCE: "Cash advance", EXPENSE_REPORT: "Expense report" };
+// CARD_REQUEST is every new request (the standalone card form). The others are older requests still in the lists.
+/**
+ * Card budget is warn-only: when an assignment takes the cost center's card budget over, the server still assigns the
+ * card and returns budgetWarning, shown to Finance as an amber (non-blocking) notice.
+ */
+const showBudgetWarning = (assignment) => {
+  if (assignment?.budgetWarning) showStatusToast(assignment.budgetWarning, "warning", { autoClose: 10000 });
+};
+
+const REQUEST_KIND_LABELS = { CARD_REQUEST: "Card request", UPCOMING_TRIP: "Upcoming trip", CASH_ADVANCE: "Cash advance", EXPENSE_REPORT: "Expense report" };
 
 const REQUEST_STATUSES = [
   { key: "pending", label: "Waiting for a card" },
@@ -2787,22 +2799,13 @@ function HandBackAction({ card, onDone, compact = false }) {
 }
 
 const MY_CARD_TABS = [
-  { key: "pending", label: "Requests", icon: Clock },
+  { key: "pending", label: "My card requests", icon: Clock },
   { key: "active", label: "Actively used", icon: CreditCard },
   { key: "returned", label: "Returned", icon: History },
 ];
 
 const myTh = "px-3 py-2.5 whitespace-nowrap";
 const myTd = "px-3 py-2.5 align-top";
-
-/** Where a card request stands: manager first, then Finance, then the card Finance gave for it. */
-function requestStage(r) {
-  if (r.assignedCard) return { label: `Card assigned · ${r.assignedCard}`, tone: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" };
-  if (r.stage === "MANAGER_REJECTED") return { label: "Rejected by manager", tone: "bg-rose-50 text-rose-700 ring-rose-600/20" };
-  if (r.stage === "FINANCE_DECLINED") return { label: "Declined by Finance", tone: "bg-rose-50 text-rose-700 ring-rose-600/20" };
-  if (r.stage === "PENDING_FINANCE") return { label: "Approved · waiting for Finance", tone: "bg-sky-50 text-sky-700 ring-sky-600/20" };
-  return { label: "Waiting for manager approval", tone: "bg-amber-50 text-amber-700 ring-amber-600/20" };
-}
 
 /** A held card's state: overdue, due today, hotlisted, or simply with the employee. */
 function activeCardStatus(c, today) {
@@ -2862,29 +2865,35 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
   const current = cards.filter((c) => c.current);
   const past = cards.filter((c) => !c.current);
   const [requests, setRequests] = useState([]);
+  const [requestsLoading, setRequestsLoading] = useState(true);
+  const [requestsError, setRequestsError] = useState("");
   const navigate = useNavigate();
-  // A card is asked for through the cash advance form, with "Corporate Card" chosen, so it carries the same details
-  // (title, cost centre, currency, purpose, dates, documents). Submitting it also sends the card request to Finance.
-  const openCardRequest = () =>
-    navigate("/expense-management/cash-advance/request", {
-      state: { requestType: "CORPORATE_CARD", returnTo: "/expense-management/corporate-cards" },
-    });
-  const [tab, setTab] = useState(null);
+  const [searchParams] = useSearchParams();
+  // A company card is asked for on its own form (a card request, CCR-...), never through a cash advance or a report.
+  const openCardRequest = () => navigate("/expense-management/corporate-cards/request");
+  // ?myTab=requests (after sending a request) opens "My card requests".
+  const [tab, setTab] = useState(() => (searchParams.get("myTab") === "requests" ? "pending" : null));
 
   const loadRequests = useCallback(() => {
-    corporateCardApi
-      .myUpcomingTripRequests()
-      .then((data) => setRequests(Array.isArray(data) ? data : []))
-      .catch(() => setRequests([]));
+    setRequestsLoading(true);
+    cardRequestApi
+      .mine()
+      .then((data) => {
+        setRequests(data);
+        setRequestsError("");
+      })
+      .catch((err) => {
+        setRequests([]);
+        setRequestsError(errorMessage(err, "Could not load your card requests."));
+      })
+      .finally(() => setRequestsLoading(false));
   }, []);
   useEffect(() => { loadRequests(); }, [loadRequests, liveVersion]);
 
-  // Every request stays listed: waiting ones first, then those given a card (shown with the card) or turned down.
-  const pending = [...requests.filter((r) => !r.assignedCard), ...requests.filter((r) => r.assignedCard)];
   const today = todayIso();
-  const counts = { pending: pending.length, active: current.length, returned: past.length };
+  const counts = { pending: requests.length, active: current.length, returned: past.length };
   // Opens on the first tab with something in it, active cards first.
-  const activeTab = tab ?? (current.length > 0 ? "active" : pending.length > 0 ? "pending" : past.length > 0 ? "returned" : "active");
+  const activeTab = tab ?? (current.length > 0 ? "active" : requests.length > 0 ? "pending" : past.length > 0 ? "returned" : "active");
 
   if (compact && current.length === 0 && past.length === 0 && requests.length === 0) {
     return (
@@ -2894,7 +2903,7 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
           <span><b className="text-[#0a174e]">My cards</b> · No card with you right now</span>
         </p>
         <Button type="button" variant="outline" size="small" onClick={openCardRequest} className="w-full shrink-0 whitespace-nowrap sm:w-auto">
-          <Plus size={14} /> Request card for a trip
+          <Plus size={14} /> Request a card
         </Button>
       </section>
     );
@@ -2917,7 +2926,7 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
           </div>
         </div>
         <Button type="button" variant="primary" size="small" onClick={openCardRequest} className="w-full shrink-0 whitespace-nowrap sm:w-auto">
-          <Plus size={14} /> Request card for a trip
+          <Plus size={14} /> Request a card
         </Button>
       </div>
 
@@ -2956,54 +2965,13 @@ function MyCardsSection({ cards, liveVersion, onChanged, compact = false }) {
 
       <div className="mt-4" role="tabpanel" aria-label={MY_CARD_TABS.find((t) => t.key === activeTab).label}>
         {activeTab === "pending" && (
-          <MyCardsTableShell
-            empty={pending.length === 0}
-            emptyText={<>No card requests in the last 60 days. Going on a trip? Click <b>Request card for a trip</b>, or use <b>Request company card</b> on the trip's cash advance.</>}
-          >
-            <thead className={myThead}>
-              <tr>
-                <th className={myTh}>Trip</th>
-                <th className={myTh}>Trip dates</th>
-                <th className={myTh}>Requested on</th>
-                <th className={myTh}>Status</th>
-                <th className={myTh}>Remarks</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 bg-white">
-              {pending.map((r) => {
-                const stage = requestStage(r);
-                // A request made on a cash advance or report opens that trip; an upcoming-trip request has none.
-                const tripPath = r.tripType === "CASH_ADVANCE"
-                  ? `/expense-management/cash-advance/${r.requestId}`
-                  : r.tripType === "EXPENSE_REPORT"
-                    ? `/expense-management/expenses/reports/${r.requestId}`
-                    : null;
-                const open = tripPath ? () => navigate(tripPath) : undefined;
-                return (
-                  <tr
-                    key={r.requestId}
-                    role={tripPath ? "link" : undefined}
-                    tabIndex={tripPath ? 0 : undefined}
-                    title={tripPath ? (r.tripType === "CASH_ADVANCE" ? "Open the cash advance" : "Open the expense report") : undefined}
-                    onClick={open}
-                    onKeyDown={tripPath ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } } : undefined}
-                    className={`hover:bg-gray-50/60 ${tripPath ? "cursor-pointer focus:outline-none focus-visible:bg-indigo-50" : ""}`}
-                  >
-                    <td className={myTd}>
-                      <p className="max-w-[320px] truncate font-semibold text-gray-800" title={withoutReference(r.purpose)}>{withoutReference(r.purpose)}</p>
-                      {r.kind && REQUEST_KIND_LABELS[r.kind] && <p className="text-xs text-gray-500">{REQUEST_KIND_LABELS[r.kind]}</p>}
-                    </td>
-                    <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(r.startDate)} – {formatCardDate(r.endDate)}</td>
-                    <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate((r.requestedAt || "").slice(0, 10))}</td>
-                    <td className={myTd}><span className={`${pillClass} whitespace-nowrap ${stage.tone}`}>{stage.label}</span></td>
-                    <td className={`${myTd} max-w-[260px] text-xs text-gray-600`}>
-                      {r.stageNote ? <span className="line-clamp-2" title={r.stageNote}>{r.stageNote}</span> : <span className="text-gray-400">—</span>}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </MyCardsTableShell>
+          <MyCardRequests
+            requests={requests}
+            loading={requestsLoading}
+            error={requestsError}
+            onChanged={loadRequests}
+            onRequestCard={openCardRequest}
+          />
         )}
 
         {activeTab === "active" && (
@@ -3352,7 +3320,7 @@ function AssignModal({ card, cards = [], onClose, onSaved }) {
     [employees, namedHolders]
   );
 
-  // The chosen employee's open trips (expense reports and cash advances). Named cards are never tied to a trip.
+  // The chosen employee's open trips (card requests and expense reports; never cash advances). Named cards are never tied to a trip.
   useEffect(() => {
     setTripKey("");
     if (!employee || named) {
@@ -3399,16 +3367,18 @@ function AssignModal({ card, cards = [], onClose, onSaved }) {
     if (Object.keys(e).length) return;
     try {
       setSubmitting(true);
-      await corporateCardApi.assign(card.cardId, {
+      const assigned = await corporateCardApi.assign(card.cardId, {
         spendLimit: Number.isFinite(limit) ? limit : null,
         employeeId: employee.value,
         assignedFrom,
         notes: notes.trim() || null,
         tripReportId: !named && trip?.type === "EXPENSE_REPORT" ? trip.id : null,
-        tripCashAdvanceId: !named && trip?.type === "CASH_ADVANCE" ? trip.id : null,
+        // A card is never linked to a cash advance; a company card request is sent as such.
+        ...(!named && trip?.type === "CARD_REQUEST" ? { cardRequestId: trip.id } : {}),
         expectedReturnDate: named ? null : expectedReturnDate || null,
       });
       showStatusToast(`${card.nickname} issued to ${employee.label.split(" (")[0]}.`, "success");
+      showBudgetWarning(assigned);
       onSaved();
     } catch (err) {
       showStatusToast(errorMessage(err, "Could not issue the card."), "error", 8000);
@@ -3469,7 +3439,7 @@ function AssignModal({ card, cards = [], onClose, onSaved }) {
             <option value="">
               {!employee ? "Choose the employee first" : trips === null ? "Loading their trips..." : trips.length === 0 ? "No open trips - issue without a trip" : "No trip - any of their expenses"}
             </option>
-            {["EXPENSE_REPORT", "CASH_ADVANCE"].map((type) => {
+            {["CARD_REQUEST", "EXPENSE_REPORT"].map((type) => {
               const list = (trips || []).filter((t) => t.type === type);
               if (!list.length) return null;
               return (
@@ -3485,8 +3455,8 @@ function AssignModal({ card, cards = [], onClose, onSaved }) {
           </select>
           <p className="text-xs text-gray-500">
             {trip
-              ? "The card can only be charged on this trip's expense report (or a report raised against this cash advance)."
-              : "Link the card to the employee's expense report or cash advance for the trip. Dates fill in from the trip."}
+              ? "The card can only be charged on this trip's expenses."
+              : "Link the card to the employee's card request or expense report for the trip. Dates fill in from the trip."}
           </p>
         </div>
 
@@ -3577,8 +3547,9 @@ function RequestAssignModal({ request, preferCardId = null, cards, canAddCard, o
     if (Object.keys(e).length) return;
     try {
       setSubmitting(true);
-      await assignForRequest({ choice, request, form, today });
+      const assigned = await assignForRequest({ choice, request, form, today });
       showStatusToast(movingOwn ? `${choice.card.nickname} moved to ${request.title || "the requested trip"} for ${name}.` : `${choice.card.nickname} issued to ${name}.`, "success");
+      showBudgetWarning(assigned);
       onSaved();
     } catch (err) {
       if (err instanceof TakenBackNotAssignedError) {
@@ -3858,7 +3829,7 @@ function CardFitNote({ card, fit, request }) {
 }
 
 /**
- * Link a held card to one of the holder's open trips (cash advance or expense report), change it, or remove it,
+ * Link a held card to one of the holder's open expense reports, change it, or remove it,
  * without taking the card back. Linking limits the card to that trip's report; the server refuses it when the card
  * was already charged on a report outside that trip.
  */
@@ -3920,7 +3891,6 @@ function LinkTripModal({ card, onClose, onSaved }) {
       setSubmitting(true);
       await corporateCardApi.linkTrip(card.cardId, {
         tripReportId: trip?.type === "EXPENSE_REPORT" ? trip.id : null,
-        tripCashAdvanceId: trip?.type === "CASH_ADVANCE" ? trip.id : null,
         expectedReturnDate: returnDue,
       });
       showStatusToast(
@@ -3960,7 +3930,8 @@ function LinkTripModal({ card, onClose, onSaved }) {
           >
             <option value="">{trips === null ? "Loading their trips..." : "No trip - any of their expenses"}</option>
             {currentMissing && <option value={currentKey}>{tripLabel(holder.trip)} (current - no longer open)</option>}
-            {Object.keys(TRIP_TYPE_LABELS).map((type) => {
+            {/* Only an expense report can be linked here: never a cash advance, and a card request's card is issued against it. */}
+            {["EXPENSE_REPORT"].map((type) => {
               const list = (trips || []).filter((t) => t.type === type);
               if (list.length === 0) return null;
               return (
@@ -3975,14 +3946,13 @@ function LinkTripModal({ card, onClose, onSaved }) {
             })}
           </select>
           {trips !== null && trips.length === 0 && (
-            <p className="text-xs text-gray-500">{holder.employeeName || "This employee"} has no open cash advance or expense report yet.</p>
+            <p className="text-xs text-gray-500">{holder.employeeName || "This employee"} has no open expense report yet.</p>
           )}
         </div>
         {!holder.trip && holder.plannedTrip && (
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
             Issued for the requested trip <b>{tripTitle(holder.plannedTrip)}</b>
-            {tripDates(holder.plannedTrip) ? ` (${tripDates(holder.plannedTrip)})` : ""}. That request has no cash advance or
-            expense report of its own, so pick the advance or report raised for it to link the card.
+            {tripDates(holder.plannedTrip) ? ` (${tripDates(holder.plannedTrip)})` : ""}. Pick the expense report raised for it to link the card.
           </p>
         )}
         <div className="space-y-1">
@@ -4002,7 +3972,7 @@ function LinkTripModal({ card, onClose, onSaved }) {
         </div>
         <p className="rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-900">
           {trip
-            ? "The card stays issued to the cardholder. From now on it can only be charged on this trip's expense report (or a report raised against this cash advance)."
+            ? "The card stays issued to the cardholder. From now on it can only be charged on this trip's expense report."
             : "Without a trip, the card can be charged on any of the employee's reports, for expenses dated while it is issued to them."}
         </p>
       </form>

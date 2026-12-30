@@ -27,7 +27,10 @@ import {
   XCircle,
 } from "lucide-react";
 
+import { useAuth } from "../../../contexts/AuthContext";
+import { AR_CHECKER_ROLES, AR_FINANCE_ROLES, AR_MAKER_ROLES } from "../../../config/sidebarConfig";
 import {
+  ARGuideAccessProvider,
   ARGuideCardGrid,
   ARGuideFlowChart,
   ARGuideHero,
@@ -187,7 +190,9 @@ function ExampleInvoiceCard() {
 /* ------------------------------------------------------------------ */
 
 export default function BillingInvoiceGuide() {
+  const { hasRole } = useAuth();
   return (
+    <ARGuideAccessProvider hasRole={hasRole}>
     <div className="space-y-4" data-billing-invoice-guide>
       <ARGuideHero
         icon={Receipt}
@@ -239,7 +244,7 @@ export default function BillingInvoiceGuide() {
               "A record under review is locked, so two people cannot decide it at once.",
             ],
             visual: <AROrbitVisual icon={ShieldCheck} around={[{ icon: CheckCircle2, tone: "text-emerald-600" }, { icon: XCircle, tone: "text-rose-600" }, { icon: Lock }]} />,
-            action: { label: "Open Billing Approvals", icon: ShieldCheck, to: `${AR}/billing-approvals` },
+            action: { label: "Open Billing Approvals", icon: ShieldCheck, to: `${AR}/billing-approvals`, allowedRoles: AR_CHECKER_ROLES },
           },
           {
             key: "acquisition",
@@ -296,7 +301,7 @@ export default function BillingInvoiceGuide() {
               "From there it belongs to Receivables & Payments: outstanding, part-paid or settled.",
             ],
             visual: <AROrbitVisual icon={Send} around={[{ icon: CheckCircle2, tone: "text-emerald-600" }, { icon: Mail, tone: "text-indigo-600" }, { icon: Banknote, tone: "text-sky-600" }]} />,
-            action: { label: "Open Invoice Approval", icon: ShieldCheck, to: `${AR}/invoice-approval` },
+            action: { label: "Open Invoice Approval", icon: ShieldCheck, to: `${AR}/invoice-approval`, allowedRoles: AR_CHECKER_ROLES },
           },
         ]}
       />
@@ -366,11 +371,12 @@ export default function BillingInvoiceGuide() {
           { icon: FolderKanban, title: "Project Billing Setup", body: "Every project's billing configuration, and the wizard to create a new one.", to: `${AR}/project-billing-setup/overview`, linkLabel: "Open" },
           { icon: Database, title: "Billing Data Acquisition", body: "The period workspace: acquire timesheets and expenses, then move to tax and invoice.", to: `${AR}/billing-data-acquisition/workspace`, linkLabel: "Open" },
           { icon: FileText, title: "Invoice Generation", body: "Draft invoices waiting to be reviewed and generated.", to: `${AR}/invoice-generation`, linkLabel: "Open" },
-          { icon: Banknote, title: "Outstanding Receivables", body: "Where an invoice goes after it is sent: what the client owes and when it is due.", to: `${AR}/receivables`, linkLabel: "Open" },
-          { icon: Undo2, title: "Credit & Debit Notes", body: "The way to correct a generated invoice — it can no longer be edited.", to: `${AR}/adjustment-notes`, linkLabel: "Open" },
-          { icon: BookOpenText, title: "Configuration", body: "Company profile, tax regions, tax components and rules that the billing chain reads from.", to: `${AR}/master-data`, linkLabel: "Open" },
+          { icon: Banknote, title: "Outstanding Receivables", body: "Where an invoice goes after it is sent: what the client owes and when it is due.", to: `${AR}/receivables`, linkLabel: "Open", allowedRoles: AR_FINANCE_ROLES },
+          { icon: Undo2, title: "Credit & Debit Notes", body: "The way to correct a generated invoice — it can no longer be edited.", to: `${AR}/adjustment-notes`, linkLabel: "Open", allowedRoles: AR_FINANCE_ROLES },
+          { icon: BookOpenText, title: "Configuration", body: "Company profile, tax regions, tax components and rules that the billing chain reads from.", to: `${AR}/master-data`, linkLabel: "Open", allowedRoles: AR_MAKER_ROLES },
         ]}
       />
     </div>
+    </ARGuideAccessProvider>
   );
 }
