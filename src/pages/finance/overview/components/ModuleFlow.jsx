@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { ArrowRight, ChevronRight, Info } from "lucide-react";
+import { AlertTriangle, ArrowRight, ChevronRight, Info } from "lucide-react";
 import { MODULE_COLORS } from "./primitives";
 import { formatInrCompact } from "../utils/currency";
 
@@ -83,8 +83,13 @@ function Step({ step, last }) {
  * breakdown, so the three modules fit on screen together. `open` is owned by
  * the section around it and `onToggle` flips it, so the chevron beside any
  * module name expands or collapses all three cards at once.
+ *
+ * When this module's service failed, `failure` replaces its figures with what
+ * the backend said and a retry for this module alone. The card keeps its header
+ * so the row still reads as three modules, one of which is simply not in.
+ *   failure — { reason, onRetry }
  */
-export default function ModuleFlow({ module, title, icon: Icon, onOpen, headline, steps, open = false, onToggle, stepsId }) {
+export default function ModuleFlow({ module, title, icon: Icon, onOpen, headline, steps, open = false, onToggle, stepsId, failure }) {
   const color = MODULE_COLORS[module];
   const fallbackId = useId();
   const panelId = stepsId ?? fallbackId;
@@ -92,7 +97,7 @@ export default function ModuleFlow({ module, title, icon: Icon, onOpen, headline
     <section aria-label={`${title} summary`} className="flex min-w-0 flex-col bg-white p-5">
       <header className="flex items-center justify-between gap-2">
         <h3 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-slate-900">
-          {onToggle && (
+          {onToggle && !failure && (
             <button
               type="button"
               onClick={onToggle}
@@ -109,7 +114,7 @@ export default function ModuleFlow({ module, title, icon: Icon, onOpen, headline
           </span>
           <span className="ml-1 truncate">{title}</span>
         </h3>
-        {onOpen && (
+        {onOpen && !failure && (
           <button
             type="button"
             onClick={onOpen}
@@ -121,6 +126,26 @@ export default function ModuleFlow({ module, title, icon: Icon, onOpen, headline
         )}
       </header>
 
+      {failure ? (
+        <div role="alert" className="mt-4 flex flex-1 flex-col items-start rounded-xl bg-amber-50/70 px-4 py-3 text-[13px] ring-1 ring-inset ring-amber-200">
+          <p className="flex items-center gap-1.5 font-semibold text-amber-900">
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Figures not received
+          </p>
+          <p className="mt-1 text-amber-900/90">{title} did not answer, so nothing here is shown as zero.</p>
+          {failure.reason && <p className="mt-1 break-words text-[12px] text-amber-900/70">{failure.reason}</p>}
+          {failure.onRetry && (
+            <button
+              type="button"
+              onClick={failure.onRetry}
+              className="mt-3 inline-flex h-8 items-center rounded-lg bg-white px-3 text-xs font-semibold text-amber-900 ring-1 ring-amber-300 transition hover:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/40"
+            >
+              Retry {title}
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
       {/* Headline: the total on the left, its second figure (overdue, or number of claims) on the right, each with
           its own label, split by a hairline so the box has no empty half. */}
       <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] items-center rounded-xl bg-slate-100 px-4 py-3 ring-1 ring-inset ring-slate-200/80">
@@ -158,6 +183,8 @@ export default function ModuleFlow({ module, title, icon: Icon, onOpen, headline
           ))}
         </ol>
       </div>
+        </>
+      )}
     </section>
   );
 }

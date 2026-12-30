@@ -3,6 +3,7 @@ import FinanceSectionCard from "../components/SectionCard";
 import { formatInrCompact } from "../utils/currency";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Cell, LabelList } from "recharts";
 import { TooltipRow, TooltipShell } from "../components/charts";
+import { Unavailable } from "../components/primitives";
 
 const C = { navy: "#0A0082", amber: "#f59e0b", rose: "#f43f5e", green: "#10b981", track: "#e2e8f0" };
 
@@ -100,7 +101,7 @@ function PctLabel({ x, y, width, value }) {
  * is what was spent (red when over, amber from 90%). Every department is always
  * shown; clicking one filters the dashboard by it (click again to clear).
  */
-export function DepartmentBudgets({ departments, selected, onSelect, action }) {
+export function DepartmentBudgets({ departments, selected, onSelect, action, missing = [] }) {
   const rows = [...departments].sort((a, b) => b.usedPct - a.usedPct).map((d) => ({ ...d, label: d.department }));
   const over = rows.filter((r) => r.usedPct > 100).length;
   const hasSelection = selected && selected !== "all";
@@ -108,9 +109,16 @@ export function DepartmentBudgets({ departments, selected, onSelect, action }) {
   return (
     <FinanceSectionCard
       title="Department budgets"
-      subtitle={`${over} of ${rows.length} over budget · expense claims vs budget, excl. rejected · click a column to filter`}
+      subtitle={
+        missing.length
+          ? `${missing.join(" and ")} did not answer`
+          : `${over} of ${rows.length} over budget · expense claims vs budget, excl. rejected · click a column to filter`
+      }
       icon={Building2}
     >
+      {missing.length ? (
+        <Unavailable modules={missing} />
+      ) : (
       <div className="h-[270px]" role="img" aria-label={`Department budgets: ${rows.map((r) => `${r.department} ${Math.round(r.usedPct)}% used`).join(", ")}`}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={rows} margin={{ top: 20, right: 4, left: 0, bottom: 0 }} barCategoryGap="22%">
@@ -130,6 +138,7 @@ export function DepartmentBudgets({ departments, selected, onSelect, action }) {
           </BarChart>
         </ResponsiveContainer>
       </div>
+      )}
       {/* Keyboard / screen-reader way to pick a department (the columns are mouse targets). */}
       <ul className="sr-only">
         {rows.map((d) => (
@@ -164,7 +173,7 @@ export function DepartmentBudgets({ departments, selected, onSelect, action }) {
 // ---------------------------------------------------------------------------
 const RISK_DOT = { Good: C.green, Watch: C.amber, "At risk": C.rose };
 
-export function TopBalances({ customers, onCustomer, max = 5 }) {
+export function TopBalances({ customers, onCustomer, max = 5, missing = [] }) {
   const all = customers.filter((r) => r.outstanding > 0).sort((a, b) => b.outstanding - a.outstanding);
   const total = all.reduce((s, r) => s + r.outstanding, 0);
   const overdue = all.reduce((s, r) => s + r.overdue, 0);
@@ -179,7 +188,9 @@ export function TopBalances({ customers, onCustomer, max = 5 }) {
       subtitle="Customer balances at period end · click a name to filter"
       icon={Users}
     >
-      {total > 0 ? (
+      {missing.length ? (
+        <Unavailable modules={missing} />
+      ) : total > 0 ? (
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
           {/* The total, split into not yet due and overdue */}
           <div className="flex shrink-0 flex-col items-center gap-3">

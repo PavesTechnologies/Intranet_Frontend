@@ -115,6 +115,22 @@ export function adaptQueues(attention = [], asOf) {
   };
 }
 
+/**
+ * The expense slice with nothing in it, for when XMS has not answered (yet, or
+ * at all). The model is built from this so the other two modules can still
+ * render; `available.exp` is what tells the page not to count these zeros.
+ */
+export function emptyExpenseOverview() {
+  return {
+    metrics: emptyMetrics(),
+    prevMetrics: null,
+    monthly: new Map(),
+    categories: [],
+    departments: [],
+    queues: { approvals: [], reimbursements: [] },
+  };
+}
+
 /** Everything buildOverviewModel() needs to render the expense slice from live XMS data. */
 export function adaptExpenseOverview(payload, { departments = [], asOf } = {}) {
   if (!payload) return null;

@@ -107,3 +107,37 @@ export function TextButton({ onClick, children, className = "" }) {
     </button>
   );
 }
+
+// ---------------------------------------------------------------------------
+// A figure that cannot be shown because the module behind it did not answer.
+// ---------------------------------------------------------------------------
+/**
+ * Says which service is missing, in place of the chart or figure it feeds.
+ *
+ * Nothing here falls back to zero: a module that did not answer is unknown, not
+ * empty, and "no spend this period" is a very different thing to tell a finance
+ * team than "we could not reach Expense Management".
+ *   modules — display names of the services that did not answer
+ *   reason  — what the backend said, when it said anything
+ */
+export function Unavailable({ modules = [], reason, onRetry, className = "" }) {
+  const list = modules.length > 1 ? `${modules.slice(0, -1).join(", ")} and ${modules.at(-1)}` : modules[0];
+  return (
+    <div role="status" className={`flex min-h-[120px] flex-col items-start justify-center rounded-xl bg-amber-50/60 px-4 py-3 text-[13px] ring-1 ring-inset ring-amber-200 ${className}`}>
+      <p className="font-semibold text-amber-900">Not available</p>
+      <p className="mt-0.5 text-amber-900/90">
+        {list} did not answer, so this is left blank rather than shown as zero.
+      </p>
+      {reason && <p className="mt-1 break-words text-[12px] text-amber-900/70">{reason}</p>}
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="mt-3 inline-flex h-8 items-center rounded-lg bg-white px-3 text-xs font-semibold text-amber-900 ring-1 ring-amber-300 transition hover:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0082]/40"
+        >
+          Retry
+        </button>
+      )}
+    </div>
+  );
+}

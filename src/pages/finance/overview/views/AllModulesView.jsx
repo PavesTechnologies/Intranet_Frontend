@@ -17,13 +17,14 @@ import FinanceSectionCard, { Panel } from "../components/SectionCard";
 import KpiCard, { KpiGrid } from "../components/KpiCard";
 import ModuleFlow from "../components/ModuleFlow";
 import { ChartLegend, MonthlyBarChart } from "../components/charts";
-import { MODULE_COLORS, TextButton } from "../components/primitives";
+import { MODULE_COLORS, TextButton, Unavailable } from "../components/primitives";
 import { formatInrCompact } from "../utils/currency";
 import CashPosition from "./CashPosition";
 import NeedsAttention from "./NeedsAttention";
 import { DepartmentBudgets, TopBalances } from "./BudgetAndBalances";
 import SpendingByCategory from "../components/SpendingByCategory";
 import { compare, count, percent } from "./shared";
+import { MODULE_LABELS } from "../data/overviewSelectors";
 import CorporateCardFlow from "./CorporateCardFlow";
 
 const NET_COLOR = "#0f172a";
@@ -36,6 +37,42 @@ const plural = (n, one, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many
 export default function AllModulesView({ model, ctx }) {
   const { overall: o, overallPrev: p, ar, ap, exp, queues } = model;
 
+  /**
+   * A figure that needs a module which did not answer is replaced by a dash and
+   * the module's name. Showing it anyway would not be "incomplete" but wrong:
+   * a failed module reads as zero through the roll-ups, so net cash flow would
+   * look healthier and total payables emptier than they are.
+   */
+  const kpi = (deps, card) => {
+    if (model.has(...deps)) return card;
+    const names = model.missing(...deps);
+    return {
+      ...card,
+      value: "—",
+      change: null,
+      onClick: undefined,
+      actionLabel: undefined,
+      footnote: `Not available · ${names.join(" and ")} did not answer`,
+    };
+  };
+
+  // What to put in a module's card when its own service failed.
+  const failureOf = (key) => {
+    const error = ctx.failures?.[key];
+    if (!error) return undefined;
+    return { reason: ctx.describeFailure?.(error), onRetry: ctx.retry?.[key] };
+  };
+  const labelsOf = (...keys) => keys.filter((k) => !model.has(k)).map((k) => MODULE_LABELS[k]);
+
+  // Monthly activity plots a module's bars only when that module answered; a
+  // missing one leaves its months null, which recharts skips, so the remaining
+  // series keep their real heights instead of standing next to a false zero.
+  const monthlySeries = [
+    { key: "invoiced", name: "Invoiced (AR)", color: MODULE_COLORS.ar, module: "ar" },
+    { key: "billed", name: "Billed (AP)", color: MODULE_COLORS.ap, module: "ap" },
+    { key: "expenses", name: "Expenses", color: MODULE_COLORS.exp, module: "exp" },
+  ].filter((x) => model.has(x.module));
+
   // One control for all three module cards: the stage breakdowns are long, so
   // they open and close together rather than card by card.
   const [flowOpen, setFlowOpen] = useState(false);
@@ -45,7 +82,7 @@ export default function AllModulesView({ model, ctx }) {
     ctx.canOpenModule(key) ? () => ctx.openModule(key) : undefined;
 
   const kpis = [
-    {
+    kpi(["ar"], {
       title: "Total Receivables",
       value: formatInrCompact(o.totalReceivables),
       icon: HandCoins,
@@ -54,8 +91,8 @@ export default function AllModulesView({ model, ctx }) {
       change: compare(model, o.totalReceivables, p.totalReceivables),
       onClick: moduleOpener("ar"),
       actionLabel: "Open Accounts Receivable dashboard",
-    },
-    {
+    }),
+    kpi(["ap"], {
       title: "Total Payables",
       value: formatInrCompact(o.totalPayables),
       icon: FileText,
@@ -63,8 +100,8 @@ export default function AllModulesView({ model, ctx }) {
       change: compare(model, o.totalPayables, p.totalPayables, { goodWhenUp: false }),
       onClick: moduleOpener("ap"),
       actionLabel: "Open Accounts Payable dashboard",
-    },
-    {
+    }),
+    kpi(["exp"], {
       title: "Total Expenses",
       value: formatInrCompact(o.totalExpenses),
       icon: Receipt,
@@ -72,7 +109,7 @@ export default function AllModulesView({ model, ctx }) {
       change: compare(model, o.totalExpenses, p.totalExpenses, { goodWhenUp: false }),
       onClick: moduleOpener("exp"),
       actionLabel: "Open Expense Management dashboard",
-    },
+    }),
     // Pending Approvals KPI - hidden for now; the same counts are in each
     // module's "Awaiting approval" / "In review" stage below.
     // {
@@ -82,7 +119,7 @@ export default function AllModulesView({ model, ctx }) {
     //   accent: "#b45309",
     //   change: compare(model, o.pendingApprovals, p.pendingApprovals, { goodWhenUp: false, format: count }),
     // },
-    {
+    kpi(["ar", "ap", "exp"], {
       title: "Net Cash Flow",
       value: formatInrCompact(o.netCashFlow, { signed: true }),
       icon: IndianRupee,
@@ -96,7 +133,7 @@ export default function AllModulesView({ model, ctx }) {
       },
       onClick: () => ctx.scrollTo("health"),
       actionLabel: "Show the cash position",
-    },
+    }),
   ];
 
   return (
@@ -123,6 +160,7 @@ export default function AllModulesView({ model, ctx }) {
         <Panel cols="lg:grid-cols-3">
           <ModuleFlow
             module="ar"
+            failure={failureOf("ar")}
             title="Accounts Receivable"
             open={flowOpen}
             onToggle={toggleFlow}
@@ -150,6 +188,7 @@ export default function AllModulesView({ model, ctx }) {
           />
           <ModuleFlow
             module="ap"
+            failure={failureOf("ap")}
             title="Accounts Payable"
             open={flowOpen}
             onToggle={toggleFlow}
@@ -177,6 +216,7 @@ export default function AllModulesView({ model, ctx }) {
           />
           <ModuleFlow
             module="exp"
+            failure={failureOf("exp")}
             title="Expense Management"
             open={flowOpen}
             onToggle={toggleFlow}
@@ -200,9 +240,22 @@ export default function AllModulesView({ model, ctx }) {
       <section id="health" aria-label="Financial health" className="scroll-mt-4">
         <Panel cols="xl:grid-cols-3">
           <div className="min-w-0 bg-white xl:col-span-2">
-            <CashPosition monthly={model.monthly} overall={o} overallPrev={p} hasComparison={model.hasComparison} />
+            <CashPosition
+              monthly={model.monthly}
+              overall={o}
+              overallPrev={p}
+              hasComparison={model.hasComparison}
+              has={(...m) => model.has(...m)}
+              missing={(...m) => model.missing(...m)}
+            />
           </div>
-          <NeedsAttention queues={queues} departments={model.departments} onModule={moduleOpener} onBudget={() => ctx.scrollTo("insights")} />
+          <NeedsAttention
+            queues={queues}
+            departments={model.departments}
+            onModule={moduleOpener}
+            onBudget={() => ctx.scrollTo("insights")}
+            missing={labelsOf("ar", "ap", "exp")}
+          />
         </Panel>
       </section>
 
@@ -215,33 +268,27 @@ export default function AllModulesView({ model, ctx }) {
           <FinanceSectionCard
             className="xl:col-span-2"
             title="Monthly activity"
-            subtitle="Invoiced to customers, billed by vendors and claimed as expenses"
+            subtitle={
+              monthlySeries.length === 3
+                ? "Invoiced to customers, billed by vendors and claimed as expenses"
+                : `Only the modules that answered are plotted · ${labelsOf("ar", "ap", "exp").join(" and ")} not included`
+            }
             action={
-              <ChartLegend
-                items={[
-                  { label: "Invoiced (AR)", color: MODULE_COLORS.ar },
-                  { label: "Billed (AP)", color: MODULE_COLORS.ap },
-                  { label: "Expenses", color: MODULE_COLORS.exp },
-                ]}
-              />
+              <ChartLegend items={monthlySeries.map((x) => ({ label: x.name, color: x.color }))} />
             }
           >
-            <MonthlyBarChart
-              data={model.monthly}
-              ariaLabel="Monthly amounts invoiced to customers, billed by vendors and claimed as expenses"
-              series={[
-                {
-                  key: "invoiced",
-                  name: "Invoiced (AR)",
-                  color: MODULE_COLORS.ar,
-                },
-                { key: "billed", name: "Billed (AP)", color: MODULE_COLORS.ap },
-                { key: "expenses", name: "Expenses", color: MODULE_COLORS.exp },
-              ]}
-            />
+            {monthlySeries.length ? (
+              <MonthlyBarChart
+                data={model.monthly}
+                ariaLabel="Monthly amounts invoiced to customers, billed by vendors and claimed as expenses"
+                series={monthlySeries}
+              />
+            ) : (
+              <Unavailable modules={labelsOf("ar", "ap", "exp")} />
+            )}
           </FinanceSectionCard>
 
-          <SpendingByCategory spending={model.spending} />
+          <SpendingByCategory spending={model.spending} missing={labelsOf("ap", "exp")} />
         </Panel>
       </section>
 
@@ -252,8 +299,9 @@ export default function AllModulesView({ model, ctx }) {
             selected={ctx.filters.department}
             onSelect={(d) => ctx.filters.setDepartment(d === ctx.filters.department ? "all" : d)}
             action={ctx.canOpenModule("exp") ? <TextButton onClick={() => ctx.openModule("exp")}>Open Expenses →</TextButton> : null}
+            missing={labelsOf("exp")}
           />
-          <TopBalances customers={model.customers} onCustomer={ctx.filters.setCustomer} />
+          <TopBalances customers={model.customers} onCustomer={ctx.filters.setCustomer} missing={labelsOf("ar")} />
         </Panel>
       </section>
     </div>
