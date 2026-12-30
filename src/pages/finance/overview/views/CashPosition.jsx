@@ -12,7 +12,7 @@ import {
   ReferenceLine,
 } from "recharts";
 import { ChartLegend, TooltipRow, TooltipShell } from "../components/charts";
-import { ChangeBadge } from "../components/primitives";
+import { ChangeBadge, Unavailable } from "../components/primitives";
 import { formatInrCompact } from "../utils/currency";
 
 const AXIS_TICK = { fontSize: 11, fill: "#64748b" };
@@ -100,11 +100,20 @@ function Figure({ label, value, sub, color }) {
  * and reimbursements from Expense Management, each for the same period, so the
  * net is a real figure rather than a blend of sources.
  *
+ * The net is only a net when all three answered: collections without payments
+ * would read as a surplus that does not exist. When one is missing the net and
+ * the chart give way to a note naming it, and each figure beside them is shown
+ * only if its own module is in.
+ *
  *   overall / overallPrev — model.overall / model.overallPrev
  *   hasComparison         — whether the previous period has data
+ *   has(...modules)       — model.has
+ *   missing(...modules)   — model.missing
  */
-export default function CashPosition({ monthly, overall: o, overallPrev: p, hasComparison }) {
+export default function CashPosition({ monthly, overall: o, overallPrev: p, hasComparison, has = () => true, missing = () => [] }) {
   const pct = hasComparison && p.netCashFlow ? ((o.netCashFlow - p.netCashFlow) / Math.abs(p.netCashFlow)) * 100 : null;
+  const canNet = has("ar", "ap", "exp");
+  const DASH = <span className="text-slate-400">—</span>;
 
   return (
     <section aria-label="Cash position" className="flex min-w-0 flex-col bg-white p-5">
@@ -118,23 +127,56 @@ export default function CashPosition({ monthly, overall: o, overallPrev: p, hasC
       <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
         <div className="col-span-2 min-w-0 sm:col-span-1">
           <p className="text-xs text-slate-500">Net cash flow</p>
-          <p className={`mt-0.5 text-xl font-bold tabular-nums ${o.netCashFlow >= 0 ? "text-slate-900" : "text-red-600"}`}>
-            {formatInrCompact(o.netCashFlow, { signed: true })}
-          </p>
-          <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">
-            <ChangeBadge pct={pct} tone={o.netCashFlow >= 0 ? "good" : "bad"} />
-            {hasComparison ? `vs ${formatInrCompact(p.netCashFlow, { signed: true })}` : "No comparison data"}
-          </p>
+          {canNet ? (
+            <>
+              <p className={`mt-0.5 text-xl font-bold tabular-nums ${o.netCashFlow >= 0 ? "text-slate-900" : "text-red-600"}`}>
+                {formatInrCompact(o.netCashFlow, { signed: true })}
+              </p>
+              <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">
+                <ChangeBadge pct={pct} tone={o.netCashFlow >= 0 ? "good" : "bad"} />
+                {hasComparison ? `vs ${formatInrCompact(p.netCashFlow, { signed: true })}` : "No comparison data"}
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="mt-0.5 text-xl font-bold tabular-nums text-slate-400">—</p>
+              <p className="mt-1 text-[11px] text-amber-800">Needs {missing("ar", "ap", "exp").join(" and ")}</p>
+            </>
+          )}
         </div>
-        <Figure label="Money in" value={formatInrCompact(o.collections)} sub="Customer collections" color={IN} />
-        <Figure label="Money out" value={formatInrCompact(o.paymentsMade)} sub={`Vendors ${formatInrCompact(o.vendorPayments)} \u00b7 Reimbursements ${formatInrCompact(o.reimbursementsPaid)}`} color={OUT} />
-        <Figure label="Overdue to collect" value={formatInrCompact(o.overdueReceivables)} sub={`Overdue to pay ${formatInrCompact(o.overduePayables)}`} />
+        <Figure
+          label="Money in"
+          value={has("ar") ? formatInrCompact(o.collections) : DASH}
+          sub={has("ar") ? "Customer collections" : "Accounts Receivable did not answer"}
+          color={IN}
+        />
+        <Figure
+          label="Money out"
+          value={has("ap", "exp") ? formatInrCompact(o.paymentsMade) : DASH}
+          sub={
+            has("ap", "exp")
+              ? `Vendors ${formatInrCompact(o.vendorPayments)} \u00b7 Reimbursements ${formatInrCompact(o.reimbursementsPaid)}`
+              : `Needs ${missing("ap", "exp").join(" and ")}`
+          }
+          color={OUT}
+        />
+        <Figure
+          label="Overdue to collect"
+          value={has("ar") ? formatInrCompact(o.overdueReceivables) : DASH}
+          sub={has("ap") ? `Overdue to pay ${formatInrCompact(o.overduePayables)}` : "Overdue to pay unavailable"}
+        />
       </div>
 
-      <div className="mb-2 mt-5">
-        <ChartLegend items={[{ label: "Money in", color: IN }, { label: "Money out", color: OUT }, { label: "Net cash flow", color: NET, type: "line" }]} />
-      </div>
-      <ActualChart data={monthly} />
+      {canNet ? (
+        <>
+          <div className="mb-2 mt-5">
+            <ChartLegend items={[{ label: "Money in", color: IN }, { label: "Money out", color: OUT }, { label: "Net cash flow", color: NET, type: "line" }]} />
+          </div>
+          <ActualChart data={monthly} />
+        </>
+      ) : (
+        <Unavailable className="mt-5" modules={missing("ar", "ap", "exp")} />
+      )}
     </section>
   );
 }

@@ -4,7 +4,8 @@ import { AlertTriangle, BarChart3 } from "lucide-react";
 import Breadcrumb from "../../../components/Breadcrumb/Breadcrumb";
 import { isFinanceEnabled } from "../../../utils/applicationRoutes";
 import { useFinanceAccess } from "../hooks/useFinanceAccess";
-import { buildOverviewModel, departmentsForBudgetCard } from "./data/overviewSelectors";
+import { buildOverviewModel, departmentsForBudgetCard, MODULE_LABELS } from "./data/overviewSelectors";
+import { emptyExpenseOverview } from "./data/expenseAdapter";
 import { useOverviewFilters } from "./hooks/useOverviewFilters";
 import { useExpenseOverview } from "./hooks/useExpenseOverview";
 import { useApOverview } from "./hooks/useApOverview";
@@ -33,6 +34,14 @@ import AllModulesView from "./views/AllModulesView";
  *
  * No part of this page reads sample data any more.
  *
+ * PARTIAL FAILURE: the three services are independent, so one of them failing
+ * no longer costs the page the other two. The module that failed says so in its
+ * own card and can be retried on its own; its figures are withheld everywhere
+ * else rather than counted as zero, which is why the cross-module lines (net
+ * cash flow, the roll-up KPIs, spending by category, the merged queues) check
+ * model.has(...) before they print a number. Only all three failing gives the
+ * whole-page error.
+ *
  * Module destinations reuse the existing routes and are offered only when the user's roles allow
  * them (useFinanceAccess).
  */
@@ -51,22 +60,53 @@ export default function FinancialOverview() {
   const { ap, hasAp, vendors } = payables;
   const { ar, hasAr, customers } = receivables;
   const loading = expenses.loading || payables.loading || receivables.loading;
-  // Any service failing is worth saying; retrying reloads all three, which is
-  // cheap and saves the user working out which part went missing.
-  const error = expenses.error || payables.error || receivables.error;
+
+  /**
+   * One module failing no longer blanks the page. A module that answered keeps
+   * its own figures on screen; the one that did not says so in its own card,
+   * and every figure that spans modules is withheld rather than computed from a
+   * gap (see `available` in ./data/overviewSelectors.js).
+   */
+  const failures = useMemo(
+    () => ({
+      ar: receivables.loading ? null : receivables.error ?? null,
+      ap: payables.loading ? null : payables.error ?? null,
+      exp: expenses.loading ? null : expenses.error ?? null,
+    }),
+    [receivables.loading, receivables.error, payables.loading, payables.error, expenses.loading, expenses.error]
+  );
+
+  // A module is available once its service answered; a failed one is not, even
+  // when an earlier answer is still in hand, because it may now be stale.
+  const available = useMemo(
+    () => ({ ar: hasAr && !failures.ar, ap: hasAp && !failures.ap, exp: !!expense && !failures.exp }),
+    [hasAr, hasAp, expense, failures]
+  );
+
+  const retry = useMemo(
+    () => ({ ar: receivables.reload, ap: payables.reload, exp: expenses.reload }),
+    [receivables.reload, payables.reload, expenses.reload]
+  );
   const reload = useCallback(() => {
     expenses.reload();
     payables.reload();
     receivables.reload();
   }, [expenses.reload, payables.reload, receivables.reload]);
 
-  // The page needs all three services before it can show a single reconciled figure.
+  // Every module down means there is nothing to show; one or two still is.
+  const allFailed = !!failures.ar && !!failures.ap && !!failures.exp;
+  const anyAnswered = available.ar || available.ap || available.exp;
+
+  // Built as soon as one module has answered; the rest render as unavailable.
   const model = useMemo(
-    () => (expense && hasAp && hasAr
-      ? buildOverviewModel({ range, prevRange, ar, ap, expense })
+    () => (anyAnswered
+      // AR and AP adapt a missing payload to their EMPTY_* shape already; XMS
+      // returns null, so it gets the same treatment here. None of these zeros
+      // are shown: `available` keeps them out of every figure.
+      ? buildOverviewModel({ range, prevRange, ar, ap, expense: expense ?? emptyExpenseOverview(), available })
       : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [range.start, range.end, prevRange.start, prevRange.end, expense, ap, hasAp, ar, hasAr]
+    [range.start, range.end, prevRange.start, prevRange.end, expense, ap, ar, anyAnswered, available]
   );
 
   // The budget card lists every department, even while one is selected.
@@ -89,9 +129,18 @@ export default function FinancialOverview() {
     exp: modules.xms.visible ? modules.xms.to : undefined,
   };
 
+  // The modules whose services failed, named for the banner at the top.
+  const downModules = Object.keys(MODULE_LABELS).filter((k) => failures[k]);
+
   const ctx = {
     filters,
     allDepartments,
+    // Which services answered, what went wrong with the rest, and how to ask
+    // one of them again on its own.
+    available,
+    failures,
+    describeFailure,
+    retry,
     loading,
     scrollTo,
     openModule: (key) => moduleHomes[key] && navigate(moduleHomes[key]),
@@ -122,11 +171,11 @@ export default function FinancialOverview() {
         departments={departmentNames}
       />
 
-      {error && !model ? (
+      {allFailed ? (
         <ErrorState onRetry={reload} />
       ) : model ? (
         <div aria-busy={loading} className={`transition-opacity ${loading ? "pointer-events-none opacity-60" : ""}`}>
-          {error && <StaleBanner onRetry={reload} />}
+          {downModules.length > 0 && <PartialBanner modules={downModules} onRetry={reload} />}
           <AllModulesView model={model} ctx={ctx} />
         </div>
       ) : (
@@ -222,13 +271,13 @@ function LoadingState() {
   );
 }
 
-/** A service could not be reached and there is nothing on screen to keep. */
+/** All three services failed, so there is not one real figure to put on screen. */
 function ErrorState({ onRetry }) {
   return (
     <div role="alert" className="rounded-xl bg-white p-10 text-center shadow-sm ring-1 ring-slate-200/70">
       <AlertTriangle className="mx-auto h-6 w-6 text-amber-600" aria-hidden="true" />
       <p className="mt-2 text-sm font-semibold text-slate-900">The figures could not be loaded</p>
-      <p className="mt-1 text-sm text-slate-500">Accounts Receivable, Accounts Payable or Expense Management did not answer. The dashboard needs all three to show reconciled figures.</p>
+      <p className="mt-1 text-sm text-slate-500">None of the three services answered: Accounts Receivable, Accounts Payable and Expense Management are all unreachable. When any one of them answers, the dashboard shows that module's figures and marks the rest unavailable.</p>
       <button
         type="button"
         onClick={onRetry}
@@ -241,14 +290,41 @@ function ErrorState({ onRetry }) {
 }
 
 /** A refresh failed but the previous figures are still on screen - say so rather than pretend. */
-function StaleBanner({ onRetry }) {
+/**
+ * What the backend said, in the plainest words available: its own message when
+ * it sent one, otherwise the HTTP status, otherwise the network error. Never a
+ * bare "something went wrong", which tells nobody what to do next.
+ */
+export function describeFailure(error) {
+  if (!error) return "";
+  const data = error.response?.data;
+  const fromBody =
+    (typeof data === "string" && data.trim()) ||
+    data?.detail ||
+    data?.message ||
+    data?.error;
+  if (fromBody && typeof fromBody === "string") return fromBody;
+  const status = error.response?.status;
+  if (status) return `The service answered ${status}${error.response?.statusText ? ` ${error.response.statusText}` : ""}.`;
+  if (error.code === "ECONNABORTED") return "The request timed out.";
+  if (error.message === "Network Error") return "The service could not be reached.";
+  return error.message || "The service did not answer.";
+}
+
+/** Some modules answered and some did not: say which, above the figures. */
+function PartialBanner({ modules, onRetry }) {
+  const names = modules.map((m) => MODULE_LABELS[m]);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
   return (
-    <div role="alert" className="mb-4 flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-[13px] text-amber-900 ring-1 ring-amber-200">
-      <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 flex-1">Showing the last figures that loaded — the latest update failed.</span>
+    <div role="alert" className="mb-4 flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-[13px] text-amber-900 ring-1 ring-amber-200">
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 flex-1">
+        {list} did not answer. The figures below leave {names.length > 1 ? "them" : "it"} out, and anything that needs {names.length > 1 ? "them" : "it"} is shown as unavailable rather than counted as zero.
+      </span>
       <button type="button" onClick={onRetry} className="shrink-0 font-semibold underline underline-offset-2">
-        Retry
+        Retry all
       </button>
     </div>
   );
 }
+
