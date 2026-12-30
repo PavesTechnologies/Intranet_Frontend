@@ -21,7 +21,7 @@ const FULL_FORM = {
 };
 
 function Harness({ form = FULL_FORM, descriptionTouched = false, receiptAttached = false }) {
-  const { warnings, loading } = usePolicyPreview({
+  const { warnings, loading, descriptionRequired } = usePolicyPreview({
     reportId: "r-1",
     enabled: true,
     form,
@@ -29,7 +29,12 @@ function Harness({ form = FULL_FORM, descriptionTouched = false, receiptAttached
     receiptAttached,
     descriptionTouched,
   });
-  return <LivePolicyWarnings warnings={warnings} loading={loading} />;
+  return (
+    <>
+      <LivePolicyWarnings warnings={warnings} loading={loading} />
+      {descriptionRequired && <span>description-required</span>}
+    </>
+  );
 }
 
 const respond = (data) => lineItemService.previewPolicy.mockResolvedValue({ data: { data } });
@@ -85,16 +90,14 @@ describe("LivePolicyWarnings", () => {
     expect(screen.getByText(/explain this before the report can be submitted/)).toBeInTheDocument();
   });
 
-  it("holds back the missing-description warning until the field was left", async () => {
+  it("turns the missing-description rule into a required Description field, not a warning", async () => {
     const warnings = [{ ruleType: "MISSING_DESCRIPTION", enforcementType: "WARN", message: "This expense is missing a description" }];
     respond(warnings);
-    const { rerender } = render(<Harness />);
+    render(<Harness descriptionTouched />);
     await waitFor(() => expect(lineItemService.previewPolicy).toHaveBeenCalled());
-    await waitFor(() => expect(screen.queryByText(/Checking policy/)).not.toBeInTheDocument());
-    expect(screen.queryByText("This expense is missing a description")).not.toBeInTheDocument();
 
-    rerender(<Harness descriptionTouched />);
-    expect(await screen.findByText("This expense is missing a description")).toBeInTheDocument();
+    expect(await screen.findByText("description-required")).toBeInTheDocument();
+    expect(screen.queryByText("This expense is missing a description")).not.toBeInTheDocument();
   });
 
   it("shows nothing when the preview fails", async () => {

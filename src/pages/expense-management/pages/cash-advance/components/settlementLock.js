@@ -21,7 +21,8 @@ export const loadSettlementLock = async (advanceId) => {
   const list = Array.isArray(requests) ? requests : requests?.content ?? [];
   const active = list.find((r) => !NON_LOCKING_SALARY_STATUSES.includes(String(r.status || "").toUpperCase()));
   if (active) {
-    return { kind: SETTLEMENT_LOCK.SALARY, amount: Number(active.requestedAmount) || 0, requestId: active.salaryDeductionRequestId };
+    return { kind: SETTLEMENT_LOCK.SALARY, amount: Number(active.requestedAmount) || 0, requestId: active.salaryDeductionRequestId,
+      awaitingPayroll: !active.outcomeRecorded && ["PENDING_SEND", "SENT_TO_PAYROLL"].includes(String(active.status || "").toUpperCase()) };
   }
   return { kind: null, amount: 0 };
 };

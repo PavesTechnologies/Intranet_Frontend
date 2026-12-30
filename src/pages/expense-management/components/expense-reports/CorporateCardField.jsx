@@ -25,6 +25,8 @@ import { corporateCardApi, errorMessage, formatCardDate, formatCardMoney, limitS
  * `onNeedsSkipReasonChange(bool)` tells the form whether the reason is required, for its validation.
  * `onUsableCountChange(n)` tells the form how many cards can be charged on this report that day (null while unknown),
  * so a save with "Company card" and no usable card can say why instead of asking to pick a card that is not there.
+ * `onCardCostCenterChange(costCenter | null)` tells the form which cost center a company-card line is locked to (the
+ * chosen card's `defaultCostCenter`), or null when the line is not paid by card: the form then shows it read-only.
  */
 export default function PaymentMethodField({
   id = "employeePaymentMethod",
@@ -46,6 +48,7 @@ export default function PaymentMethodField({
   skipReasonError,
   onNeedsSkipReasonChange,
   onUsableCountChange,
+  onCardCostCenterChange,
 }) {
   const { cards, usable, loading, loadError } = useUsableCards(reportId, expenseDate, keepCardId);
 
@@ -109,6 +112,14 @@ export default function PaymentMethodField({
     onNeedsSkipReasonChange?.(needsSkipReason);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needsSkipReason]);
+
+  // The cost center a company-card line is locked to (null when not paying by card, or none could be worked out).
+  const lockedCostCenter = selected?.defaultCostCenter?.costCenterId ? selected.defaultCostCenter : null;
+  const lockedCostCenterId = lockedCostCenter?.costCenterId || null;
+  useEffect(() => {
+    onCardCostCenterChange?.(lockedCostCenter);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lockedCostCenterId]);
 
   return (
     <div className="space-y-1" data-field={id}>
@@ -229,6 +240,15 @@ function LimitHint({ card, amount, savedAmount }) {
     <p data-card-limit className={`text-[11px] ${status.isOver ? "font-medium text-red-700" : "text-gray-500"}`}>
       {status.text}.
     </p>
+  );
+}
+
+/** Under a locked Cost Center field: why it cannot be changed. */
+export function CardCostCenterNote() {
+  return (
+    <span data-card-cost-center-locked className="mt-0.5 block text-[11px] text-gray-500">
+      Set by the company card. Card expenses are billed to the card's cost center and cannot be changed or split.
+    </span>
   );
 }
 

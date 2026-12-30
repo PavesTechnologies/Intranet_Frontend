@@ -91,6 +91,7 @@ import {
   RETURN_WINDOW_DAYS,
   returnByError,
   returnByRange,
+  shortlistSummary,
   TakenBackNotAssignedError,
   validate,
 } from "./cardRequestAssign";
@@ -111,7 +112,8 @@ const VIEW_ALL_ROLES = [...MANAGE_ROLES, "Finance_Executive"];
 // Cancel and delete stay MANAGE_ROLES.
 const ASSIGN_ROLES = VIEW_ALL_ROLES;
 const HOTLIST_ROLES = VIEW_ALL_ROLES;
-const ADD_ROLES = VIEW_ALL_ROLES;
+// Onboarding a new card: Admin and Finance only, not Finance Executive (server: CorporateCardController.create).
+const ADD_ROLES = MANAGE_ROLES;
 
 const FILTERS = [
   { key: "ALL", label: "All" },
@@ -840,7 +842,7 @@ export default function CorporateCardsPage() {
                 {canManage
                   ? "Onboard company cards, issue them to cardholders and track what was spent."
                   : canAssign
-                    ? "Onboard, issue, return, hotlist and reactivate cards. Only Admin and Finance can cancel or delete them."
+                    ? "Issue, return, hotlist and reactivate cards. Only Admin and Finance can onboard, cancel or delete them."
                     : canViewAll
                     ? "Every company card and its cardholder. Only Admin and Finance can change cards."
                     : "The company cards issued to you. Choose one under “How did you pay?” when you add a company-card expense."}
@@ -1980,25 +1982,36 @@ function CardBudget({ card, rows, figures: f, onViewSpend }) {
           <p className="mt-2 text-[11px] text-gray-400">{cardCostCenterText(card)}</p>
         </div>
         <div className="rounded-lg border border-gray-200 bg-white p-3">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-gray-500">Budget</p>
+          <p className="text-[11px] font-bold uppercase tracking-wide text-gray-500">Credit limit &amp; utilisation</p>
           <dl className="mt-2 space-y-1.5 text-sm">
-            <div className="flex justify-between"><dt className="text-gray-500">Total budget (card limit)</dt><dd className="font-semibold tabular-nums text-[#0a174e]">{f.limit != null ? formatAmount(f.limit, cur) : "Not set"}</dd></div>
-            <div className="flex justify-between"><dt className="text-gray-500">Used</dt><dd className="font-semibold tabular-nums text-indigo-800">{formatAmount(f.spent, cur)}</dd></div>
-            <div className="flex justify-between"><dt className="text-gray-500">Left</dt><dd className={`font-semibold tabular-nums ${f.left != null && f.left < 0 ? "text-red-700" : "text-emerald-700"}`}>{f.left != null ? formatAmount(f.left, cur) : "—"}</dd></div>
+            <div className="flex justify-between"><dt className="text-gray-500">Credit limit</dt><dd className="font-semibold tabular-nums text-[#0a174e]">{f.limit != null ? formatAmount(f.limit, cur) : "Not set"}</dd></div>
+            <div className="flex justify-between"><dt className="text-gray-500">Utilised</dt><dd className="font-semibold tabular-nums text-indigo-800">{formatAmount(f.spent, cur)}</dd></div>
+            <div className="flex justify-between"><dt className="text-gray-500">Available limit</dt><dd className={`font-semibold tabular-nums ${f.left != null && f.left < 0 ? "text-red-700" : "text-emerald-700"}`}>{f.left != null ? formatAmount(f.left, cur) : "—"}</dd></div>
           </dl>
+          {f.recovery.overBy > 0 && (
+            <dl className="mt-2 space-y-1.5 border-t border-dashed border-gray-200 pt-2 text-sm" data-card-recovery>
+              <div className="flex justify-between"><dt className="text-gray-500">Excess over spend limit</dt><dd className="font-semibold tabular-nums text-gray-800">{formatAmount(f.recovery.overBy, cur)}</dd></div>
+              {f.recovery.salary > 0 && <div className="flex justify-between"><dt className="text-gray-500">Recovered via salary deduction</dt><dd className="font-semibold tabular-nums text-emerald-700">− {formatAmount(f.recovery.salary, cur)}</dd></div>}
+              {f.recovery.repaid > 0 && <div className="flex justify-between"><dt className="text-gray-500">Repaid by cardholder</dt><dd className="font-semibold tabular-nums text-emerald-700">− {formatAmount(f.recovery.repaid, cur)}</dd></div>}
+              {f.recovery.waived > 0 && <div className="flex justify-between"><dt className="text-gray-500">Waived by Finance</dt><dd className="font-semibold tabular-nums text-gray-700">{formatAmount(f.recovery.waived, cur)}</dd></div>}
+              {f.recovery.withPayroll > 0 && <div className="flex justify-between"><dt className="text-gray-500">Salary deduction pending</dt><dd className="font-semibold tabular-nums text-amber-700">{formatAmount(f.recovery.withPayroll, cur)}</dd></div>}
+              {f.recovery.owed - f.recovery.withPayroll > 0 && <div className="flex justify-between"><dt className="text-gray-500">Outstanding recovery</dt><dd className="font-semibold tabular-nums text-red-700">{formatAmount(f.recovery.owed - f.recovery.withPayroll, cur)}</dd></div>}
+              <div className="flex justify-between border-t border-gray-100 pt-1.5"><dt className="font-medium text-gray-700">Net cost to company</dt><dd className="font-bold tabular-nums text-[#0a174e]">{formatAmount(f.netCost, cur)}</dd></div>
+            </dl>
+          )}
           {f.limit > 0 && (
             <div className="mt-3">
-              <div className="flex h-2.5 overflow-hidden rounded-full bg-gray-200" title="Budget used, by cardholder">
+              <div className="flex h-2.5 overflow-hidden rounded-full bg-gray-200" title="Limit utilised, by cardholder">
                 {users.filter((u) => u.amount > 0).map((u, i) => (
                   <span key={u.employeeId} className={`h-full ${BUDGET_COLORS[i % BUDGET_COLORS.length]}`} style={{ width: `${Math.min(100, (u.amount / f.limit) * 100)}%` }} />
                 ))}
               </div>
-              <p className="mt-1 text-[11px] text-gray-500">{f.pct ?? 0}% of the budget used by {users.filter((u) => u.amount > 0).length} cardholder(s)</p>
+              <p className="mt-1 text-[11px] text-gray-500">{f.pct ?? 0}% of the credit limit utilised by {users.filter((u) => u.amount > 0).length} cardholder(s)</p>
             </div>
           )}
         </div>
 
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white" role="region" aria-label={`${card.nickname} budget by cardholder`}>
+        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white" role="region" aria-label={`${card.nickname} utilisation by cardholder`}>
           <table className="min-w-full divide-y divide-gray-100 text-sm">
             <thead className={myThead}>
               <tr>
@@ -2007,12 +2020,12 @@ function CardBudget({ card, rows, figures: f, onViewSpend }) {
                 <th className={myTh}>Held between</th>
                 <th className={`${myTh} text-right`}>Expenses</th>
                 <th className={`${myTh} text-right`}>Used</th>
-                <th className={myTh}>Share of budget</th>
+                <th className={myTh}>Share of limit</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {users.length === 0 ? (
-                <tr><td colSpan={6} className="px-3 py-4 text-center text-xs text-gray-500">Never issued. The whole budget is unused.</td></tr>
+                <tr><td colSpan={6} className="px-3 py-4 text-center text-xs text-gray-500">Never issued. The full credit limit is available.</td></tr>
               ) : users.map((u, i) => {
                 const share = f.limit > 0 ? (u.amount / f.limit) * 100 : null;
                 return (
@@ -2044,9 +2057,9 @@ function CardBudget({ card, rows, figures: f, onViewSpend }) {
             {users.length > 1 && (
               <tfoot className="bg-gray-50 text-xs">
                 <tr>
-                  <td colSpan={4} className="px-3 py-2 text-right font-semibold text-gray-600">Total used</td>
+                  <td colSpan={4} className="px-3 py-2 text-right font-semibold text-gray-600">Total utilised</td>
                   <td className="whitespace-nowrap px-3 py-2 text-right font-bold tabular-nums text-[#0a174e]">{formatAmount(f.spent, cur)}</td>
-                  <td className="px-3 py-2 text-gray-500">{f.limit != null ? `${formatAmount(f.left, cur)} left` : ""}</td>
+                  <td className="px-3 py-2 text-gray-500">{f.limit != null ? `${formatAmount(f.left, cur)} available` : ""}</td>
                 </tr>
               </tfoot>
             )}
@@ -2092,6 +2105,44 @@ const issueSpent = (r) => (r.spent != null ? Number(r.spent) : (r.usage || []).r
 const issueLines = (r) => (r.usage || []).reduce((s, u) => s + Number(u.lineCount || 0), 0);
 const isCurrentIssue = (r) => !!r.current || !r.assignedTo;
 
+/**
+ * Spend above an issue's limit and how it was settled: deducted from salary, waived by Finance, repaid another way,
+ * with Payroll now, still owed. From the server when the issue was given for a card request; else only the excess.
+ */
+function issueRecovery(r) {
+  const n = (v) => Number(v || 0);
+  const rec = r.recovery;
+  if (rec) {
+    return { overBy: n(rec.overBy), salary: n(rec.salaryDeducted), waived: n(rec.waived), repaid: n(rec.repaid),
+      withPayroll: n(rec.sentToPayroll), owed: n(rec.stillOwed), tracked: true };
+  }
+  const overBy = r.spendLimit != null ? Math.max(0, issueSpent(r) - Number(r.spendLimit)) : 0;
+  return { overBy, salary: 0, waived: 0, repaid: 0, withPayroll: 0, owed: 0, tracked: false };
+}
+
+const sumRecovery = (rows) => (rows || []).map(issueRecovery).reduce((t, x) => ({
+  overBy: t.overBy + x.overBy, salary: t.salary + x.salary, waived: t.waived + x.waived, repaid: t.repaid + x.repaid,
+  withPayroll: t.withPayroll + x.withPayroll, owed: t.owed + x.owed,
+}), { overBy: 0, salary: 0, waived: 0, repaid: 0, withPayroll: 0, owed: 0 });
+
+/** One short line on what happened to an excess, e.g. "Over by INR 500 · INR 500 deducted from salary". */
+function RecoveryNote({ rec, cur, className = "" }) {
+  if (!rec || rec.overBy <= 0) return null;
+  const parts = [];
+  if (rec.salary > 0) parts.push(<span key="s" className="text-emerald-700">{formatAmount(rec.salary, cur)} deducted from salary</span>);
+  if (rec.repaid > 0) parts.push(<span key="r" className="text-emerald-700">{formatAmount(rec.repaid, cur)} repaid</span>);
+  if (rec.waived > 0) parts.push(<span key="w" className="text-gray-600">{formatAmount(rec.waived, cur)} waived by Finance</span>);
+  if (rec.withPayroll > 0) parts.push(<span key="p" className="text-amber-700">{formatAmount(rec.withPayroll, cur)} with Payroll</span>);
+  if (rec.owed > 0 && rec.owed > rec.withPayroll) parts.push(<span key="o" className="font-semibold text-red-700">{formatAmount(rec.owed - rec.withPayroll, cur)} to recover</span>);
+  if (rec.tracked && rec.owed <= 0 && parts.length === 0) parts.push(<span key="c" className="text-emerald-700">settled</span>);
+  return (
+    <p className={`text-[11px] leading-snug text-gray-500 ${className}`}>
+      Over limit by {formatAmount(rec.overBy, cur)}
+      {parts.map((x, i) => <React.Fragment key={i}> · {x}</React.Fragment>)}
+    </p>
+  );
+}
+
 /** Newest issue first; the one held now always on top. */
 const sortIssues = (rows) =>
   [...(rows || [])].sort((a, b) => Number(isCurrentIssue(b)) - Number(isCurrentIssue(a)) || String(b.assignedFrom || "").localeCompare(String(a.assignedFrom || "")));
@@ -2101,9 +2152,13 @@ function cardFigures(card, rows) {
   const spentFromHistory = (rows || []).reduce((s, r) => s + issueSpent(r), 0);
   const spent = card.spend?.total != null ? Number(card.spend.total) : spentFromHistory;
   const limit = card.creditLimit != null ? Number(card.creditLimit) : null;
+  const recovery = sumRecovery(rows);
   return {
     limit,
     spent,
+    recovery,
+    // What the company bears: charged on the card, less what cardholders paid back (salary deduction or repayment).
+    netCost: spent - recovery.salary - recovery.repaid,
     left: limit != null ? limit - spent : null,
     pct: limit > 0 ? Math.round((spent / limit) * 100) : null,
     issues: (rows || []).length,
@@ -2119,18 +2174,20 @@ const csvCell = (v) => {
 
 /** The report as CSV: one line per issue of every card shown (a never-issued card gets one line of its own). */
 function cardsReportCsv(cards, histories) {
-  const head = ["Card", "Bank", "Last 4", "Type", "Card status", "Card limit", "Card spent", "Card left", "Cardholder", "Employee ID",
-    "Trip", "Issued on", "Returned on", "Due back", "Issue status", "Spending limit", "Spent in issue", "Expenses", "Charged on (reports)"];
+  const head = ["Card", "Bank", "Last 4", "Type", "Card status", "Card limit", "Card spent", "Card left", "Recovered via salary deduction", "Net cost to company", "Cardholder", "Employee ID",
+    "Trip", "Issued on", "Returned on", "Due back", "Issue status", "Spending limit", "Spent in issue", "Over limit by", "Deducted from salary", "Waived by Finance", "Repaid", "With Payroll", "Still to recover", "Expenses", "Charged on (reports)"];
   const lines = [head];
   cards.forEach((c) => {
     const rows = sortIssues(histories?.get(c.cardId));
     const f = cardFigures(c, rows);
     const base = [c.nickname, c.issuingBank, c.lastFour, CARD_TYPES.find((t) => t.value === c.cardType)?.label || c.cardType,
-      statusLabel(c.status), f.limit ?? "", f.spent, f.left ?? ""];
-    if (rows.length === 0) lines.push([...base, "", "", "", "", "", "", "Never issued", "", "", "", ""]);
+      statusLabel(c.status), f.limit ?? "", f.spent, f.left ?? "", f.recovery.salary, f.netCost];
+    if (rows.length === 0) lines.push([...base, "", "", "", "", "", "", "Never issued", "", "", "", "", "", "", "", "", "", ""]);
     rows.forEach((r) => lines.push([
       ...base, r.employeeName || "", r.employeeId || "", r.trip ? tripTitle(r.trip) : "", r.assignedFrom || "", r.assignedTo || "",
-      r.expectedReturnDate || "", issueState(r).label, r.spendLimit ?? "", issueSpent(r), issueLines(r),
+      r.expectedReturnDate || "", issueState(r).label, r.spendLimit ?? "", issueSpent(r),
+      ...(() => { const x = issueRecovery(r); return [x.overBy, x.salary, x.waived, x.repaid, x.withPayroll, Math.max(0, x.owed - x.withPayroll)]; })(),
+      issueLines(r),
       (r.usage || []).map((u) => `${u.reportNumber || "Report"}${u.title ? ` ${u.title}` : ""}: ${u.amount}`).join("; "),
     ]));
   });
@@ -2200,6 +2257,7 @@ function CardsReport({ cards, histories, actionsFor, onViewSpend, scopeLabel }) 
   const sum = (k) => figures.reduce((s, f) => s + (f[k] != null ? Number(f[k]) : 0), 0);
   const totalLimit = sum("limit");
   const totalSpent = sum("spent");
+  const totalSalary = figures.reduce((s, f) => s + f.recovery.salary, 0);
   const held = cards.filter((c) => c.currentHolder).length;
   const [expanded, setExpanded] = useState(() => new Set());
   const allOpen = cards.length > 0 && cards.every((c) => expanded.has(c.cardId));
@@ -2214,7 +2272,8 @@ function CardsReport({ cards, histories, actionsFor, onViewSpend, scopeLabel }) 
       <div className="grid grid-cols-2 divide-x divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-gray-50/50 sm:grid-cols-3 lg:grid-cols-5 lg:divide-y-0" data-report-totals>
         <SummaryFigure label="Cards" value={cards.length} sub={held > 0 ? `${held} assigned · ${cards.length - held} free` : "All free, with Finance"} />
         <SummaryFigure label="Total limit" value={formatAmount(totalLimit, cur)} />
-        <SummaryFigure label="Total spent" value={histories ? formatAmount(totalSpent, cur) : "…"} tone="text-indigo-800" />
+        <SummaryFigure label="Total spent" value={histories ? formatAmount(totalSpent, cur) : "…"} tone="text-indigo-800"
+          sub={histories && totalSalary > 0 ? `${formatAmount(totalSalary, cur)} recovered from salary` : undefined} />
         <SummaryFigure label="Limit left" value={histories ? formatAmount(totalLimit - totalSpent, cur) : "…"}
           tone={totalLimit - totalSpent < 0 ? "text-red-700" : "text-emerald-700"} />
         <SummaryFigure label="Used" value={histories && totalLimit > 0 ? `${((totalSpent / totalLimit) * 100).toFixed(totalSpent > 0 && totalSpent / totalLimit < 0.01 ? 2 : 0)}%` : "—"}
@@ -2225,7 +2284,7 @@ function CardsReport({ cards, histories, actionsFor, onViewSpend, scopeLabel }) 
         <div className="flex flex-col gap-2 border-b border-gray-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-sm font-bold text-[#0a174e]">Corporate cards report · {scopeLabel}</h2>
-            <p className="text-xs text-gray-500">As on {formatCardDate(todayIso())}. Open a card for its budget, who used how much, and every issue.</p>
+            <p className="text-xs text-gray-500">As on {formatCardDate(todayIso())}. Open a card for its credit limit, utilisation by cardholder, and every issue.</p>
           </div>
           <div className="flex items-center gap-2">
             <button type="button" onClick={() => setExpanded(allOpen ? new Set() : new Set(cards.map((c) => c.cardId)))}
@@ -2316,7 +2375,24 @@ function ReportCardRow({ card, rows, figures: f, actions, open, onToggle, onView
         <td className={`${myTd} whitespace-nowrap text-right align-middle tabular-nums font-semibold text-gray-800`}>
           {f.limit != null ? formatAmount(f.limit, card.currencyCode || f.currency) : <span className="font-normal text-gray-400">Not set</span>}
         </td>
-        <td className={`${myTd} whitespace-nowrap text-right align-middle tabular-nums font-semibold text-indigo-800`}>{rows ? formatAmount(f.spent, f.currency) : "…"}</td>
+        <td className={`${myTd} text-right align-middle tabular-nums`}>
+          <p className="whitespace-nowrap font-semibold text-indigo-800">{rows ? formatAmount(f.spent, f.currency) : "…"}</p>
+          {rows && f.recovery.salary > 0 && (
+            <p className="whitespace-nowrap text-[11px] font-medium text-emerald-700" title="Spend above the cardholder's limit, recovered through payroll">
+              − {formatAmount(f.recovery.salary, f.currency)} salary deduction
+            </p>
+          )}
+          {rows && f.recovery.withPayroll > 0 && (
+            <p className="whitespace-nowrap text-[11px] font-medium text-amber-700" title="Salary deduction sent to Payroll; counted as recovered once Payroll's result is recorded">
+              − {formatAmount(f.recovery.withPayroll, f.currency)} salary deduction · awaiting Payroll
+            </p>
+          )}
+          {rows && f.recovery.owed - f.recovery.withPayroll > 0 && (
+            <p className="whitespace-nowrap text-[11px] font-medium text-red-700" title="Spend above the cardholder's limit, not recovered yet">
+              {formatAmount(f.recovery.owed - f.recovery.withPayroll, f.currency)} to recover
+            </p>
+          )}
+        </td>
         <td className={`${myTd} whitespace-nowrap text-right align-middle tabular-nums font-semibold ${f.left != null && f.left < 0 ? "text-red-700" : "text-emerald-700"}`}>
           {f.left != null && rows ? formatAmount(f.left, f.currency) : "—"}
         </td>
@@ -2367,7 +2443,16 @@ function ReportCardRow({ card, rows, figures: f, actions, open, onToggle, onView
 }
 
 /** Under a card: every issue - who held it, when, their spending limit, what they spent on what (expand for each line). */
+/** Where a trip opens for Finance: a cash advance's settlement, or the Finance queue searched for the expense report. */
+const tripLinkPath = (trip) => {
+  if (!trip || trip.removed || !trip.id) return null;
+  if (trip.type === "CASH_ADVANCE") return `/expense-management/cash-advance/settlement/${trip.id}`;
+  if (trip.type === "EXPENSE_REPORT") return `/expense-management/finance?q=${encodeURIComponent(trip.reference || trip.title || "")}`;
+  return null;
+};
+
 function IssueHistory({ card, rows, figures: f, onViewSpend }) {
+  const navigate = useNavigate();
   const [open, setOpen] = useState(() => new Set());
   const toggle = (id) => setOpen((prev) => {
     const next = new Set(prev);
@@ -2397,7 +2482,9 @@ function IssueHistory({ card, rows, figures: f, onViewSpend }) {
           {rows.map((r) => {
             const spent = issueSpent(r);
             const st = issueState(r);
-            const over = r.spendLimit != null && spent > Number(r.spendLimit);
+            const rec = issueRecovery(r);
+            // Red only while the excess is not settled; a recovered or waived excess is shown, not alarmed.
+            const over = rec.overBy > 0 && (!rec.tracked || rec.owed > 0);
             const expanded = open.has(r.assignmentId);
             const cur = (r.usage || []).find((u) => u.currencyCode)?.currencyCode || f.currency;
             return (
@@ -2411,7 +2498,15 @@ function IssueHistory({ card, rows, figures: f, onViewSpend }) {
                   </td>
                   <td className={myTd}><EmployeeCell name={r.employeeName} id={r.employeeId} /></td>
                   <td className={`${myTd} max-w-[200px]`}>
-                    {r.trip ? <p className="truncate text-indigo-700" title={tripTitle(r.trip)}>{tripTitle(r.trip)}</p> : <span className="text-gray-400">Not linked</span>}
+                    {r.trip ? (
+                      tripLinkPath(r.trip) ? (
+                        <button type="button" onClick={() => navigate(tripLinkPath(r.trip))}
+                          title={r.trip.type === "CASH_ADVANCE" ? `Open the settlement of ${tripTitle(r.trip)}` : `Open ${tripTitle(r.trip)} in Finance`}
+                          className="block max-w-full truncate text-left text-indigo-700 hover:underline focus:outline-none focus-visible:underline">
+                          {tripTitle(r.trip)}
+                        </button>
+                      ) : <p className="truncate text-indigo-700" title={tripTitle(r.trip)}>{tripTitle(r.trip)}</p>
+                    ) : <span className="text-gray-400">Not linked</span>}
                   </td>
                   <td className={`${myTd} whitespace-nowrap text-gray-700`}>{formatCardDate(r.assignedFrom)}</td>
                   <td className={`${myTd} whitespace-nowrap text-gray-700`}>
@@ -2423,7 +2518,8 @@ function IssueHistory({ card, rows, figures: f, onViewSpend }) {
                   </td>
                   <td className={`${myTd} whitespace-nowrap text-right tabular-nums`}>
                     <p className={`font-semibold ${over ? "text-red-700" : "text-gray-800"}`}>{formatAmount(spent, cur)}</p>
-                    <p className="text-[11px] text-gray-400">{issueLines(r)} expense{issueLines(r) === 1 ? "" : "s"}{over ? " · over limit" : ""}</p>
+                    <p className="text-[11px] text-gray-400">{issueLines(r)} expense{issueLines(r) === 1 ? "" : "s"}</p>
+                    <RecoveryNote rec={rec} cur={cur} className="max-w-[220px] whitespace-normal" />
                   </td>
                   <td className={`${myTd} max-w-[240px] text-xs text-gray-600`}>
                     {(r.usage || []).length === 0 ? <span className="text-gray-400">Nothing charged</span> : (
@@ -4258,14 +4354,14 @@ function AssignmentHistory({ card, version }) {
               </button>
             ))}
           </div>
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
+          <div className="flex flex-wrap items-center gap-2">
             <input
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search cardholder, ID, trip or notes..."
               aria-label="Search issuance history"
-              className={`${inputCls} w-full sm:w-64`}
+              className={`${inputCls} min-w-[200px] flex-1`}
             />
             <label className="flex items-center gap-1.5 text-[11px] text-gray-500">
               From
@@ -4286,83 +4382,9 @@ function AssignmentHistory({ card, version }) {
         {filtered.length === 0 ? (
           <p className="py-6 text-center text-xs text-gray-500">No issuances match these filters.</p>
         ) : (
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-xs">
-            <thead className="text-left text-[10px] font-semibold uppercase tracking-wide text-gray-500">
-              <tr className="border-b border-gray-100">
-                <th className="px-2 py-1.5">Cardholder</th>
-                <th className="px-2 py-1.5">Trip</th>
-                <th className="px-2 py-1.5">Issued on</th>
-                <th className="px-2 py-1.5">Returned on</th>
-                <th className="px-2 py-1.5 text-right">Days</th>
-                <th className="px-2 py-1.5">Issued by</th>
-                <th className="px-2 py-1.5">Return recorded by</th>
-                <th className="px-2 py-1.5">Notes</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {pageRows.map((r) => (
-                <React.Fragment key={r.assignmentId}>
-                <tr className="align-top">
-                  <td className="px-2 py-2">
-                    <p className="font-semibold text-gray-800">{r.employeeName || r.employeeId}</p>
-                    <p className="text-[11px] text-gray-400">{r.employeeId}</p>
-                  </td>
-                  <td className="max-w-[220px] px-2 py-2">
-                    {r.trip ? (
-                      <>
-                        <p className={`truncate ${r.trip.removed ? "text-gray-400" : "font-medium text-indigo-700"}`} title={tripTitle(r.trip)}>{tripTitle(r.trip)}</p>
-                        <p className="text-[11px] text-gray-400">
-                          {TRIP_TYPE_LABELS[r.trip.type]}{tripDates(r.trip) ? ` · ${tripDates(r.trip)}` : ""}
-                        </p>
-                        {r.trip.type === "UPCOMING_TRIP" && (
-                          <p className="text-[11px] text-amber-700">Requested trip · no advance or report linked</p>
-                        )}
-                      </>
-                    ) : (
-                      <span className="text-gray-400">Not linked</span>
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap px-2 py-2 text-gray-700">{formatCardDate(r.assignedFrom)}</td>
-                  <td className="whitespace-nowrap px-2 py-2">
-                    {r.current || !r.assignedTo ? (
-                      <span className={`${pillClass} bg-emerald-50 text-emerald-700 ring-emerald-600/20`}>Currently issued</span>
-                    ) : (
-                      <span className="text-gray-700">{formatCardDate(r.assignedTo)}</span>
-                    )}
-                    {r.expectedReturnDate && (
-                      <p className={`mt-0.5 text-[11px] ${r.overdue ? "font-semibold text-red-600" : "text-gray-400"}`}>
-                        {r.overdue ? "Overdue, return was by " : "Return by "}{formatCardDate(r.expectedReturnDate)}
-                      </p>
-                    )}
-                    {r.spendLimit != null && (() => {
-                      const status = limitStatus({ spendLimit: r.spendLimit, spent: r.spent });
-                      return (
-                        <p className={`mt-0.5 text-[11px] ${status.isOver ? "font-semibold text-red-600" : "text-gray-500"}`} title={status.text}>
-                          Limit {formatCardMoney(r.spendLimit)}{status.isOver ? ` · over by ${formatCardMoney(status.over)}` : ` · ${formatCardMoney(status.left)} left`}
-                        </p>
-                      );
-                    })()}
-                  </td>
-                  <td className="px-2 py-2 text-right tabular-nums text-gray-700">{daysHeld(r.assignedFrom, r.assignedTo) ?? "—"}</td>
-                  <td className="px-2 py-2 text-gray-700">{r.assignedBy || "—"}</td>
-                  <td className="px-2 py-2 text-gray-700">{r.unassignedBy || "—"}</td>
-                  <td className="max-w-[260px] px-2 py-2 text-gray-600">
-                    {r.notes && <p><span className="text-gray-400">Issue:</span> {r.notes}</p>}
-                    {r.unassignReason && <p><span className="text-gray-400">Return:</span> {r.unassignReason}</p>}
-                    {!r.notes && !r.unassignReason && "—"}
-                  </td>
-                </tr>
-                <tr>
-                  <td colSpan={8} className="px-2 pb-3 pt-0">
-                    <CardUsage usage={r.usage} />
-                  </td>
-                </tr>
-                </React.Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="space-y-3">
+          {pageRows.map((r) => <IssuanceCard key={r.assignmentId} r={r} />)}
+        </ul>
         )}
 
         {filtered.length > 0 && (
@@ -4405,6 +4427,97 @@ function AssignmentHistory({ card, version }) {
         </>
       )}
     </div>
+  );
+}
+
+/** A label and value in an issuance card. */
+function IssuanceFact({ label, children, className = "" }) {
+  return (
+    <div className={`min-w-0 ${className}`}>
+      <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">{label}</p>
+      <div className="mt-0.5 text-xs text-gray-800">{children}</div>
+    </div>
+  );
+}
+
+/** One issuance of a card: who held it, for which trip, the dates, the limit and where it was charged. */
+function IssuanceCard({ r }) {
+  const held = r.current || !r.assignedTo;
+  const late = !held && !!r.expectedReturnDate && r.assignedTo > r.expectedReturnDate;
+  const days = daysHeld(r.assignedFrom, r.assignedTo);
+  // The note written automatically when a card request is assigned only repeats the request number and the trip.
+  const issueNote = r.notes && !/^Card request:/i.test(r.notes.trim()) ? r.notes : null;
+  const limit = r.spendLimit != null ? limitStatus({ spendLimit: r.spendLimit, spent: r.spent }) : null;
+  const statusPill = held
+    ? r.overdue
+      ? { text: "Overdue", cls: "bg-red-50 text-red-700 ring-red-600/20" }
+      : { text: "Currently issued", cls: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" }
+    : late
+      ? { text: "Returned late", cls: "bg-amber-50 text-amber-800 ring-amber-600/20" }
+      : { text: "Returned", cls: "bg-gray-100 text-gray-700 ring-gray-500/20" };
+
+  return (
+    <li className="rounded-lg border border-gray-200 bg-white">
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-gray-100 px-3 py-2.5">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-gray-900">
+            {r.employeeName || "Cardholder"}
+          </p>
+          {r.trip ? (
+            <p className="mt-0.5 text-xs">
+              <span className={r.trip.removed ? "text-gray-400" : "font-medium text-indigo-700"}>{tripTitle(r.trip)}</span>
+              <span className="text-gray-400">
+                {" "}· {TRIP_TYPE_LABELS[r.trip.type]}{tripDates(r.trip) ? ` · ${tripDates(r.trip)}` : ""}
+              </span>
+            </p>
+          ) : (
+            <p className="mt-0.5 text-xs text-gray-400">No trip linked</p>
+          )}
+          {r.trip?.type === "UPCOMING_TRIP" && (
+            <p className="text-[11px] text-amber-700">Requested trip · no advance or report linked</p>
+          )}
+        </div>
+        <span className={`${pillClass} ${statusPill.cls}`}>{statusPill.text}</span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-x-4 gap-y-3 px-3 py-3 sm:grid-cols-4">
+        <IssuanceFact label="Issued on">
+          {formatCardDate(r.assignedFrom)}
+        </IssuanceFact>
+        <IssuanceFact label="Returned on">
+          {held ? <span className="text-gray-400">Not yet</span> : formatCardDate(r.assignedTo)}
+        </IssuanceFact>
+        <IssuanceFact label="Return by">
+          <span className={r.overdue ? "font-semibold text-red-600" : late ? "font-semibold text-amber-700" : ""}>
+            {r.expectedReturnDate ? formatCardDate(r.expectedReturnDate) : "—"}
+          </span>
+        </IssuanceFact>
+        <IssuanceFact label="Days held">{days == null ? "—" : `${days} day${days === 1 ? "" : "s"}`}</IssuanceFact>
+      </div>
+
+      {limit && (
+        <div className={`mx-3 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-xs ${limit.isOver ? "bg-red-50 text-red-700" : "bg-gray-50 text-gray-700"}`}>
+          <span>
+            Limit <b>{formatCardMoney(r.spendLimit)}</b>
+            {r.spent != null && <> · spent <b>{formatCardMoney(r.spent)}</b></>}
+          </span>
+          <span className="font-semibold">
+            {limit.isOver ? `Over by ${formatCardMoney(limit.over)}` : `${formatCardMoney(limit.left)} left`}
+          </span>
+        </div>
+      )}
+
+      {(issueNote || r.unassignReason) && (
+        <div className="mx-3 mb-3 space-y-0.5 text-xs text-gray-600">
+          {issueNote && <p><span className="text-gray-400">Issue note:</span> {issueNote}</p>}
+          {r.unassignReason && <p><span className="text-gray-400">Return note:</span> {r.unassignReason}</p>}
+        </div>
+      )}
+
+      <div className="px-3 pb-3">
+        <CardUsage usage={r.usage} />
+      </div>
+    </li>
   );
 }
 

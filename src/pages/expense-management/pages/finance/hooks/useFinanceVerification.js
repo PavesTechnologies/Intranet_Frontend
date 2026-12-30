@@ -20,6 +20,10 @@ export const useFinanceQueue = (page = 0, size = 20, { enabled = true } = {}) =>
     staleTime: 30_000,
     gcTime: 5 * 60_000,
     retry: 2,
+    // Any Finance user can verify a report, and only the one who did gets a push: reload on opening and every
+    // minute so a report another Finance user already verified does not stay listed with Verify / Reject.
+    refetchOnMount: "always",
+    refetchInterval: 60_000,
   });
 
 /** ApprovalStatusResponse */

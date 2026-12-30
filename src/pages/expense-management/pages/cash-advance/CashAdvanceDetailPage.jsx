@@ -19,6 +19,7 @@ import DecisionNotice from "@/pages/expense-management/pages/cash-advance/compon
 import { openLinkedReports } from "@/pages/expense-management/pages/cash-advance/settlementFigures";
 import AdvanceMoneySummary from "@/pages/expense-management/pages/cash-advance/components/AdvanceMoneySummary";
 import { figuresForAdvance, isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
+import { cardFigures } from "@/pages/expense-management/pages/cash-advance/cardSettlement";
 import MyDeductionSchedule from "@/pages/expense-management/pages/cash-advance/components/MyDeductionSchedule";
 import { canApproveAdvance } from "@/pages/expense-management/approval-engine/components/CashAdvanceApprovalsList";
 import {
@@ -192,7 +193,20 @@ export default function CashAdvanceDetailPage() {
   // Settlement figures: prefer the settlement endpoint, fall back to the advance itself
   const verifiedExpenses = settlement?.totalAdjustedAmount ?? advance.verifiedExpenseAmount ?? 0;
   const outstanding = settlement?.outstandingBalance ?? advance.outstandingBalance ?? 0;
-  const closedWithBalance = status === "CLOSED" && Number(outstanding) > 0;
+  // A company card request: no cash was paid, so it is settled on its card spend above the limit, not a cash balance.
+  const isCardRequest = String(advance.requestType || "").toUpperCase() === "CORPORATE_CARD";
+  const cardMoney = isCardRequest ? cardFigures(advance, utilization) : null;
+  const closedWithBalance = status === "CLOSED" && Number(isCardRequest ? cardMoney.outstanding : outstanding) > 0;
+  // Where a card trip really is: the card's status stays CARD_ISSUED while its expense report moves on, so the stage is
+  // read from the linked report and the amount still to recover.
+  const stepperStatus = (() => {
+    if (!isCardRequest || ["CLOSED", "SETTLED", "REJECTED", "CANCELLED"].includes(status)) return advance.status;
+    const reports = utilization?.linkedReports || [];
+    if (reports.length === 0) return advance.status;
+    if (reports.some((r) => String(r.reportStatus).toUpperCase() === "DRAFT")) return "RECONCILIATION_PENDING";
+    if (cardMoney.inApproval > 0) return "UNDER_REVIEW";
+    return cardMoney.outstanding > 0 ? "SETTLEMENT_PENDING" : advance.status;
+  })();
 
   // Statuses in which the backend accepts a repayment (matches CashAdvanceServiceImpl.repay)
   const repayableStatuses = [
@@ -281,7 +295,7 @@ export default function CashAdvanceDetailPage() {
 
           {/* 7-Stage Workflow Lifecycle Stepper */}
           <CashAdvanceWorkflowStepper
-            currentStatus={advance.status}
+            currentStatus={stepperStatus}
             paidOut={isPaidOut(advance)}
             linkedExpenseReport={advance.linkedExpenseReport}
           />
@@ -310,7 +324,7 @@ export default function CashAdvanceDetailPage() {
                 </p>
               )}
 
-              {!utilization.balanceConsistent && (
+              {!utilization.balanceConsistent && !isCardRequest && (
                 <p className="text-xs font-semibold text-rose-700">
                   Stored outstanding balance does not match the ledger. Check the adjustments and repayments before closing.
                 </p>
@@ -373,7 +387,15 @@ export default function CashAdvanceDetailPage() {
           )}
 
           {/* Stage 6 Adjustment Card */}
-          {["DISBURSED", "EXPENSE_SUBMITTED", "EXPENSE_VERIFIED", "PARTIALLY_ADJUSTED", "ADJUSTED", "SETTLED", "SETTLEMENT_PENDING", "CLOSED"].includes(status) && (
+          {isCardRequest && utilization && (
+            <CashAdvanceAdjustmentCard
+              card={cardMoney}
+              currencyCode={currencyCode}
+              status={advance.status}
+            />
+          )}
+
+          {!isCardRequest && ["DISBURSED", "EXPENSE_SUBMITTED", "EXPENSE_VERIFIED", "PARTIALLY_ADJUSTED", "ADJUSTED", "SETTLED", "SETTLEMENT_PENDING", "CLOSED"].includes(status) && (
             <CashAdvanceAdjustmentCard
               advanceAmount={advance.amount}
               verifiedExpenseAmount={verifiedExpenses}
@@ -387,7 +409,7 @@ export default function CashAdvanceDetailPage() {
             />
           )}
 
-          {isSettlementView && settlement && (
+          {isSettlementView && settlement && !isCardRequest && (
             <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
               <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-[#0a174e]">Transaction history</h4>
               <MoneyMovements
@@ -408,7 +430,23 @@ export default function CashAdvanceDetailPage() {
             <MyDeductionSchedule advanceId={advance.advanceId || advance.id || advanceId} />
           )}
 
-          {canRepay && (
+          {isSettlementView && isCardRequest && canRecordRepayment && status !== "CLOSED" && cardMoney.outstanding > 0 && (
+            <SettleBalancePanel
+              advanceId={advance.advanceId || advance.id || advanceId}
+              advanceNumber={formatAdvanceNumber(advance)}
+              outstanding={cardMoney.outstanding}
+              settleable={utilization?.settleableAmount}
+              currencyCode={currencyCode}
+              onSettled={() => {
+                fetchAdvance();
+                carryLock.reload();
+              }}
+              linkedReports={utilization?.linkedReports}
+              card={cardMoney}
+            />
+          )}
+
+          {canRepay && !isCardRequest && (
             <SettleBalancePanel
               advanceId={advance.advanceId || advance.id || advanceId}
               advanceNumber={formatAdvanceNumber(advance)}

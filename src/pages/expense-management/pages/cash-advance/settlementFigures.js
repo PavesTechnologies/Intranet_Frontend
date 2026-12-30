@@ -106,6 +106,9 @@ export function settlementTotals(figuresList) {
     awaitingDisbursement: sum("awaitingDisbursement"),
     awaitingCount: figuresList.filter((f) => num(f.awaitingDisbursement) > 0).length,
     disbursed: sum("disbursed"),
+    // Disbursed by company card (no cash paid, nothing owed back in cash), and on how many advances.
+    onCard: sum("onCard"),
+    onCardCount: figuresList.filter((f) => num(f.onCard) > 0).length,
     carriedIn: sum("carriedIn"),
     owed: sum("owed"),
     // Used = expenses on approved reports set against the advances (the dashboard's "Used on bills"). Expenses on

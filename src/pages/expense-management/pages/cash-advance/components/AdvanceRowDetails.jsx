@@ -156,7 +156,7 @@ export function MoneyFlowSteps({ advance, figures: f, loading = false, title = "
                   : "By Finance"
             }
           />
-          <Step label="Disbursed" value={later(f.disbursed)} muted={!f.paidOut} tone="indigo" note={f.paidOut ? "Amount disbursed" : "Pending disbursement"} />
+          <Step label="Disbursed" value={later(f.disbursed)} muted={!f.paidOut} tone="indigo" note={f.paidOut ? "Amount disbursed" : f.cardDisbursed ? `On company card${f.card?.maskedNumber ? ` ${f.card.maskedNumber}` : ""}` : "Pending disbursement"} />
           <Step
             label="Outstanding"
             value={later(f.owed)}

@@ -61,6 +61,10 @@ export const approvalWorkflowApi = {
       withBase()
     ),
 
+  // Owner only, while the report is not yet decided: change the reason for the extra company card spend.
+  updateOverLimitReason: (reportId, overLimitReason) =>
+    api.put(`/xms/approvals/${reportId}/over-limit-reason`, { overLimitReason }, withBase()),
+
   recall: (reportId) => api.post(`/xms/approvals/${reportId}/recall`, {}, withBase()),
 
   cancel: (reportId) => api.post(`/xms/approvals/${reportId}/cancel`, {}, withBase()),
