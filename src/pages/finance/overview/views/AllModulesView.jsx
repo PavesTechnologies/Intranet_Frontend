@@ -94,10 +94,18 @@ export default function AllModulesView({ model, ctx }) {
     }),
     kpi(["ap"], {
       title: "Total Payables",
-      value: formatInrCompact(o.totalPayables),
+      // What actually left the business for vendors in the selected period,
+      // not the closing balance: the balance is a single moment and reads as
+      // zero whenever payables happen to be settled, which tells nobody what
+      // the period cost. The balance is still on the card, in the footnote.
+      value: formatInrCompact(o.vendorPayments),
       icon: FileText,
       accent: MODULE_COLORS.ap,
-      change: compare(model, o.totalPayables, p.totalPayables, { goodWhenUp: false }),
+      // Like for like against the same figure one period back - last month on
+      // Monthly, last financial year on Yearly - because overallPrev is built
+      // from the comparison period each service was asked for.
+      change: compare(model, o.vendorPayments, p.vendorPayments, { goodWhenUp: false }),
+      footnote: `${formatInrCompact(o.totalPayables)} still outstanding`,
       onClick: moduleOpener("ap"),
       actionLabel: "Open Accounts Payable dashboard",
     }),

@@ -120,6 +120,22 @@ describe("FinancialOverview", () => {
     }
   });
 
+  it("Total Payables shows what was paid in the period, with the balance beneath it", async () => {
+    await renderAt();
+    const card = kpi("Total Payables");
+    // The closing balance alone reads as zero whenever payables are settled,
+    // which says nothing about what the period cost - so the headline is the
+    // money that actually went out (paid 36,00,000), and the balance
+    // (7,000,000 outstanding) keeps its place in the footnote.
+    expect(card).toHaveTextContent("\u20b936L");
+    expect(card).toHaveTextContent("\u20b970L still outstanding");
+    // Compared like for like against the same figure one period back - last
+    // month on Monthly, last financial year on Yearly - never against the
+    // balance: 36,00,000 paid vs 28,80,000 is +25%.
+    expect(card).toHaveTextContent("25.0%increase");
+    expect(card).toHaveTextContent("vs \u20b928.8L");
+  });
+
   it("no longer shows per-module dashboard tabs", async () => {
     await renderAt("/finance/overview?module=ar");
     expect(screen.queryByRole("tab", { name: "Accounts Receivable" })).not.toBeInTheDocument();

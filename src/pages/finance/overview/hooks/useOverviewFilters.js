@@ -6,6 +6,7 @@ import {
   DEFAULT_GRANULARITY,
   GRANULARITIES,
   PERIODS,
+  addDays,
   findPeriod,
   previousRange,
   maxIso,
@@ -18,6 +19,17 @@ const GRANULARITY_KEYS = GRANULARITIES.map((g) => g.key);
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 const describeRange = (r) => `${formatShortDate(r.start)} – ${formatShortDate(r.end)}`;
+
+/**
+ * Longest custom range the page may ask for, in days.
+ *
+ * The three services that feed this dashboard each cap what one request may
+ * cover - AP and Expenses at 366 days, AR at 1100 - and every figure on the
+ * page needs all three, so the tightest cap governs. Asking for more returns a
+ * 422 from AP and Expenses and leaves the page with nothing to show, so the
+ * span is clamped here instead of being sent and rejected.
+ */
+export const MAX_CUSTOM_RANGE_DAYS = 366;
 
 /**
  * Dashboard filter state, kept in the URL query string so a filtered view
@@ -36,8 +48,12 @@ export function useOverviewFilters() {
     if (granularity === "custom") {
       const from = ISO.test(params.get("from") ?? "") ? params.get("from") : findPeriod("month", null).start;
       const to = ISO.test(params.get("to") ?? "") ? params.get("to") : AS_OF;
-      const start = minIso(maxIso(from, SELECTABLE_START), AS_OF);
-      const end = maxIso(minIso(to, AS_OF), start);
+      const clamped = minIso(maxIso(from, SELECTABLE_START), AS_OF);
+      const end = maxIso(minIso(to, AS_OF), clamped);
+      // Keep the end the user picked and pull the start forward, so a range
+      // that is too long still shows the most recent part of what they asked
+      // for rather than failing outright.
+      const start = maxIso(clamped, addDays(end, -(MAX_CUSTOM_RANGE_DAYS - 1)));
       range = { start, end };
       periodLabel = describeRange(range);
     } else {
