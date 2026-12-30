@@ -229,13 +229,13 @@ describe("Corporate Cards: card lists", () => {
     await user.click(within(row).getByRole("button", { name: "Open pool" }));
     const details = document.querySelector("[data-card-details]");
     expect(details.textContent).toMatch(/pool.*•••• 2222.*Bank.*sbi.*Card limit.*INR 20,000\.00.*Finance \(free\)/);
-    const budget = screen.getByRole("region", { name: "pool budget by cardholder" });
+    const budget = screen.getByRole("region", { name: "pool utilisation by cardholder" });
     const users = within(budget).getAllByRole("row");
     expect(users[1].textContent).toMatch(/Sindhu Yanala.*INR 3,500\.00.*18%/); // biggest user first, share of 20,000
     expect(users[2].textContent).toMatch(/Ajay.*INR 1,500\.00.*8%/);
-    expect(users[3].textContent).toMatch(/Total used.*INR 5,000\.00.*INR 15,000\.00 left/);
+    expect(users[3].textContent).toMatch(/Total utilised.*INR 5,000\.00.*INR 15,000\.00 available/);
     const issues = screen.getByRole("region", { name: "pool issues" });
     expect(within(issues).getAllByRole("row")).toHaveLength(4); // header + 2 issues + total
-    expect(within(issues).getByText(/over limit/)).toBeTruthy(); // Sindhu: 3,500 of 3,000
+    expect(within(issues).getByText(/Over limit by INR 500\.00/)).toBeTruthy(); // Sindhu: 3,500 of 3,000
   });
 });

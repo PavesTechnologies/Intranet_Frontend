@@ -1,5 +1,6 @@
+import { isCardDisbursed } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 import React, { useState, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
@@ -14,7 +15,6 @@ import {
   Layers,
   CheckCircle2,
   XCircle,
-  CreditCard,
   UserCheck,
 } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
@@ -23,6 +23,7 @@ import LoadingSpinner from "@/components/LoadingSpinner";
 import { useFinanceQueue, useFinanceHistory } from "./hooks/useFinanceVerification";
 import { useEmployeeDirectory } from "../../approval-engine/hooks/useEmployeeDirectory";
 import FinanceReviewPanel from "./components/FinanceReviewPanel";
+import { useApprovalLiveSync } from "../../approval-engine/hooks/useApprovalLiveSync";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
 import PolicyEmptyState from "../../components/policy/common/PolicyEmptyState";
 import { DEFAULT_PAGE_SIZE } from "@/pages/expense-management/components/common/pagination";
@@ -55,7 +56,6 @@ const EMPTY_TEXT = {
   ALL: ["Nothing to show yet.", "Reports and cash advances at every stage appear here, newest first."],
   PENDING: ["Nothing to verify right now.", "Expense reports reach Finance after the manager approves them."],
   ADVANCES: ["No cash advances waiting.", "Cash advances reach Finance after the manager approves them."],
-  CARDS: ["No card requests waiting.", "Company card requests reach Finance after the manager approves them. Assign a card or decline with a reason."],
   SENT_BACK: ["No open queries.", "Reports you send back to an employee for correction appear here until they resubmit."],
   VERIFIED: ["Nothing verified yet.", "Reports you verify appear here, with whether AP has paid the employee."],
 };
@@ -65,6 +65,7 @@ const TYPE_FILTER_OPTIONS = [
   { label: "All types", value: "" },
   { label: "Expense", value: "EXPENSE" },
   { label: "Advance settlement", value: "SETTLEMENT" },
+  { label: "Corporate card", value: "CARD_SETTLEMENT" },
   { label: "Cash advance", value: "ADVANCE" },
   { label: "Supplementary claim", value: "SUPPLEMENTARY" },
   { label: "Card request", value: "CARD_REQUEST" },
@@ -109,17 +110,15 @@ const dedupeReports = (items) => {
 
 /**
  * Stage chips: each one counts the rows whose Status badge it names, so the chips add up to All.
- * The three "Needs you" chips are the rows waiting on Finance (Pending finance), split by what Finance does with them.
+ * The two "Needs you" chips are the rows waiting on Finance (Pending finance), split by what Finance does with them.
  * Chips marked `always` show even at 0; the others appear only when some row has that status.
  */
 const STAGES = [
   { key: "ALL", group: "all", label: "All", caption: "Every report, advance, claim and card request", always: true },
-  { key: "PENDING", group: "act", label: "To verify", caption: "Expense reports and supplementary claims waiting on you", always: true,
-    match: (r) => r.statusKey === "PENDING_FINANCE" && (r.kind === "REPORT" || r.kind === "SUPP") },
+  { key: "PENDING", group: "act", label: "To verify", caption: "Expense reports, supplementary claims and card requests waiting on you", always: true,
+    match: (r) => r.statusKey === "PENDING_FINANCE" && r.kind !== "ADVANCE" },
   { key: "ADVANCES", group: "act", label: "Advances", caption: "Cash advances waiting for your approval", always: true,
     match: (r) => r.statusKey === "PENDING_FINANCE" && r.kind === "ADVANCE" },
-  { key: "CARDS", group: "act", label: "Card requests", caption: "Company card requests waiting for a card", always: true,
-    match: (r) => r.statusKey === "PENDING_FINANCE" && r.kind === "CARD" },
   { key: "PENDING_MANAGER", group: "flow", caption: "Back with the manager" },
   { key: "PENDING_COST_CENTER", group: "flow", caption: "Waiting for the cost center owner" },
   { key: "SENT_BACK", group: "flow", label: "Queried", caption: "Returned to the employee for correction", always: true },
@@ -135,7 +134,7 @@ const STAGES = [
   { key: "DRAFT", group: "flow", caption: "Not submitted" },
 ].map((s) => ({ ...s, label: s.label || APPROVAL_STATUS[s.key]?.label || s.key, match: s.match || (s.key === "ALL" ? () => true : (r) => r.statusKey === s.key) }));
 const STAGE_ICON = {
-  ALL: Layers, PENDING: ClipboardCheck, ADVANCES: Wallet, CARDS: CreditCard, SENT_BACK: MessageSquareWarning,
+  ALL: Layers, PENDING: ClipboardCheck, ADVANCES: Wallet, SENT_BACK: MessageSquareWarning,
   AWAITING_PAYMENT: Hourglass, PAID: BadgeCheck, REJECTED: XCircle, CARD_ASSIGNED: UserCheck,
 };
 const STAGE_TEXT = { act: "text-amber-600", flow: "text-indigo-600", done: "text-emerald-600", all: "text-[#0a174e]" };
@@ -146,6 +145,8 @@ const stageFromLink = (tab, payment) => {
   const p = String(payment || "").toUpperCase();
   if (t === "VERIFIED") return p === "PAYMENT_COMPLETED" ? "PAID" : p === "APPROVED_FOR_PAYMENT" ? "AWAITING_PAYMENT" : "APPROVED";
   if (t === "QUERIED") return "SENT_BACK";
+  // Card requests have no tab of their own: they are listed under To verify.
+  if (t === "CARDS") return "PENDING";
   return STAGES.some((s) => s.key === t) ? t : "ALL";
 };
 
@@ -328,7 +329,7 @@ export default function FinancePage() {
   const [searchParams] = useSearchParams();
   // "How it works" (the default) or "Review queue" (the data). A link that opens a stage, payment state, type or the
   // tax filter (the Finance dashboard's cards) opens the data straight away.
-  const deepLinked = ["tab", "payment", "type", "tax"].some((key) => searchParams.get(key));
+  const deepLinked = ["tab", "payment", "type", "tax", "q"].some((key) => searchParams.get(key));
   // A link to a record opens the data, but "How it works" can still be chosen (it is then kept in the URL).
   const [view, setView] = usePageView(deepLinked ? PAGE_VIEWS.DATA : PAGE_VIEWS.GUIDE);
   const showGuide = view === PAGE_VIEWS.GUIDE;
@@ -337,7 +338,8 @@ export default function FinancePage() {
   const [listPage, setListPage] = useState(0);
   const pageSize = DEFAULT_PAGE_SIZE;
   const [reviewingReport, setReviewingReport] = useState(null);
-  const [searchTerm, setSearchTerm] = useState("");
+  // ?q= pre-fills the search (the corporate cards report links a trip's expense report here).
+  const [searchTerm, setSearchTerm] = useState(() => searchParams.get("q") || "");
   // Column filters, the same bar as My Expenses and My Approvals. The cards above choose the stage.
   const EMPTY_COLUMNS = { type: "", status: "", employee: "", tax: "", amount: { min: "", max: "" }, date: { from: "", to: "" } };
   // ?tax=review (the dashboard's "Review now") opens only the reports with lines that need a tax check.
@@ -350,6 +352,9 @@ export default function FinancePage() {
     tax: String(searchParams.get("tax") || "").toLowerCase() === "review" ? "REVIEW" : "",
   }));
 
+  // Live approval pushes refresh the lists, as on My Approvals and the report page.
+  useApprovalLiveSync();
+  const queryClient = useQueryClient();
   // Every stage chip is a filter on one list, so each source is read in one larger page and the list is paged here.
   const pendingQuery = useFinanceQueue(0, ALL_FETCH_SIZE);
   const queriedQuery = useFinanceHistory("QUERIED", 0, ALL_FETCH_SIZE);
@@ -514,8 +519,7 @@ export default function FinancePage() {
   const countFor = (tab) => stageCount[tab] ?? 0;
   const pendingReportCount = stageCount.PENDING;
   const pendingAdvanceCount = stageCount.ADVANCES;
-  const pendingCardCount = stageCount.CARDS;
-  const waitingCount = pendingReportCount + pendingAdvanceCount + pendingCardCount;
+  const waitingCount = pendingReportCount + pendingAdvanceCount;
   const visibleAdvances = advanceList.filter(
     (adv) =>
       (!query ||
@@ -536,7 +540,7 @@ export default function FinancePage() {
   );
   const openSupp = (c) => navigate(`/expense-management/finance/supplementary-claims/${c.claimId}`);
 
-  // Card requests: on All and Card requests - waiting ones first, then those already given a card or declined.
+  // Card requests: on All and To verify - waiting ones first, then those already given a card or declined.
   const visibleCards = [...waitingCardRequests, ...cardRequests.filter((r) => !isCardWaiting(r))].filter(
     (r) =>
       (!query || [r.title, r.employeeId, r.employeeName, r.note, r.assignedCard].some((v) => String(v || "").toLowerCase().includes(query))) &&
@@ -621,14 +625,19 @@ export default function FinancePage() {
       total: (() => {
         const p = payoutOf(adv, null);
         const paidOut = adv.disbursedAmount != null ? Number(adv.disbursedAmount) : null;
-        const parts = [
+        // A company card given for the trip is the disbursement: no cash is left to pay.
+        const onCard = isCardDisbursed(adv);
+        const parts = onCard ? [
+          p.carriedIn > 0 && { key: "carried", label: "Set off from earlier advance", amount: p.carriedIn, dot: "advance" },
+          p.cash > 0 && { key: "paid", label: "Given on company card", amount: p.cash, dot: "paid" },
+        ].filter(Boolean) : [
           p.carriedIn > 0 && { key: "carried", label: "Set off from earlier advance", amount: p.carriedIn, dot: "advance" },
           paidOut != null && paidOut > 0 && { key: "paid", label: "Paid out", amount: paidOut, dot: "paid" },
           (paidOut == null ? p.cash : Math.max(p.cash - paidOut, 0)) > 0 && {
             key: "due", label: "Cash to pay", amount: paidOut == null ? p.cash : Math.max(p.cash - paidOut, 0), dot: "due",
           },
         ].filter(Boolean);
-        const hint = p.carriedIn > 0 || paidOut != null ? <SplitHint parts={parts} label="Where the money goes" total={p.approved} /> : null;
+        const hint = p.carriedIn > 0 || paidOut != null || onCard ? <SplitHint parts={parts} label="Where the money goes" total={p.approved} /> : null;
         return <WithHint hint={hint}>{money(p.approved, adv.currencyCode)}</WithHint>;
       })(),
       // The cash this advance pays: the amount less the manager's set-off (or a balance already carried in).
@@ -778,8 +787,7 @@ export default function FinancePage() {
                 {waitingCount > 0 ? (
                   <>
                     <span className="h-2 w-2 animate-pulse rounded-full bg-amber-300" aria-hidden="true" />
-                    {pendingReportCount} report{pendingReportCount === 1 ? "" : "s"} to verify · {pendingAdvanceCount} advance{pendingAdvanceCount === 1 ? "" : "s"} to approve
-                    {pendingCardCount > 0 && <> · {pendingCardCount} card request{pendingCardCount === 1 ? "" : "s"}</>}
+                    {pendingReportCount} to verify · {pendingAdvanceCount} advance{pendingAdvanceCount === 1 ? "" : "s"} to approve
                   </>
                 ) : (
                   <>
@@ -795,7 +803,7 @@ export default function FinancePage() {
         <HeroQuickActions actions={FINANCE_QUICK_ACTIONS} />
       </section>
 
-      {/* Stage bar: one compact row instead of seven cards. Each stage filters the list below; the caption is its
+      {/* Stage bar: one compact row instead of six cards. Each stage filters the list below; the caption is its
           tooltip. Stages are grouped by who has the next move: Finance, someone else, or nobody. */}
       {(() => {
         const stages = STAGES.filter((st) => st.always || stageCount[st.key] > 0 || st.key === activeTab).map((st) => ({
@@ -943,7 +951,14 @@ export default function FinancePage() {
       {reviewingReport && (
         <FinanceReviewPanel
           isOpen={reviewingReport != null}
-          onClose={() => setReviewingReport(null)}
+          onClose={() => {
+            setReviewingReport(null);
+            // The report may have been verified, queried or decided (here or by another Finance user while the list
+            // was open): reload the lists so a done report no longer shows Verify / Reject.
+            queryClient.invalidateQueries({ queryKey: ["financeQueue"] });
+            queryClient.invalidateQueries({ queryKey: ["financeHistory"] });
+            queryClient.invalidateQueries({ queryKey: ["financePaymentSummary"] });
+          }}
           reportId={reviewingReport.reportId}
           queueItem={reviewingReport}
         />

@@ -27,8 +27,8 @@ import Pagination from "@/components/Pagination/pagination";
 import ConfirmationModal from "@/components/confirmation_modal/ConfirmationModal";
 import { showStatusToast } from "@/components/toastfy/toast";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
-import { isLegacyCardAdvance } from "@/pages/expense-management/api/corporateCardApi";
-import { useAdvanceFigures, isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
+import { formatCardMoney, isLegacyCardAdvance } from "@/pages/expense-management/api/corporateCardApi";
+import { useAdvanceFigures, isPaidOut, isIssuedCardAdvance } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 import { carryForwardRequest } from "@/pages/expense-management/pages/cash-advance/carryForwardRequest";
 import { expenseReportService } from "@/pages/expense-management/api/expenseReportsApi";
 import SplitHint from "@/pages/expense-management/components/common/SplitHint";
@@ -63,10 +63,12 @@ const LINKABLE_EXPENSE_STATUSES = [
 const PAGE_SIZE = 10;
 
 // Only a disbursed advance takes expenses: the status alone (e.g. a wrongly marked OVERDUE) is not enough.
+// A company card request takes them once its card is issued (no cash is paid on it, so nothing is outstanding).
 const canSubmitLinkedExpenses = (adv) =>
-  isPaidOut(adv) &&
-  LINKABLE_EXPENSE_STATUSES.includes((adv.status || "").toUpperCase()) &&
-  Number(adv.outstandingBalance ?? 0) > 0;
+  isIssuedCardAdvance(adv) ||
+  (isPaidOut(adv) &&
+    LINKABLE_EXPENSE_STATUSES.includes((adv.status || "").toUpperCase()) &&
+    Number(adv.outstandingBalance ?? 0) > 0);
 
 /**
  * One row action icon. Every row shows the same icons in the same place; one that does not apply is greyed out and its
@@ -658,8 +660,12 @@ export default function MyAdvancesPage() {
                   const canCancel = isDraft || isSubmitted;
                   const canAddExpenses = canSubmitLinkedExpenses(adv);
                   const addReason = canAddExpenses
-                    ? activeLinkedReport(adv, f.reports) ? "Add expenses to the linked expense report" : "Add expenses for this advance"
-                    : !f.paidOut
+                    ? activeLinkedReport(adv, f.reports)
+                      ? "Add expenses to the linked expense report"
+                      : isIssuedCardAdvance(adv) ? "Add expenses for this company card trip" : "Add expenses for this advance"
+                    : statusUpper === "CARD_REQUESTED"
+                      ? "Available once Finance issues the card"
+                    : !f.paidOut && !f.cardDisbursed
                       ? "Available once the advance is disbursed"
                       : "Nothing left to account for on this advance";
                   const settleBy = getSettlementDueDate(adv);
@@ -687,6 +693,13 @@ export default function MyAdvancesPage() {
                       <td className="py-3 px-3 text-right whitespace-nowrap tabular-nums">
                         {loading ? (
                           <span className="text-gray-300">…</span>
+                        ) : f.cardDisbursed ? (
+                          <div className="text-right" title={f.card?.displayLabel || undefined}>
+                            <p className="text-[12px] font-semibold text-emerald-700">Disbursed · Corporate card</p>
+                            <p className="mt-0.5 text-[11px] text-gray-400">
+                              {f.card?.spendLimit != null ? `Limit ${formatCardMoney(f.card.spendLimit, f.card.limitCurrencyCode || cur)}` : f.card ? "No limit set" : "Card issued"}
+                            </p>
+                          </div>
                         ) : !f.paidOut ? (
                           <span className="text-[11px] text-gray-400" title="Nothing is outstanding until the advance is disbursed">Not disbursed</span>
                         ) : (

@@ -52,11 +52,11 @@ describe("Finance page: company card requests", () => {
       .toBe("/expense-management/corporate-cards?cardRequestFor=5100014&tripType=CARD_REQUEST&tripId=ccr-1");
   });
 
-  it("shows a Card requests tile that lists approved requests with Assign and Decline", async () => {
+  it("lists waiting card requests under To verify, with Assign and Decline", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={["/expense-management/finance?tab=CARDS"]}>
+        <MemoryRouter initialEntries={["/expense-management/finance?tab=PENDING"]}>
           <FinancePage />
         </MemoryRouter>
       </QueryClientProvider>,
@@ -66,7 +66,7 @@ describe("Finance page: company card requests", () => {
     expect(within(row).getByRole("button", { name: /Assign a card to Sindhu Yanala/ })).toBeTruthy();
     // A request already given a card stays listed as Card assigned (the card is on its View page) and can no longer
     // be assigned or declined.
-    // Card requests lists only those waiting for a card; one already given a card is under its own status chip.
+    // To verify lists only those waiting for a card; one already given a card is under its own status chip.
     expect(screen.queryByText("pune visit")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Card assigned/ }));
     const done = (await screen.findByText("pune visit")).closest("tr");
@@ -74,9 +74,25 @@ describe("Finance page: company card requests", () => {
     expect(within(done).queryByText("ttk •••• 4321")).toBeNull();
     expect(within(done).getByRole("button", { name: /Assign a card to/ }).disabled).toBe(true);
 
-    fireEvent.click(screen.getByRole("button", { name: /Card requests/ }));
+    fireEvent.click(screen.getByRole("button", { name: /To verify/ }));
     const waiting = (await screen.findByText("visit to kk")).closest("tr");
     fireEvent.click(within(waiting).getByRole("button", { name: /Decline card request/ }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("has no Card requests tile: waiting card requests are counted and listed under To verify", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/expense-management/finance?tab=PENDING"]}>
+          <FinancePage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const row = (await screen.findByText("visit to kk")).closest("tr");
+    expect(within(row).getByRole("button", { name: /Assign a card to Sindhu Yanala/ })).toBeTruthy();
+    expect(screen.queryByText("pune visit")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Card requests/ })).toBeNull();
+    expect(within(screen.getByRole("button", { name: /To verify/ })).getByText("1")).toBeTruthy();
   });
 });

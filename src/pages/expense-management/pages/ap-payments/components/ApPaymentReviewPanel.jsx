@@ -3,7 +3,7 @@ import { X, Wallet, FileText, Layers, CheckCircle2, ShieldCheck, Calendar, Recei
 import Button from "@/components/Button/Button";
 import StatusBadge from "@/components/status/statusbadge";
 import InvoiceHandoffBadge from "@/pages/expense-management/components/expense-reports/InvoiceHandoffBadge";
-import PolicyStatusBadge from "@/pages/expense-management/components/expense-reports/PolicyStatusBadge";
+import PolicyStatusBadge, { activePolicyWarnings } from "@/pages/expense-management/components/expense-reports/PolicyStatusBadge";
 import LineAllocationDetails from "@/pages/expense-management/components/expense-reports/LineAllocationDetails";
 import ConfirmPaymentModal from "./ConfirmPaymentModal";
 import { showStatusToast } from "@/components/toastfy/toast";
@@ -128,7 +128,7 @@ export default function ApPaymentReviewPanel({ isOpen, onClose, reportId, queueI
   // them and must never be treated as a stand-in for "payable".
   const paymentRoutingStatus = queueItem?.paymentRoutingStatus || report?.paymentRoutingStatus || "NONE";
   const invoiceHandoffStatus = queueItem?.invoiceHandoffStatus || report?.invoiceHandoffStatus;
-  const policyFlagged = lineItems.filter((l) => (l.policyWarnings || []).length > 0).length;
+  const policyFlagged = lineItems.filter((l) => activePolicyWarnings(l.policyWarnings).length > 0).length;
 
   const canComplete = paymentRoutingStatus === "APPROVED_FOR_PAYMENT";
   const isPaid = paymentRoutingStatus === "PAYMENT_COMPLETED";

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
 import { recoveryApi } from "@/pages/expense-management/api/recoveryApi";
-import { figuresForAdvance, isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
+import { figuresForAdvance, hasSettlementFigures } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 import { advanceMovementLines } from "@/pages/expense-management/pages/cash-advance/advanceMovement";
 
 const unwrap = (r) => r?.data?.data ?? r?.data ?? null;
@@ -19,7 +19,7 @@ export function useAdvanceFlow(advanceId, enabled = true) {
     retry: false,
     queryFn: async () => {
       const advance = unwrap(await cashAdvanceApi.getById(advanceId));
-      if (!advance || !isPaidOut(advance)) return { advance, figures: figuresForAdvance(advance, null, 0), lines: null };
+      if (!advance || !hasSettlementFigures(advance)) return { advance, figures: figuresForAdvance(advance, null, 0), lines: null };
       const [utilization, confirmedRecovery, payrollRepayments] = await Promise.all([
         Promise.resolve().then(() => cashAdvanceApi.getUtilization(advanceId)).then(unwrap).catch(() => null),
         Promise.resolve()

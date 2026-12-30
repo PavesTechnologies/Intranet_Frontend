@@ -43,7 +43,8 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useEmployeeDirectory } from "@/pages/expense-management/approval-engine/hooks/useEmployeeDirectory";
 import { settlementTotals } from "@/pages/expense-management/pages/cash-advance/settlementFigures";
-import { useAdvanceFigures, isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
+import { useAdvanceFigures, isPaidOut, isCardDisbursed, isIssuedCardAdvance } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
+import { formatCardMoney } from "@/pages/expense-management/api/corporateCardApi";
 import { reportPath } from "@/pages/expense-management/pages/cash-advance/components/AdvanceRowDetails";
 import PageViewToggle, { PAGE_VIEWS, usePageView } from "@/pages/expense-management/components/page-guide/PageViewToggle";
 import SettlementGuide from "@/pages/expense-management/pages/cash-advance/SettlementGuide";
@@ -102,12 +103,14 @@ const LINKABLE_EXPENSE_STATUSES = [
 // The login token carries the employee id as employee_id; accept the camelCase form too.
 const signedInEmployeeId = (user) => user?.employeeId ?? user?.employee_id ?? "";
 
+// A company card request takes expenses once its card is issued (as on My Advances).
 const canOpenExpenseFor = (adv, user) =>
   Boolean(signedInEmployeeId(user)) &&
   String(adv.employeeId ?? "").trim().toLowerCase() === String(signedInEmployeeId(user)).trim().toLowerCase() &&
-  isPaidOut(adv) &&
-  LINKABLE_EXPENSE_STATUSES.includes((adv.status || "").toUpperCase()) &&
-  Number(adv.outstandingBalance ?? 0) > 0;
+  (isIssuedCardAdvance(adv) ||
+    (isPaidOut(adv) &&
+      LINKABLE_EXPENSE_STATUSES.includes((adv.status || "").toUpperCase()) &&
+      Number(adv.outstandingBalance ?? 0) > 0));
 
 // Status key with spaces and underscores normalised, e.g. "In Progress" and "IN_PROGRESS" are the same status.
 const statusKeyOf = (adv) => String(adv.status || "").trim().toUpperCase().replace(/\s+/g, "_");
@@ -125,8 +128,11 @@ const statusRank = (key) => {
 };
 const isClosedAdvance = (adv) => ["SETTLED", "CLOSED"].includes(statusKeyOf(adv));
 const isOpenAdvance = (adv) => !isClosedAdvance(adv);
-// Disbursed and still open: the employee holds the money and the advance is not settled yet.
-const isDisbursedOpen = (adv) => statusKeyOf(adv) !== "APPROVED" && isOpenAdvance(adv);
+// Disbursed and still open: the employee holds the money (cash, or a company card given for the trip) and the advance
+// is not settled yet.
+const isDisbursedOpen = (adv) => (statusKeyOf(adv) !== "APPROVED" || isCardDisbursed(adv)) && isOpenAdvance(adv);
+// Approved and still waiting for its money: no cash paid and no company card given.
+const isAwaitingDisbursement = (adv) => statusKeyOf(adv) === "APPROVED" && !isCardDisbursed(adv);
 
 /** Advances per page in the Settlement table. */
 const SETTLEMENT_PAGE_SIZE = 10;
@@ -344,7 +350,9 @@ export default function SettlementPage() {
           "SETTLEMENT_PENDING", "SETTLEMENT PENDING", "PARTIALLY_SETTLED", "PARTIALLY_ADJUSTED",
           // Overdue: the employee still holds the money past the settle-by date, the advances Finance most needs here.
           "OVERDUE",
-          "CLOSED", "SETTLED", "ADJUSTED"
+          "CLOSED", "SETTLED", "ADJUSTED",
+          // Company card requests: settled like a cash advance once the card is given (spend above the limit is owed).
+          "CARD_ISSUED"
         ].includes((a.status || "").toUpperCase())
       );
       setAdvances(relevant.length > 0 ? relevant : enrichedAdvances);
@@ -389,6 +397,8 @@ export default function SettlementPage() {
         matchStatus = isDisbursedOpen(adv);
       } else if (statusFilter === "CLOSED") {
         matchStatus = isClosedAdvance(adv);
+      } else if (statusFilter === "APPROVED") {
+        matchStatus = isAwaitingDisbursement(adv);
       } else if (statusFilter !== "ALL") {
         matchStatus = statusKeyOf(adv) === statusFilter;
       }
@@ -598,7 +608,7 @@ export default function SettlementPage() {
     return [
       { label: "Open (needs action)", value: "OPEN" },
       { label: "All Advances (incl. closed)", value: "ALL" },
-      ...(has((a) => statusKeyOf(a) === "APPROVED") ? [{ label: "Approved (Awaiting Disbursement)", value: "APPROVED" }] : []),
+      ...(has(isAwaitingDisbursement) ? [{ label: "Approved (Awaiting Disbursement)", value: "APPROVED" }] : []),
       ...(has(isDisbursedOpen) ? [{ label: "Disbursed / Outstanding", value: "DISBURSED" }] : []),
       ...present.map((key) => ({ label: statusLabel(key), value: key })),
       ...(has(isClosedAdvance) ? [{ label: "Closed (Fully Settled)", value: "CLOSED" }] : []),
@@ -720,8 +730,12 @@ export default function SettlementPage() {
                   const f = figuresOf(adv);
                   const cur = adv.currencyCode || "INR";
                   const pending = !isLoaded(adv);
-                  // No cash went out (whatever the status says): nothing to settle, recover or call outstanding.
-                  const notDisbursed = !isSettled && !pending && !f.paidOut;
+                  // A company card given for the trip is the disbursement: no cash is paid, and none is owed back.
+                  const onCard = !pending && f.cardDisbursed;
+                  // A company card request is settled like a cash advance: it owes its spend above the card limit.
+                  const cs = onCard ? f.cardSettlement : null;
+                  // No money went out (whatever the status says): nothing to settle, recover or call outstanding.
+                  const notDisbursed = !isSettled && !pending && !f.paidOut && !onCard;
                   const settleBy = adv.settlementDueDate;
                   const overdue = !pending && f.paidOut && f.outstanding > 0 && Boolean(settleBy) && new Date(String(settleBy).slice(0, 10) + "T23:59:59") < new Date();
                   // Where the money went, behind the i icon; its last line is the Outstanding figure shown in the cell.
@@ -730,10 +744,13 @@ export default function SettlementPage() {
                   const lockKind = settlementLocks[advId]?.kind;
                   // An approved advance wrongly marked overdue before any payment can still be paid out (the server
                   // checks it was approved just before); an advance is overdue only after its money goes out.
-                  const canDisburse = statusUpper === "APPROVED" || (statusUpper === "OVERDUE" && notDisbursed && Number(f.approved ?? adv.approvedAmount) > 0);
+                  // Never on an advance already given on a company card: that would pay it twice.
+                  const canDisburse = !onCard && (statusUpper === "APPROVED" || (statusUpper === "OVERDUE" && notDisbursed && Number(f.approved ?? adv.approvedAmount) > 0));
                   // Still in the approval chain: an earlier level may have set the amount, but it is not final yet.
                   const waitingOn = pendingApproverRole(statusUpper);
-                  const canSettle = !isSettled && !notDisbursed && !canDisburse && !lockKind;
+                  const canSettle = cs
+                    ? !isSettled && cs.outstanding > 0 && !lockKind
+                    : !isSettled && !notDisbursed && !onCard && !canDisburse && !lockKind;
                   const settleReason = canSettle
                     ? "Settle advance"
                     : lockKind === SETTLEMENT_LOCK.CARRY_FORWARD
@@ -742,7 +759,11 @@ export default function SettlementPage() {
                         ? "A salary deduction is already requested for this advance"
                         : isSettled
                           ? "This advance is already settled"
-                          : "Available once the advance is disbursed";
+                          : cs
+                            ? "Card spend is within the limit: nothing to recover"
+                            : onCard
+                              ? "Disbursed on a company card: card spend is settled on the card, not here"
+                              : "Available once the advance is disbursed";
 
                   return (
                     <tr key={advId} className="transition hover:bg-gray-50/80">
@@ -785,13 +806,45 @@ export default function SettlementPage() {
                         ) : (
                           <>
                             <p className="text-[13px] font-semibold text-gray-900">{formatMoney(f.paidOut ? f.owed : f.approved || f.requested, cur)}</p>
-                            <p className="mt-0.5 text-[11px] text-gray-400">{f.paidOut ? (f.carriedIn > 0 ? `incl. ${formatMoney(f.carriedIn, cur)} brought in` : "Disbursed") : "Approved"}</p>
+                            <p className="mt-0.5 text-[11px] text-gray-400">{f.paidOut ? (f.carriedIn > 0 ? `incl. ${formatMoney(f.carriedIn, cur)} brought in` : "Disbursed") : onCard ? "On company card" : "Approved"}</p>
                           </>
                         )}
                       </td>
                       <td className="py-3 px-3 text-right whitespace-nowrap tabular-nums">
                         {pending ? (
                           <span className="text-gray-300">…</span>
+                        ) : cs ? (
+                          <div className="flex items-center justify-end gap-1" data-card-outstanding>
+                            <div className="text-right">
+                              <p className={`text-[13px] font-semibold ${cs.outstanding > 0 ? "text-amber-600" : "text-gray-400"}`}>
+                                {formatMoney(cs.outstanding, cur)}
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-gray-400">
+                                {cs.excess > 0 ? `Over limit by ${formatMoney(cs.excess, cur)}` : `Spent ${formatMoney(cs.spent, cur)} of ${formatMoney(cs.accepted, cur)}`}
+                              </p>
+                            </div>
+                            <SplitHint
+                              label="Company card settlement"
+                              parts={[
+                                { key: "limit", label: "Card limit (accepted)", amount: cs.accepted, dot: "advance" },
+                                { key: "spent", label: "Spent on card", amount: cs.spent, dot: "none" },
+                                cs.excess > 0 && { key: "excess", label: "Over the limit (owed back)", amount: cs.excess, dot: "due" },
+                                cs.recovered > 0 && { key: "recovered", label: "Recovered (salary / repaid)", amount: cs.recovered, dot: "paid" },
+                                cs.bypassed > 0 && { key: "bypassed", label: "Deduction bypassed by Finance", amount: cs.bypassed, dot: "paid" },
+                              ].filter(Boolean)}
+                              total={cs.outstanding}
+                              totalLabel="Still owed"
+                              note={!cs.cardReturned && cs.cardGiven ? "The card is still with the employee: settle after it is returned." : null}
+                            />
+                          </div>
+                        ) : onCard ? (
+                          <div className="text-right" title={f.card?.displayLabel || "Company card issued for this trip"}>
+                            <p className="text-[12px] font-semibold text-emerald-700">Disbursed · Company card</p>
+                            <p className="mt-0.5 text-[11px] text-gray-400">
+                              {f.card?.maskedNumber ? `${f.card.maskedNumber} · ` : ""}
+                              {f.card?.spendLimit != null ? `Limit ${formatCardMoney(f.card.spendLimit, f.card.limitCurrencyCode || cur)}` : "No cash owed back"}
+                            </p>
+                          </div>
                         ) : !f.paidOut ? (
                           <span className="text-[11px] text-gray-400" title="Nothing is outstanding until the advance is disbursed">Not disbursed</span>
                         ) : (
@@ -808,6 +861,8 @@ export default function SettlementPage() {
                         className={`px-2.5 py-1 text-[11px] font-semibold rounded-full border ${
                           notDisbursed
                             ? "bg-amber-50 text-amber-700 border-amber-200"
+                            : onCard && !isSettled && (!cs || statusUpper === "CARD_ISSUED")
+                            ? "bg-violet-50 text-violet-700 border-violet-200"
                             : isSettled
                             ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                             : statusUpper === "SETTLEMENT_PENDING" || statusUpper === "PARTIALLY_SETTLED"
@@ -825,6 +880,8 @@ export default function SettlementPage() {
                       >
                         {notDisbursed
                           ? "Not disbursed"
+                          : onCard && !isSettled && (!cs || statusUpper === "CARD_ISSUED")
+                          ? "Disbursed (card)"
                           : isSettled
                           ? "Closed"
                           : statusUpper === "SETTLEMENT_PENDING" || statusUpper === "PARTIALLY_SETTLED"
@@ -856,7 +913,9 @@ export default function SettlementPage() {
                                 title={
                                   canDisburse
                                     ? "Initiate payment disbursement"
-                                    : waitingOn
+                                    : onCard
+                                      ? "Already disbursed on a company card"
+                                      : waitingOn
                                       ? `Waiting for ${waitingOn} approval. Open the advance to see who has approved.`
                                       : "Only an approved advance can be disbursed"
                                 }
@@ -877,7 +936,7 @@ export default function SettlementPage() {
                               <RowActionButton
                                 icon={FileText}
                                 label={reports.length ? `Open expense report ${reports[0].reportNumber || ""}`.trim() : "Open expense report"}
-                                title={reports.length ? undefined : f.paidOut ? "No expense report attached yet" : "Available once the advance is disbursed"}
+                                title={reports.length ? undefined : f.paidOut || onCard ? "No expense report attached yet" : "Available once the advance is disbursed"}
                                 disabled={!reports.length}
                                 onClick={() => navigate(reportPath(reports[0].reportId))}
                               />
@@ -887,7 +946,7 @@ export default function SettlementPage() {
                                 title={
                                   canOpenExpenseFor(adv, user)
                                     ? activeLinkedReport(adv, f.reports) ? "Add expenses to the linked expense report" : "Create an expense report for this cash advance"
-                                    : !f.paidOut ? "Available once the advance is disbursed" : "Nothing left to account for on this advance"
+                                    : !f.paidOut && !onCard ? "Available once the advance is disbursed" : "Nothing left to account for on this advance"
                                 }
                                 disabled={!canOpenExpenseFor(adv, user)}
                                 onClick={() => navigate(linkedExpensesPath(adv, f.reports))}

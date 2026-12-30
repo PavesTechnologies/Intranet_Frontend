@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, Banknote, CheckCircle2, Circle, Clock, Landmark, MinusCircle, XCircle } from "lucide-react";
-import { isPaidOut } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
+import { isPaidOut, isCardDisbursed, companyCardOf } from "@/pages/expense-management/pages/cash-advance/useAdvanceFigures";
 import Button from "@/components/Button/Button";
 import { showStatusToast } from "@/components/toastfy/toast";
 import { cashAdvanceApi } from "@/pages/expense-management/api/cashAdvanceApi";
@@ -135,7 +135,11 @@ function LevelNode({ level, state, isLast, approverId, decision }) {
  * without any payment cannot be disbursed from Settlement, so that is said here instead of leaving the button unexplained.
  */
 function DisbursementNode({ advance, status }) {
-  const paid = isPaidOut(advance);
+  const cashPaid = isPaidOut(advance);
+  // A company card given for the trip is the disbursement (no cash is paid on it).
+  const onCard = isCardDisbursed(advance);
+  const card = companyCardOf(advance);
+  const paid = cashPaid || onCard;
   // Marked overdue before any payment: still waiting for disbursement, and Finance can disburse it as usual.
   const markedEarly = !paid && status === "OVERDUE";
   const stuck = !paid && status !== "APPROVED" && !markedEarly;
@@ -149,7 +153,12 @@ function DisbursementNode({ advance, status }) {
       </div>
       <div className="min-w-0 flex-1">
         <p className={`text-sm font-semibold ${meta.title}`}>Disbursement</p>
-        {paid ? (
+        {onCard ? (
+          <p className={`mt-0.5 text-xs ${meta.note}`}>
+            Disbursed on company card{card?.displayLabel ? ` · ${card.displayLabel}` : ""}
+            {card?.assignedFrom ? ` · ${formatDateTime(card.assignedFrom)}` : ""}
+          </p>
+        ) : paid ? (
           <p className={`mt-0.5 text-xs ${meta.note}`}>
             Paid out{advance.disbursedAt ? ` · ${formatDateTime(advance.disbursedAt)}` : ""}
           </p>
