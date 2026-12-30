@@ -1,6 +1,6 @@
 import { PieChart as PieIcon } from "lucide-react";
 import FinanceSectionCard from "./SectionCard";
-import { NEUTRAL } from "./primitives";
+import { NEUTRAL, Unavailable } from "./primitives";
 import { formatInrCompact } from "../utils/currency";
 
 /** Fixed categorical order (validated palette); "Other" is always neutral grey. */
@@ -11,8 +11,11 @@ const COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
  * category, with a labelled legend (name, amount, share) so colour is never the
  * only cue.
  *   spending — { total, categories: [{ name, amount, sources, other?, count? }] }
+ *   missing  — names of the modules behind the two sources that did not answer;
+ *              their categories are absent, so the card says which side of the
+ *              spend is not in rather than presenting a part as the whole.
  */
-export default function SpendingByCategory({ spending, className = "" }) {
+export default function SpendingByCategory({ spending, className = "", missing = [] }) {
   const { total, categories } = spending;
   const rows = categories.map((c, i) => ({
     ...c,
@@ -26,11 +29,17 @@ export default function SpendingByCategory({ spending, className = "" }) {
   return (
     <FinanceSectionCard
       title="Where the money goes"
-      subtitle={`Vendor bills + employee expenses by category · ${formatInrCompact(total)} in the period`}
+      subtitle={
+        missing.length
+          ? `Vendor bills + employee expenses by category · ${missing.join(" and ")} not included`
+          : `Vendor bills + employee expenses by category · ${formatInrCompact(total)} in the period`
+      }
       icon={PieIcon}
       className={className}
     >
-      {total > 0 ? (
+      {missing.length === 2 ? (
+        <Unavailable modules={missing} />
+      ) : total > 0 ? (
         <>
           <div
             className="flex h-3 w-full gap-[2px] overflow-hidden rounded-full bg-slate-100"

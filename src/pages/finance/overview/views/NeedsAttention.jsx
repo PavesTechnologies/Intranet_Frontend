@@ -16,8 +16,11 @@ const sumOf = (rows) => rows.reduce((s, r) => s + r.amount, 0);
  *   departments — model.departments
  *   onQueue(tab)      — opens a work-queue tab
  *   onBudget()        — shows the department budget chart
+ *   missing           — names of modules that did not answer; their work is not
+ *                       in these counts, and the card says so rather than
+ *                       letting a short list read as a short to-do list.
  */
-export default function NeedsAttention({ queues, departments, onModule = () => undefined, onBudget }) {
+export default function NeedsAttention({ queues, departments, onModule = () => undefined, onBudget, missing = [] }) {
   const arOverdue = queues.overdue.filter((r) => r.module === "ar");
   const apOverdue = queues.overdue.filter((r) => r.module === "ap");
   const overBudget = departments.filter((d) => d.usedPct > 100);
@@ -34,7 +37,11 @@ export default function NeedsAttention({ queues, departments, onModule = () => u
   return (
     <section aria-label="Needs attention" className="flex min-w-0 flex-col bg-white p-5">
       <h2 className="text-base font-semibold text-slate-900">Needs attention</h2>
-      <p className="text-xs text-slate-500">Live as of today, across all three modules</p>
+      <p className="text-xs text-slate-500">
+        {missing.length
+          ? `Live as of today · ${missing.join(" and ")} not included`
+          : "Live as of today, across all three modules"}
+      </p>
 
       {items.length ? (
         <ul className="-mx-2 mt-3 divide-y divide-slate-100">

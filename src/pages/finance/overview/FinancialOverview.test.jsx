@@ -5,6 +5,9 @@ import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import FinancialOverview from "./FinancialOverview";
 import { useAuth } from "../../../contexts/AuthContext";
 import { apFixture, arFixture, arCustomers, expenseFixture, xmsDepartments } from "./testFixtures";
+import { apOverviewService } from "./api/apOverviewApi";
+import { arOverviewService } from "./api/arOverviewApi";
+import { financeOverviewService } from "./api/financeOverviewApi";
 
 vi.mock("../../../contexts/AuthContext", () => ({ useAuth: vi.fn() }));
 vi.mock("../../../utils/applicationRoutes", () => ({
@@ -232,6 +235,76 @@ describe("FinancialOverview", () => {
     expect(screen.queryByRole("heading", { name: "Pending approvals" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Search reference, party…")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Pending Approvals:/ })).not.toBeInTheDocument();
+  });
+
+  // -------------------------------------------------------------------------
+  // One service down: the other two still report, and nothing it feeds is
+  // counted as zero.
+  // -------------------------------------------------------------------------
+  describe("when Accounts Payable fails", () => {
+    const failAp = (error) =>
+      apOverviewService.getApOverview.mockImplementationOnce(() => Promise.reject(error));
+
+    it("keeps the modules that answered and says what AP returned", async () => {
+      failAp({ response: { status: 503, data: { detail: "Payables service is restarting" } } });
+      await renderAt();
+
+      // The two healthy modules still report real figures.
+      expect(kpi("Total Receivables")).toBeInTheDocument();
+      expect(kpi("Total Expenses")).toBeInTheDocument();
+
+      // AP says what happened, in the backend's own words, and offers a retry
+      // for itself rather than for all three.
+      const apCard = screen.getByRole("region", { name: "Accounts Payable summary" });
+      expect(within(apCard).getByText("Figures not received")).toBeInTheDocument();
+      expect(within(apCard).getByText("Payables service is restarting")).toBeInTheDocument();
+      expect(within(apCard).getByRole("button", { name: "Retry Accounts Payable" })).toBeInTheDocument();
+
+      expect(screen.getAllByText(/Accounts Payable did not answer/).length).toBeGreaterThan(0);
+    });
+
+    it("withholds every figure that needs AP instead of showing it as zero", async () => {
+      failAp({ response: { status: 500 } });
+      await renderAt();
+
+      // Total Payables and Net Cash Flow both read through AP: a zero here
+      // would say "nothing is owed" and "we are in surplus", neither true.
+      expect(screen.queryByRole("button", { name: /^Total Payables:/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Net Cash Flow:/ })).toBeNull();
+      expect(screen.getAllByText(/Not available · Accounts Payable did not answer/).length).toBeGreaterThan(0);
+
+      const cash = screen.getByRole("region", { name: "Cash position" });
+      expect(within(cash).getAllByText(/Needs Accounts Payable/).length).toBeGreaterThan(0);
+    });
+
+    it("retrying just Accounts Payable brings its figures back", async () => {
+      failAp({ response: { status: 503 } });
+      await renderAt();
+      const apCard = screen.getByRole("region", { name: "Accounts Payable summary" });
+
+      fireEvent.click(within(apCard).getByRole("button", { name: "Retry Accounts Payable" }));
+
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: /^Total Payables:/ })).toBeInTheDocument()
+      );
+      expect(screen.queryByText("Figures not received")).toBeNull();
+    });
+  });
+
+  it("shows the whole-page error only when all three services fail", async () => {
+    arOverviewService.getArOverview.mockImplementationOnce(() => Promise.reject(new Error("down")));
+    apOverviewService.getApOverview.mockImplementationOnce(() => Promise.reject(new Error("down")));
+    financeOverviewService.getExpenses.mockImplementationOnce(() => Promise.reject(new Error("down")));
+
+    render(
+      <MemoryRouter initialEntries={["/finance/overview"]}>
+        <Routes>
+          <Route path="/finance/overview" element={<FinancialOverview />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("The figures could not be loaded")).toBeInTheDocument();
   });
 
   it("the cash position shows actual months only, with no forecast", async () => {
