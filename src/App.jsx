@@ -277,6 +277,7 @@ const XmsBudgetAllocationPage = lazy(() => import("./pages/expense-management/pa
 const XmsCorporateCardsPage = lazy(() => import("./pages/expense-management/pages/masters/CorporateCardsPage.jsx"));
 const XmsRequestCardPage = lazy(() => import("./pages/expense-management/pages/corporate-card/RequestCardPage.jsx"));
 const XmsCardSettlementPage = lazy(() => import("./pages/expense-management/pages/corporate-card/CardSettlementPage.jsx"));
+const XmsCorporateCardDetailPage = lazy(() => import("./pages/expense-management/pages/masters/CorporateCardDetailPage.jsx"));
 const XmsPolicyDashboardPage = lazy(() => import("./pages/expense-management/pages/PolicyDashboard.jsx"));
 const XmsPolicyBundlesPage = lazy(() => import("./pages/expense-management/pages/PolicyBundles.jsx"));
 const XmsPolicyRulesPage = lazy(() => import("./pages/expense-management/pages/PolicyRules.jsx"));
@@ -2270,6 +2271,8 @@ const AppRoutes = () => {
           <Route path="/expense-management/corporate-cards/request" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin", "Finance", "Finance_Executive", "Manager", "General"]}><XmsRequestCardPage /></ProtectedRoute>} />
           {/* Finance: card spend against the approved limit, and recovery of overspend when the card comes back. */}
           <Route path="/expense-management/corporate-cards/settlement" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin", "Finance", "Finance_Executive"]}><XmsCardSettlementPage /></ProtectedRoute>} />
+          {/* One card's details (View on the cards report): limit, utilisation by cardholder, every issue. */}
+          <Route path="/expense-management/corporate-cards/:cardId" element={<ProtectedRoute allowedRoles={["Admin", "Super_Admin", "Finance", "Finance_Executive"]}><XmsCorporateCardDetailPage /></ProtectedRoute>} />
 
           <Route path="/expense-management/policy-engine/dashboard" element={<ProtectedRoute allowedRoles={POLICY_VIEW_ROLES}><XmsPolicyDashboardPage /></ProtectedRoute>} />
           <Route path="/expense-management/policy-engine/bundles" element={<ProtectedRoute allowedRoles={POLICY_VIEW_ROLES}><XmsPolicyBundlesPage /></ProtectedRoute>} />

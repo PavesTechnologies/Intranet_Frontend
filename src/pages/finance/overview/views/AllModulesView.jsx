@@ -25,7 +25,6 @@ import { DepartmentBudgets, TopBalances } from "./BudgetAndBalances";
 import SpendingByCategory from "../components/SpendingByCategory";
 import { compare, count, percent } from "./shared";
 import { MODULE_LABELS } from "../data/overviewSelectors";
-import CorporateCardFlow from "./CorporateCardFlow";
 
 const NET_COLOR = "#0f172a";
 
@@ -242,8 +241,6 @@ export default function AllModulesView({ model, ctx }) {
           />
         </Panel>
       </section>
-
-      <CorporateCardFlow range={ctx.filters.range} onOpen={ctx.canOpenModule("exp") ? () => ctx.openModule("exp") : undefined} />
 
       <section id="health" aria-label="Financial health" className="scroll-mt-4">
         <Panel cols="xl:grid-cols-3">
