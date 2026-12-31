@@ -1,12 +1,21 @@
+// eslint-disable-next-line no-unused-vars -- used by the commented-out Expense Billing Eligible toggle
 import { Receipt } from "lucide-react";
 import FormInput from "../../../../components/forms/FormInput";
 import FormSelect from "../../../../components/forms/FormSelect";
 import { Fonts } from "../../../../components/Fonts/Fonts";
 import { showStatusToast } from "../../../../components/toastfy/toast";
-import { getActivePaymentTerms, getActiveTaxRegions, getApiErrorMessage } from "../../services/billingConfigurationService";
+import { getActivePaymentTerms, getApiErrorMessage } from "../../services/billingConfigurationService";
 import RadioCardGroup from "../common/RadioCardGroup";
+import ProjectSacPanel from "./ProjectSacPanel";
+import TaxAutomaticPanel from "./TaxAutomaticPanel";
+// eslint-disable-next-line no-unused-vars -- used by the commented-out Expense Billing Eligible toggle
 import ToggleSwitch from "../common/ToggleSwitch";
 import { useEffect, useState } from "react";
+
+// The backend now assigns the tax region itself (Telangana by default) whenever a configuration is
+// created, edited or saved as a draft without one, so the form no longer asks for it. A configuration
+// that already has a region shows the name the backend returned, so the user sees what was applied.
+const DEFAULT_TAX_REGION_LABEL = "Telangana (default)";
 
 const INVOICE_GENERATION_OPTIONS = [
   {
@@ -57,15 +66,19 @@ function getDuePreviewText(genDayStr, term) {
   return `${baseFormat} ➔ ${dueFormat}`;
 }
 
-export default function BillingControlsStep({ value = {}, onChange }) {
+/**
+ * `wizardData` (the whole form) feeds the "Tax (automatic)" panel; without it the panel uses the customer and
+ * currency passed here and this step's own controls.
+ */
+export default function BillingControlsStep({ value = {}, onChange, clientId = "", currencyCode = "", wizardData = null }) {
+  const taxPreviewData = wizardData
+    ? { ...wizardData, controls: value }
+    : { projectInfo: { clientId, currency: currencyCode }, controls: value };
   const update = (patch) => onChange({ ...value, ...patch });
 
   const [paymentTermOptions, setPaymentTermOptions] = useState([]);
-  const [taxRegionOptions, setTaxRegionOptions] = useState([]);
   const [loadingPaymentTerms, setLoadingPaymentTerms] = useState(true);
-  const [loadingTaxRegions, setLoadingTaxRegions] = useState(true);
   const [paymentTermsError, setPaymentTermsError] = useState("");
-  const [taxRegionsError, setTaxRegionsError] = useState("");
 
   useEffect(() => {
     let mounted = true;
@@ -93,30 +106,7 @@ export default function BillingControlsStep({ value = {}, onChange }) {
       }
     };
 
-    const loadTaxRegions = async () => {
-      setLoadingTaxRegions(true);
-      setTaxRegionsError("");
-      try {
-        const taxRegions = await getActiveTaxRegions();
-        if (!mounted) return;
-        setTaxRegionOptions(
-          taxRegions.map((region) => ({
-            value: region.taxRegionId,
-            label: region.taxRegionName,
-          })),
-        );
-      } catch (error) {
-        if (!mounted) return;
-        setTaxRegionsError(getApiErrorMessage(error, "Unable to load tax regions."));
-        setTaxRegionOptions([]);
-        showStatusToast(getApiErrorMessage(error, "Unable to load tax regions."), "error");
-      } finally {
-        if (mounted) setLoadingTaxRegions(false);
-      }
-    };
-
     loadPaymentTerms();
-    loadTaxRegions();
 
     return () => {
       mounted = false;
@@ -129,13 +119,6 @@ export default function BillingControlsStep({ value = {}, onChange }) {
     if (value.paymentTermName === selected.label && value.paymentTerms === selected.paymentTerms) return;
     update({ paymentTermName: selected.label, paymentTerms: selected.paymentTerms });
   }, [paymentTermOptions, value.paymentTermId, value.paymentTermName, value.paymentTerms]);
-
-  useEffect(() => {
-    const selected = taxRegionOptions.find((option) => String(option.value) === String(value.taxRegionId));
-    if (!selected) return;
-    if (value.taxRegionName === selected.label) return;
-    update({ taxRegionName: selected.label });
-  }, [taxRegionOptions, value.taxRegionId, value.taxRegionName]);
 
   const previewText = getDuePreviewText(value.invoiceGenerationDay, value.paymentTerms);
 
@@ -198,14 +181,14 @@ export default function BillingControlsStep({ value = {}, onChange }) {
         )}
       </div>
 
-      {/* Section 2: Payment terms */}
+      {/* Section 2: Billing & Tax Settings (Payment Terms, Tax Region, Expense Billing Eligible) */}
       <div className="space-y-6 pt-6 border-t border-slate-100">
         <div>
           <h3 className={Fonts.subheading}>
-            Payment terms
+            Billing &amp; Tax Settings
           </h3>
           <p className="mt-1 text-xs text-slate-500">
-            Defines when payment becomes due after an invoice is generated.
+            Configure invoice payment and tax settings for this project.
           </p>
         </div>
 
@@ -219,6 +202,7 @@ export default function BillingControlsStep({ value = {}, onChange }) {
               <p className="text-sm text-slate-500">Loading payment terms…</p>
             ) : (
               <FormSelect
+                anchorOptions
                 name="paymentTermId"
                 value={value.paymentTermId || ""}
                 onChange={(event) => {
@@ -236,27 +220,21 @@ export default function BillingControlsStep({ value = {}, onChange }) {
           </div>
 
           <div className="space-y-4">
-            <label className="block text-sm font-medium text-slate-700">
-              Tax Region <span className="text-red-500">*</span>
-            </label>
-            {loadingTaxRegions ? (
-              <p className="text-sm text-slate-500">Loading tax regions...</p>
-            ) : (
-              <FormSelect
-                name="taxRegionId"
-                value={value.taxRegionId || ""}
-                onChange={(event) => {
-                  const selected = taxRegionOptions.find((opt) => String(opt.value) === String(event.target.value));
-                  update({ taxRegionId: event.target.value, taxRegionName: selected?.label || "" });
-                }}
-                options={[{ value: "", label: taxRegionsError ? "Tax regions unavailable" : "Select tax region" }, ...taxRegionOptions]}
-              />
-            )}
-            {taxRegionsError && <p className="text-xs text-red-600">{taxRegionsError}</p>}
+            <span className="block text-sm font-medium text-slate-700">Tax Region</span>
+            <p
+              className="flex h-10 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-700"
+              data-testid="tax-region-readonly"
+            >
+              {value.taxRegionName || DEFAULT_TAX_REGION_LABEL}
+            </p>
+            <p className="text-xs text-slate-500">Assigned by the system when the setup is saved.</p>
           </div>
           </div>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {/* Expense Billing Eligible — hidden for now. The flag itself is untouched:
+                it keeps whatever value the configuration already holds (default false)
+                and the rest of the wizard still reads it.
             <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
                 <Receipt className="h-4 w-4 shrink-0 text-slate-500" />
@@ -272,6 +250,9 @@ export default function BillingControlsStep({ value = {}, onChange }) {
                 onChange={(checked) => update({ expenseBillingEligible: checked })}
               />
             </div>
+            */}
+
+            <ProjectSacPanel sacCode={value.sacCode || ""} onChange={(sacCode) => update({ sacCode })} />
 
             {/* Payment preview summary block */}
             {previewText && (
@@ -281,6 +262,8 @@ export default function BillingControlsStep({ value = {}, onChange }) {
               </div>
             )}
           </div>
+
+          <TaxAutomaticPanel wizardData={taxPreviewData} />
         </div>
       </div>
     </div>

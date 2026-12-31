@@ -1,6 +1,8 @@
 // src/components/MyWork/TestWorkSection.jsx
 import React, { useState } from "react";
-import { FlaskConical, ChevronDown, ChevronRight, CheckCircle2 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { FlaskConical, ChevronDown, ChevronRight, ArrowUpRight } from "lucide-react";
+import { getItemRoute } from "../../pages/Projects/MyWork/utils/myWorkUtils";
 
 const STATUS_LABELS = {
   NOT_STARTED:   { label: "Not Started", color: "text-slate-500 bg-slate-100"  },
@@ -15,10 +17,17 @@ const STATUS_LABELS = {
 const TestItemRow = ({ item }) => {
   const statusCfg = STATUS_LABELS[item.status] || { label: item.status, color: "text-slate-600 bg-slate-100" };
   const isRun     = item.type === "TEST_RUN";
+  const navigate  = useNavigate();
+  const route     = getItemRoute(item);
 
   return (
-    <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-100 last:border-0
-      hover:bg-slate-50/70 transition-colors group">
+    <div
+      role="link"
+      tabIndex={0}
+      onClick={() => route && navigate(route)}
+      onKeyDown={(e) => { if (e.key === "Enter" && route) navigate(route); }}
+      className="flex items-center gap-3 px-4 py-3 border-b border-slate-100 last:border-0
+      hover:bg-violet-50/40 cursor-pointer transition-colors group">
 
       {/* Type badge */}
       <span className={`flex-shrink-0 px-2 py-0.5 rounded-md text-xs font-semibold
@@ -31,7 +40,10 @@ const TestItemRow = ({ item }) => {
 
       {/* Title + meta */}
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium text-slate-800 truncate">{item.title}</p>
+        <p className="flex items-center gap-1.5 text-sm font-medium text-slate-800 truncate group-hover:text-violet-700">
+          <span className="truncate">{item.title}</span>
+          <ArrowUpRight className="w-3.5 h-3.5 text-violet-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+        </p>
         <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-400">
           <span>{item.projectName}</span>
           {item.cycleName && <><span>·</span><span>{item.cycleName}</span></>}
@@ -61,7 +73,7 @@ export default function TestWorkSection({ testWork }) {
   if (!testWork || testWork.length === 0) return null;
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden mb-3 shadow-sm">
+    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden mb-4 shadow-sm">
 
       {/* Header */}
       <button

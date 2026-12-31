@@ -11,6 +11,7 @@ import {
   Layers,
   CheckCircle2,
   XCircle,
+  TrendingUp,
 } from "lucide-react";
 
 import PageHeader from "../../../../components/ui/PageHeader";
@@ -23,6 +24,8 @@ import { getBillingFrequencies } from "../../services/billingFrequencyService";
 import { getPaymentTerms } from "../../services/paymentTermsService";
 import { getTaxRegions } from "../../services/taxRegionService";
 import { getActiveCompanyProfile } from "../../services/companyProfileService";
+import { getExchangeRates } from "../../services/currencyExchangeRateService";
+import { getCurrencyMasterRecords } from "../../services/currencyService";
 
 const formatDateValue = (val) => {
   if (!val) return null;
@@ -67,15 +70,6 @@ const MASTER_DEFINITIONS = [
     dataKey: "taxRegions",
   },
   {
-    key: "proportion-rules",
-    title: "Proportion Rules",
-    description: "Configure allocation and proportion rules used for billing calculations.",
-    icon: <Percent className="h-5 w-5" />,
-    implemented: false,
-    route: "/account-receivable/configurations",
-    legacyMaster: "proportion_rule",
-  },
-  {
     key: "payment-terms",
     title: "Payment Terms",
     description: "Define customer payment conditions and due-date rules.",
@@ -89,9 +83,11 @@ const MASTER_DEFINITIONS = [
     title: "Currencies",
     description: "Manage supported currencies used across AR and billing transactions.",
     icon: <Coins className="h-5 w-5" />,
-    implemented: false,
+    implemented: true,
+    // Still managed on the legacy Configurations page; legacyMaster opens its Currency tab.
     route: "/account-receivable/configurations",
     legacyMaster: "currency",
+    dataKey: "currencies",
   },
   {
     key: "billing-types",
@@ -111,6 +107,16 @@ const MASTER_DEFINITIONS = [
     route: "/account-receivable/master-data/billing-frequency",
     dataKey: "billingFrequencies",
   },
+  {
+    key: "exchange-rates",
+    title: "Currency Exchange Rates",
+    description: "Manage authoritative currency conversion rates for cross-currency expenses and billing snapshots.",
+    icon: <TrendingUp className="h-5 w-5" />,
+    implemented: true,
+    // Managed in Tax Management (maker-checker approval).
+    route: "/account-receivable/tax/exchange-rates",
+    dataKey: "exchangeRates",
+  },
 ];
 
 const TOTAL_MASTERS = MASTER_DEFINITIONS.length;
@@ -124,6 +130,8 @@ export default function MasterDataOverview() {
     paymentTerms: [],
     billingTypes: [],
     billingFrequencies: [],
+    exchangeRates: [],
+    currencies: [],
   });
   const [failedKeys, setFailedKeys] = useState([]);
 
@@ -132,19 +140,25 @@ export default function MasterDataOverview() {
 
     const load = async () => {
       setLoading(true);
-      const [billingTypes, billingFrequencies, paymentTerms, taxRegions, companyProfile] = await Promise.allSettled([
+      const [billingTypes, billingFrequencies, paymentTerms, taxRegions, companyProfile, exchangeRates, currencies] = await Promise.allSettled([
         getBillingTypes(),
         getBillingFrequencies(),
         getPaymentTerms(),
         getTaxRegions(),
         getActiveCompanyProfile(),
+        getExchangeRates(),
+        getCurrencyMasterRecords(),
       ]);
       if (!mounted) return;
 
-      const results = { billingTypes, billingFrequencies, paymentTerms, taxRegions, companyProfile };
+      const results = { billingTypes, billingFrequencies, paymentTerms, taxRegions, companyProfile, exchangeRates, currencies };
       const failed = Object.keys(results).filter(
-        (key) => key !== "companyProfile" && results[key].status === "rejected"
+        (key) => key !== "companyProfile" && key !== "exchangeRates" && results[key].status === "rejected"
       );
+
+      const resolvedRates = exchangeRates.status === "fulfilled"
+        ? (exchangeRates.value?.data || [])
+        : [];
 
       setRecords({
         companyProfile: companyProfile.status === "fulfilled" ? companyProfile.value : null,
@@ -152,6 +166,8 @@ export default function MasterDataOverview() {
         billingFrequencies: billingFrequencies.status === "fulfilled" ? billingFrequencies.value : [],
         paymentTerms: paymentTerms.status === "fulfilled" ? paymentTerms.value : [],
         taxRegions: taxRegions.status === "fulfilled" ? taxRegions.value : [],
+        exchangeRates: resolvedRates,
+        currencies: currencies.status === "fulfilled" ? currencies.value : [],
       });
       setFailedKeys(failed);
       if (failed.length) {
@@ -190,45 +206,30 @@ export default function MasterDataOverview() {
   }, [implementedMasters, records]);
 
   const handleManage = (master) => {
-    if (master.implemented) {
-      navigate(master.route);
-    } else {
+    if (master.legacyMaster) {
       navigate(master.route, { state: { master: master.legacyMaster } });
+    } else {
+      navigate(master.route);
     }
   };
 
   return (
     <div className="w-full space-y-6">
       <div className="flex items-center gap-3">
-        <BackIconButton onClick={() => navigate("/account-receivable/dashboard")} label="Back to Dashboard" />
+        <BackIconButton
+          onClick={() => navigate("/account-receivable/dashboard")}
+          label="Back to Configurations"
+        />
         <div className="flex-1">
           <PageHeader
-            title="Configurations"
+            title="Configuration"
             subtitle="Manage the foundational configuration used across AR & Billing"
           />
         </div>
       </div>
 
-      <MasterStatCards
-        items={[
-          { label: "Total Configurations", value: globalStats.totalMasters, icon: <Layers className="h-5 w-5" /> },
-          {
-            label: "Active Configurations",
-            value: globalStats.activeMasters,
-            tone: "success",
-            icon: <CheckCircle2 className="h-5 w-5" />,
-          },
-          {
-            label: "Inactive Configurations",
-            value: globalStats.inactiveMasters,
-            tone: "danger",
-            icon: <XCircle className="h-5 w-5" />,
-          },
-        ]}
-      />
-
       <div>
-        <h2 className="mb-3 text-base font-bold text-slate-800">Configuration Masters</h2>
+        <h2 className="mb-3 text-base font-semibold text-slate-900">Configuration Masters</h2>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {MASTER_DEFINITIONS.map((master) => {
             if (!master.implemented) {

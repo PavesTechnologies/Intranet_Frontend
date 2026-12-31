@@ -1,304 +1,169 @@
-import React, { useState, useMemo, useRef } from "react";
+import React, { useState, useMemo } from "react";
+import { PieChart, Inbox } from "lucide-react";
+
+// Paves navy + magenta first, then the Expense dashboards' categorical series.
+const COLORS = ["#0A0082", "#B83280", "#2a78d6", "#1baf7a", "#eda100", "#eb6834", "#e87ba4", "#008300"];
+
+const fmt = (n) => Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 1 });
+const pct = (part, whole) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
+
+const CENTER = 100;
+const OUTER_R = 86;
+const INNER_R = 60;
+
+const slicePath = (startDeg, endDeg) => {
+  const toXY = (r, deg) => {
+    const rad = (deg * Math.PI) / 180;
+    return [CENTER + r * Math.cos(rad), CENTER + r * Math.sin(rad)];
+  };
+  const [x1, y1] = toXY(OUTER_R, startDeg);
+  const [x2, y2] = toXY(OUTER_R, endDeg);
+  const [x3, y3] = toXY(INNER_R, endDeg);
+  const [x4, y4] = toXY(INNER_R, startDeg);
+  const large = endDeg - startDeg > 180 ? 1 : 0;
+  return `M ${x1} ${y1} A ${OUTER_R} ${OUTER_R} 0 ${large} 1 ${x2} ${y2} L ${x3} ${y3} A ${INNER_R} ${INNER_R} 0 ${large} 0 ${x4} ${y4} Z`;
+};
 
 const ProjectDonutChart = ({ entries }) => {
-  const [hoveredProject, setHoveredProject] = useState(null);
-  const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
-  const wrapperRef = useRef(null);
+  const [hovered, setHovered] = useState(null);
 
-  // -------------------------------
-  // PREPARE DATA
-  // -------------------------------
-  const projectData = useMemo(() => {
-    if (!entries) return [];
+  const projects = useMemo(
+    () =>
+      (entries || []).map((e, i) => ({
+        name: e.projectName,
+        totalHours: Number(e.totalHours || 0),
+        billableHours: Number(e.billableHours || 0),
+        nonBillableHours: Number(e.nonBillableHours || 0),
+        percentage: e.contribution,
+        color: COLORS[i % COLORS.length],
+      })),
+    [entries],
+  );
 
-    return entries.map((e) => ({
-      name: e.projectName,
-      totalHours: e.totalHours,
-      billableHours: e.billableHours,
-      nonBillableHours: e.nonBillableHours,
-      percentage: e.contribution,
-      billablePercentage: ((e.billableHours / e.totalHours) * 100).toFixed(1),
-      nonBillablePercentage: ((e.nonBillableHours / e.totalHours) * 100).toFixed(1),
-    }));
-  }, [entries]);
+  const totalHours = projects.reduce((s, p) => s + p.totalHours, 0);
 
-  const colors = [
-    { main: "#4f46e5", light: "#818cf8" },
-    { main: "#16a34a", light: "#4ade80" },
-    { main: "#ea580c", light: "#fb923c" },
-    { main: "#0284c7", light: "#38bdf8" },
-    { main: "#dc2626", light: "#f87171" },
-    { main: "#7c3aed", light: "#a78bfa" },
-    { main: "#d97706", light: "#fbbf24" },
-    { main: "#059669", light: "#34d399" },
-  ];
+  const segments = useMemo(() => {
+    if (totalHours <= 0) return [];
+    let angle = -90;
+    return projects
+      .filter((p) => p.totalHours > 0)
+      .map((p) => {
+        const sweep = (p.totalHours / totalHours) * 360;
+        const seg = { ...p, start: angle, end: angle + sweep };
+        angle += sweep;
+        return seg;
+      });
+  }, [projects, totalHours]);
 
-  const totalHoursAll = projectData.reduce((s, p) => s + p.totalHours, 0);
-
-  // -------------------------------
-  // DONUT SEGMENTS (WITH SINGLE PROJECT FIX)
-  // -------------------------------
-  const donutSegments = useMemo(() => {
-    if (projectData.length === 1) {
-      // SINGLE PROJECT = FULL 360° RING
-      const project = projectData[0];
-      return [
-        {
-          project: project.name,
-          path: `
-            M 100 20
-            A 80 80 0 1 1 99.9 20
-            L 100 50
-            A 50 50 0 1 0 100 50
-            Z
-          `,
-          color: colors[0],
-          data: project,
-          midX: 160,
-          midY: 100,
-          midAngle: 180,
-        },
-      ];
-    }
-
-    // MULTIPLE PROJECTS → REAL DONUT SLICES
-    let currentAngle = -90;
-    const center = 100;
-    const innerR = 50;
-    const outerR = 80;
-
-    return projectData.map((project, index) => {
-      const angle = (project.totalHours / totalHoursAll) * 360;
-      const endAngle = currentAngle + angle;
-
-      const startRad = (currentAngle * Math.PI) / 180;
-      const endRad = (endAngle * Math.PI) / 180;
-
-      const midAngle = (currentAngle + endAngle) / 2;
-      const midRad = (midAngle * Math.PI) / 180;
-
-      const midX = center + (outerR + 12) * Math.cos(midRad);
-      const midY = center + (outerR + 12) * Math.sin(midRad);
-
-      const x1 = center + outerR * Math.cos(startRad);
-      const y1 = center + outerR * Math.sin(startRad);
-      const x2 = center + outerR * Math.cos(endRad);
-      const y2 = center + outerR * Math.sin(endRad);
-      const x3 = center + innerR * Math.cos(endRad);
-      const y3 = center + innerR * Math.sin(endRad);
-      const x4 = center + innerR * Math.cos(startRad);
-      const y4 = center + innerR * Math.sin(startRad);
-
-      const largeArcFlag = angle > 180 ? 1 : 0;
-
-      const path = `
-        M ${x1} ${y1}
-        A ${outerR} ${outerR} 0 ${largeArcFlag} 1 ${x2} ${y2}
-        L ${x3} ${y3}
-        A ${innerR} ${innerR} 0 ${largeArcFlag} 0 ${x4} ${y4}
-        Z
-      `;
-
-      const seg = {
-        project: project.name,
-        path,
-        color: colors[index % colors.length],
-        data: project,
-        midX,
-        midY,
-        midAngle,
-      };
-
-      currentAngle = endAngle;
-      return seg;
-    });
-  }, [projectData, totalHoursAll]);
-
-  const totalHours = projectData.reduce((s, p) => s + p.totalHours, 0);
-
-  const updateTooltipPos = (segment) => {
-    if (!wrapperRef.current) return;
-
-    const rect = wrapperRef.current.getBoundingClientRect();
-    const tooltipWidth = 240;
-
-    let left =
-      segment.midAngle > 0
-        ? segment.midX + 20
-        : segment.midX - tooltipWidth - 20;
-
-    const minLeft = 10;
-    const maxLeft = rect.width - tooltipWidth - 10;
-
-    if (left < minLeft) left = minLeft;
-    if (left > maxLeft) left = maxLeft;
-
-    setTooltipPos({
-      x: left,
-      y: segment.midY - 40,
-    });
-  };
+  const active = projects.find((p) => p.name === hovered);
 
   return (
-    <div className="donut-chart-container relative" ref={wrapperRef}>
-      <h2 className="section-title">Project-wise Hours Distribution</h2>
-
-      <div className="flex flex-col md:flex-row gap-8 items-center relative">
-        {/* Donut */}
-        <div className="relative shrink-0" style={{ width: "300px", height: "300px" }}>
-          <svg width="100%" height="100%" viewBox="0 0 200 200">
-            {donutSegments.map((segment, idx) => (
-              <path
-                key={idx}
-                d={segment.path}
-                fill={
-                  hoveredProject === segment.project
-                    ? segment.color.light
-                    : segment.color.main
-                }
-                stroke="white"
-                strokeWidth="2"
-                opacity={hoveredProject === segment.project ? 1 : 0.88}
-                className="transition-all duration-300 cursor-pointer"
-                onMouseEnter={() => {
-                  setHoveredProject(segment.project);
-                  updateTooltipPos(segment);
-                }}
-                onMouseLeave={() => setHoveredProject(null)}
-              />
-            ))}
-
-            {/* Inner white circle */}
-            <circle
-              cx="100"
-              cy="100"
-              r="45"
-              fill="white"
-              stroke="#e5e7eb"
-              strokeWidth="2"
-            />
-
-            {/* Total Hours */}
-            <text
-              x="100"
-              y="95"
-              textAnchor="middle"
-              fontSize="12"
-              fill="#6b7280"
-              fontWeight="500"
-            >
-              Total Hours
-            </text>
-            <text
-              x="100"
-              y="115"
-              textAnchor="middle"
-              fontSize="18"
-              fill="#111827"
-              fontWeight="600"
-            >
-              {totalHours.toFixed(1)}
-            </text>
-          </svg>
-
-          {hoveredProject && (
-            <div
-              className="absolute bg-white shadow-lg rounded-xl p-4 w-60"
-              style={{
-                top: tooltipPos.y,
-                left: tooltipPos.x,
-                pointerEvents: "none",
-                zIndex: 999,
-              }}
-            >
-              {(() => {
-                const p = projectData.find((x) => x.name === hoveredProject);
-                const seg = donutSegments.find((x) => x.project === hoveredProject);
-
-                return (
-                  <>
-                    <div className="flex items-center mb-2">
-                      <div
-                        className="w-4 h-4 rounded-sm mr-2"
-                        style={{ backgroundColor: seg.color.main }}
-                      ></div>
-                      <h3 className="font-semibold text-gray-800">
-                        {hoveredProject}
-                      </h3>
-                    </div>
-
-                    <div className="text-sm text-gray-700">
-                      <div className="mb-2">
-                        <strong>Total Hours:</strong>{" "}
-                        {p.totalHours.toFixed(1)} hrs ({p.percentage}%)
-                      </div>
-
-                      <div className="p-2 bg-green-50 border border-green-200 rounded mb-2">
-                        <strong>Billable:</strong>{" "}
-                        {p.billableHours.toFixed(1)} hrs (
-                        {p.billablePercentage}%)
-                      </div>
-
-                      <div className="p-2 bg-orange-50 border border-orange-200 rounded">
-                        <strong>Non-Billable:</strong>{" "}
-                        {p.nonBillableHours.toFixed(1)} hrs (
-                        {p.nonBillablePercentage}%)
-                      </div>
-                    </div>
-                  </>
-                );
-              })()}
-            </div>
-          )}
+    <section className="mtr-card">
+      <div className="mtr-card-head">
+        <div>
+          <h2 className="mtr-card-title">
+            <span className="mtr-card-title-icon">
+              <PieChart />
+            </span>
+            Project-wise Hours
+          </h2>
+          <p className="mtr-card-sub">Share of logged hours per project. Hover for the billable split.</p>
         </div>
+        {projects.length > 0 && (
+          <span className="mtr-badge">
+            {projects.length} {projects.length === 1 ? "project" : "projects"}
+          </span>
+        )}
+      </div>
 
-        {/* Legend */}
-        <div className="flex-1 w-full self-stretch">
-          <div className="h-full rounded-xl border border-gray-100 bg-gray-50/60 p-4">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-3">
-              Projects
-            </h3>
-
-            <div className="divide-y divide-gray-100">
-              {donutSegments.map((segment, idx) => (
-                <div
-                  key={idx}
-                  className={`flex items-center gap-3 px-2 py-3 cursor-pointer rounded-lg transition-colors ${
-                    hoveredProject === segment.project ? "bg-white shadow-sm" : "hover:bg-white/70"
-                  }`}
-                  onMouseEnter={() => {
-                    setHoveredProject(segment.project);
-                    updateTooltipPos(segment);
-                  }}
-                  onMouseLeave={() => setHoveredProject(null)}
-                >
-                  <div
-                    className="w-3.5 h-3.5 rounded-md shrink-0"
-                    style={{ backgroundColor: segment.color.main }}
-                  ></div>
-
-                  <div className="flex-1 min-w-0">
-                    <div className="font-medium text-gray-800 truncate">
-                      {segment.project}
-                    </div>
-                    <div className="text-gray-500 text-sm">
-                      {segment.data.totalHours.toFixed(1)} hrs
-                    </div>
-                  </div>
-
-                  <div
-                    className="text-sm font-bold tabular-nums"
-                    style={{ color: segment.color.main }}
-                  >
-                    {segment.data.percentage}%
-                  </div>
-                </div>
-              ))}
+      {projects.length === 0 ? (
+        <div className="mtr-empty">
+          <span className="mtr-empty-icon">
+            <Inbox size={18} />
+          </span>
+          <strong>No project hours yet</strong>
+          No project time was logged for this month.
+        </div>
+      ) : (
+        <div className="flex flex-1 flex-col items-center gap-5 sm:flex-row sm:items-center">
+          {/* Donut */}
+          <div className="relative shrink-0" style={{ width: 200, height: 200 }}>
+            <svg width="100%" height="100%" viewBox="0 0 200 200" role="img" aria-label="Project-wise hours distribution">
+              <circle cx={CENTER} cy={CENTER} r={(OUTER_R + INNER_R) / 2} fill="none" stroke="#eef0f6" strokeWidth={OUTER_R - INNER_R} />
+              {segments.length === 1 ? (
+                <circle
+                  cx={CENTER}
+                  cy={CENTER}
+                  r={(OUTER_R + INNER_R) / 2}
+                  fill="none"
+                  stroke={segments[0].color}
+                  strokeWidth={OUTER_R - INNER_R}
+                  onMouseEnter={() => setHovered(segments[0].name)}
+                  onMouseLeave={() => setHovered(null)}
+                />
+              ) : (
+                segments.map((s) => (
+                  <path
+                    key={s.name}
+                    d={slicePath(s.start, s.end)}
+                    fill={s.color}
+                    stroke="#fff"
+                    strokeWidth="2"
+                    opacity={hovered && hovered !== s.name ? 0.35 : 1}
+                    className="cursor-pointer transition-opacity duration-200"
+                    onMouseEnter={() => setHovered(s.name)}
+                    onMouseLeave={() => setHovered(null)}
+                  />
+                ))
+              )}
+            </svg>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-12 text-center">
+              {active ? (
+                <>
+                  <span className="max-w-full truncate text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    {active.name}
+                  </span>
+                  <span className="text-xl font-bold tabular-nums text-[#0a174e]">{fmt(active.totalHours)}</span>
+                  <span className="text-[11px] font-semibold text-slate-500">{active.percentage}% of total</span>
+                </>
+              ) : (
+                <>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Total hours</span>
+                  <span className="text-2xl font-bold tabular-nums text-[#0a174e]">{fmt(totalHours)}</span>
+                </>
+              )}
             </div>
           </div>
+
+          {/* Legend */}
+          <ul className="w-full min-w-0 flex-1 space-y-0.5 overflow-y-auto" style={{ maxHeight: 240 }}>
+            {projects.map((p) => (
+              <li
+                key={p.name}
+                className="mtr-legend-row"
+                data-active={hovered === p.name}
+                onMouseEnter={() => setHovered(p.name)}
+                onMouseLeave={() => setHovered(null)}
+              >
+                <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: p.color }} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-slate-800" title={p.name}>{p.name}</p>
+                  <p className="text-[11px] text-slate-500">
+                    <span className="text-emerald-700">{fmt(p.billableHours)} billable ({pct(p.billableHours, p.totalHours)}%)</span>
+                    {" · "}
+                    {fmt(p.nonBillableHours)} non-billable
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-sm font-bold tabular-nums text-[#0a174e]">{p.percentage}%</p>
+                  <p className="text-[11px] tabular-nums text-slate-500">{fmt(p.totalHours)} hrs</p>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
-      </div>
-    </div>
+      )}
+    </section>
   );
 };
 

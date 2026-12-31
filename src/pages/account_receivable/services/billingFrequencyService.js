@@ -59,7 +59,8 @@ export const getApiErrorMessage = (error, fallback = "Something went wrong. Plea
 };
 
 // Normalizes a BillingFrequencyResponseDto — DTO fields only:
-// { billingFrequencyId, billingFrequencyName, description, isActive, createdAt, updatedAt }.
+// { billingFrequencyId, billingFrequencyName, description, durationValue, durationUnit,
+//   isActive, createdAt, updatedAt }. durationUnit is DAYS | MONTHS | YEARS.
 export const normalizeBillingFrequency = (item = {}) => {
   if (!item || typeof item !== "object") return {};
 

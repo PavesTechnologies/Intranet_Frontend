@@ -5,25 +5,25 @@ import {
   CheckCircle2,
   XCircle,
   DollarSign,
-  RefreshCw,
   Eye,
-  ArrowRight,
   FileText,
   FileCheck,
 } from "lucide-react";
 
 import PageHeader from "../../../components/ui/PageHeader";
 import { PageCard, PageCardContent } from "../../../components/Cards/PageCard";
-import { KPICard } from "../../../components/kpi/KPI";
 import Button from "../../../components/Button/Button";
 import Loader from "../../../components/ui/Loader";
 import SearchInput from "../../../components/filter/Searchbar";
-import FilterListbox from "../../../components/filter/FilterListbox";
+import ARClearFiltersButton from "../components/common/ARClearFiltersButton";
+import ARFilterSelect, { buildFilterOptions } from "../components/common/ARFilterSelect";
 import Pagination from "../../../components/Pagination/pagination";
 import StatusBadge from "../../../components/status/statusbadge";
 import ConfirmationModal from "../../../components/confirmation_modal/ConfirmationModal";
 import { showStatusToast } from "../../../components/toastfy/toast";
 import ARTable from "../components/common/ARTable";
+import ARKPICard from "../components/common/ARKPICard";
+import ARKPIStatusTabs from "../components/common/ARKPIStatusTabs";
 import ActionMenu from "../components/common/ActionMenu";
 import { formatCurrency, formatDisplayDate, formatDisplayDateTime } from "../utils/format";
 import {
@@ -32,12 +32,13 @@ import {
   approveInvoice,
   rejectInvoice,
 } from "../services/invoiceService";
+import { RECORD_LOCK_ACTION, RECORD_LOCK_RESOURCE } from "../services/recordLockService";
+import useRecordLock from "../hooks/useRecordLock";
+import useTableSort, { toSortNumber, toSortTime } from "../hooks/useTableSort";
 
 /* ------------------------------------------------------------------ */
 /* Global constants                                                    */
 /* ------------------------------------------------------------------ */
-
-const INVOICE_GENERATION_PATH = "/account-receivable/invoice-generation";
 
 // Same page size as the other AR list pages (e.g. BillingApprovals)
 const PAGE_SIZE = 5;
@@ -81,17 +82,46 @@ const TABLE_ALIGNMENTS = {
   invoiceNumber: "left",
   client: "left",
   project: "left",
-  billingPeriod: "center",
-  invoiceDate: "center",
+  billingPeriod: "left",
+  invoiceDate: "left",
   dueDate: "center",
-  grandTotal: "right",
+  grandTotal: "left",
   status: "center",
   submittedAt: "left",
   lastAction: "left",
   actions: "center",
 };
 
+const TABLE_HEADER_ALIGNMENTS = {
+  client: "center",
+  project: "center",
+  billingPeriod: "center",
+  invoiceDate: "center",
+  dueDate: "center",
+  grandTotal: "center",
+  status: "center",
+  submittedAt: "center",
+  lastAction: "center",
+  actions: "center",
+}
+
+
 const getInvoiceStatus = (inv) => (inv.status || inv.invoiceStatus || "").toUpperCase();
+
+// Column key → raw value to sort on (the table cells themselves are JSX).
+const SORT_ACCESSORS = {
+  invoiceNumber: (inv) => inv.invoiceNumber,
+  client: (inv) => inv.clientName,
+  project: (inv) => inv.projectName,
+  billingPeriod: (inv) => toSortTime(inv.billingPeriodStart) ?? inv.billingPeriod,
+  invoiceDate: (inv) => toSortTime(inv.invoiceDate),
+  dueDate: (inv) => toSortTime(inv.dueDate),
+  grandTotal: (inv) => toSortNumber(inv.grandTotal),
+  status: (inv) => getInvoiceStatus(inv),
+  submittedAt: (inv) => toSortTime(inv.submittedAt),
+  lastAction: (inv) => toSortTime(inv.lastActionAt),
+};
+const getInvoiceRecordId = (inv) => inv?.invoiceId || inv?.billingSnapshotId || inv?.snapshotId;
 
 export default function InvoiceApproval() {
   const navigate = useNavigate();
@@ -104,6 +134,7 @@ export default function InvoiceApproval() {
   // Filters + pagination
   const [searchQuery, setSearchQuery] = useState("");
   const [statusTab, setStatusTab] = useState(STATUS_TABS.ALL);
+  const [clientFilter, setClientFilter] = useState("ALL");
   const [currentPage, setCurrentPage] = useState(1);
 
   // Confirmation modal states
@@ -113,14 +144,48 @@ export default function InvoiceApproval() {
   const [rejectLoading, setRejectLoading] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
 
+  // Approve / Reject from the list first take the backend APPROVAL lock; the
+  // confirmation modal only opens once it is ours. A 409 leaves the modal
+  // closed (the hook shows the backend's owner message). The lock is released
+  // on cancel, on success and on unmount.
+  const recordLock = useRecordLock(RECORD_LOCK_RESOURCE.INVOICE);
+  const [lockingInvoiceId, setLockingInvoiceId] = useState(null);
+
+  const startDecision = async (inv, openModal) => {
+    const invId = getInvoiceRecordId(inv);
+    if (!invId || lockingInvoiceId) return;
+    setLockingInvoiceId(invId);
+    try {
+      const result = await recordLock.acquire(invId, RECORD_LOCK_ACTION.APPROVAL);
+      if (result.acquired) openModal();
+    } finally {
+      setLockingInvoiceId(null);
+    }
+  };
+
+  const closeApproveModal = () => {
+    if (approveLoading) return;
+    setApproveTarget(null);
+    recordLock.release();
+  };
+
+  const closeRejectModal = () => {
+    if (rejectLoading) return;
+    setRejectTarget(null);
+    setRejectReason("");
+    recordLock.release();
+  };
+
   const handleConfirmApprove = async () => {
     if (!approveTarget) return;
-    const invId = approveTarget.invoiceId || approveTarget.billingSnapshotId || approveTarget.snapshotId;
+    const invId = getInvoiceRecordId(approveTarget);
     setApproveLoading(true);
     try {
       await approveInvoice(invId);
+      recordLock.release();
       showStatusToast("Invoice approved successfully.", "success");
       setApproveTarget(null);
+      navigate("/account-receivable/invoice-approval", { replace: true });
       await loadData();
     } catch (err) {
       const msg = getInvoiceErrorMessage(err, "Failed to approve invoice.");
@@ -132,7 +197,7 @@ export default function InvoiceApproval() {
 
   const handleConfirmReject = async () => {
     if (!rejectTarget) return;
-    const invId = rejectTarget.invoiceId || rejectTarget.billingSnapshotId || rejectTarget.snapshotId;
+    const invId = getInvoiceRecordId(rejectTarget);
     if (!rejectReason.trim()) {
       showStatusToast("Please provide a reason for rejection.", "error");
       return;
@@ -140,9 +205,11 @@ export default function InvoiceApproval() {
     setRejectLoading(true);
     try {
       await rejectInvoice(invId, rejectReason.trim());
+      recordLock.release();
       showStatusToast("Invoice rejected.", "success");
       setRejectTarget(null);
       setRejectReason("");
+      navigate("/account-receivable/invoice-approval", { replace: true });
       await loadData();
     } catch (err) {
       const msg = getInvoiceErrorMessage(err, "Failed to reject invoice.");
@@ -208,13 +275,6 @@ export default function InvoiceApproval() {
     { key: STATUS_TABS.REJECTED, label: "Rejected", icon: XCircle, color: "bg-rose-600 text-white" },
   ];
 
-  const statusFilterOptions = [
-    { value: STATUS_TABS.ALL, label: `All Statuses (${kpis.ALL})` },
-    { value: STATUS_TABS.PENDING, label: `Pending Approval (${kpis.PENDING_APPROVAL})` },
-    { value: STATUS_TABS.APPROVED, label: `Approved (${kpis.APPROVED})` },
-    { value: STATUS_TABS.REJECTED, label: `Rejected (${kpis.REJECTED})` },
-  ];
-
   const handleKpiClick = (key) => {
     if (key === STATUS_TABS.ALL) {
       setStatusTab(STATUS_TABS.ALL);
@@ -224,24 +284,18 @@ export default function InvoiceApproval() {
     setCurrentPage(1);
   };
 
-  const handleStatusChange = (value) => {
-    setStatusTab(value);
-    setCurrentPage(1);
-  };
-
   const handleSearchInputChange = (e) => {
     setSearchQuery(e.target.value);
     setCurrentPage(1);
   };
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [statusTab, searchQuery]);
+  const clientOptions = useMemo(() => buildFilterOptions(invoices, (inv) => inv.clientName), [invoices]);
 
   const filteredInvoices = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return invoices.filter((inv) => {
       if (statusTab !== STATUS_TABS.ALL && getInvoiceStatus(inv) !== statusTab) return false;
+      if (clientFilter !== "ALL" && inv.clientName !== clientFilter) return false;
 
       if (q) {
         const haystack = [
@@ -254,12 +308,29 @@ export default function InvoiceApproval() {
       }
       return true;
     });
-  }, [invoices, statusTab, searchQuery]);
+  }, [invoices, statusTab, clientFilter, searchQuery]);
 
-  const totalPages = Math.ceil(filteredInvoices.length / PAGE_SIZE) || 1;
+  const { sortedItems: sortedInvoices, sortConfig, requestSort, sortableColumns } = useTableSort(
+    filteredInvoices,
+    SORT_ACCESSORS
+  );
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [statusTab, clientFilter, searchQuery, sortConfig]);
+
+  const hasFilters = statusTab !== STATUS_TABS.ALL || clientFilter !== "ALL" || Boolean(searchQuery);
+  const clearFilters = () => {
+    setStatusTab(STATUS_TABS.ALL);
+    setClientFilter("ALL");
+    setSearchQuery("");
+    setCurrentPage(1);
+  };
+
+  const totalPages = Math.ceil(sortedInvoices.length / PAGE_SIZE) || 1;
   const paginatedInvoices = useMemo(
-    () => filteredInvoices.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
-    [filteredInvoices, currentPage]
+    () => sortedInvoices.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [sortedInvoices, currentPage]
   );
 
   const handleReviewInvoice = (inv) => {
@@ -290,14 +361,7 @@ export default function InvoiceApproval() {
     });
   };
 
-  const refreshButton = (label = "Refresh") => (
-    <Button variant="outline" size="sm" onClick={() => loadData(true)} disabled={refreshing}>
-      <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-      {label}
-    </Button>
-  );
-
-  const kpiSection = (
+  const kpiCardsSection = (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
       {kpiCards.map((kpi) => (
         <button
@@ -305,28 +369,32 @@ export default function InvoiceApproval() {
           type="button"
           onClick={() => handleKpiClick(kpi.key)}
           title={`Filter by ${kpi.label}`}
-          className="text-left rounded-xl transition-transform active:scale-[0.99] focus:outline-none"
+          className="w-full rounded-xl text-left transition-transform active:scale-[0.99] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
         >
-          <KPICard
+          <ARKPICard
             label={kpi.label}
             value={loading ? "…" : kpis[kpi.key]}
             icon={<kpi.icon className="h-5 w-5" />}
             color={kpi.color}
-            className="h-full w-full cursor-pointer bg-white shadow-sm border border-slate-200 transition-all hover:shadow-md"
+            className="h-full w-full"
           />
         </button>
       ))}
-
-      <div className="col-span-2 sm:col-span-1">
-        <KPICard
-          label="Total Approval Value"
-          value={loading ? "…" : formatCurrency(kpis.totalApprovalValue, kpis.currency)}
-          icon={<DollarSign className="h-5 w-5" />}
-          color="bg-indigo-600 text-white"
-          className="h-full w-full bg-white shadow-sm border border-slate-200"
-        />
-      </div>
     </div>
+  );
+
+  const kpiSection = (
+    <ARKPIStatusTabs
+      label="Invoice approval status"
+      loading={loading}
+      items={kpiCards.map((kpi) => ({
+        key: kpi.key,
+        label: kpi.label,
+        value: kpis[kpi.key],
+        active: statusTab === kpi.key,
+        onClick: () => handleKpiClick(kpi.key),
+      }))}
+    />
   );
 
   if (loading && !refreshing) {
@@ -340,11 +408,10 @@ export default function InvoiceApproval() {
   // Error state with retry
   if (error && !loading && invoices.length === 0) {
     return (
-      <div className="space-y-4">
+      <div className="w-full space-y-6">
         <PageHeader
           title="Invoice Approval"
           subtitle="Review, approve, and track invoices through the invoice approval lifecycle."
-          actions={refreshButton("Retry")}
         />
 
         <PageCard>
@@ -359,13 +426,6 @@ export default function InvoiceApproval() {
               <p className="text-sm text-red-600">{error}</p>
             </div>
             <div className="pt-3">
-              <Button
-                onClick={() => loadData(true)}
-                className="bg-[#0A0082] text-white hover:bg-[#0A0082]/90 font-semibold px-6 py-2.5"
-              >
-                <RefreshCw className="mr-2 h-4 w-4" />
-                Retry
-              </Button>
             </div>
           </PageCardContent>
         </PageCard>
@@ -376,14 +436,13 @@ export default function InvoiceApproval() {
   // Genuine empty state: zero workflow records exist
   if (!loading && invoices.length === 0) {
     return (
-      <div className="space-y-4">
+      <div className="w-full space-y-6">
         <PageHeader
           title="Invoice Approval"
           subtitle="Review, approve, and track invoices through the invoice approval lifecycle."
-          actions={refreshButton()}
         />
 
-        {kpiSection}
+        {kpiCardsSection}
 
         <PageCard>
           <PageCardContent className="p-12 text-center space-y-4">
@@ -398,15 +457,6 @@ export default function InvoiceApproval() {
                 Generated invoices submitted for approval will appear here for review and historical auditing.
               </p>
             </div>
-            <div className="pt-3">
-              <Button
-                onClick={() => navigate(INVOICE_GENERATION_PATH)}
-                className="bg-[#0A0082] text-white hover:bg-[#0A0082]/90 font-semibold px-6 py-2.5"
-              >
-                Go to Invoice Generation
-                <ArrowRight className="ml-2 h-4 w-4" />
-              </Button>
-            </div>
           </PageCardContent>
         </PageCard>
       </div>
@@ -417,6 +467,7 @@ export default function InvoiceApproval() {
     const rawStatus = getInvoiceStatus(item);
     const isPending = rawStatus === STATUS_TABS.PENDING;
     const isRejected = rawStatus === STATUS_TABS.REJECTED;
+    const isLockingRow = lockingInvoiceId !== null && lockingInvoiceId === getInvoiceRecordId(item);
 
     return {
       onRowClick: () => handleReviewInvoice(item),
@@ -437,22 +488,22 @@ export default function InvoiceApproval() {
         </div>
       ),
       billingPeriod: (
-        <div className="flex items-center justify-center font-medium text-slate-700">
+        <div className="flex items-center justify-start font-medium text-slate-700">
           {item.billingPeriod || "—"}
         </div>
       ),
       invoiceDate: (
-        <div className="flex items-center justify-center font-medium text-slate-700">
+        <div className="flex items-center justify-start font-medium text-slate-700">
           {item.invoiceDate ? formatDisplayDate(item.invoiceDate) : "—"}
         </div>
       ),
       dueDate: (
-        <div className="flex items-center justify-center font-medium text-slate-700">
+        <div className="flex items-center justify-start font-medium text-slate-700">
           {item.dueDate ? formatDisplayDate(item.dueDate) : "—"}
         </div>
       ),
       grandTotal: (
-        <div className="text-right font-mono font-bold text-slate-900">
+        <div className="text-left tabular-nums font-bold text-slate-900">
           {formatCurrency(item.grandTotal || 0, item.currency || item.currencyCode || "USD")}
         </div>
       ),
@@ -462,8 +513,8 @@ export default function InvoiceApproval() {
           {isRejected && (
             <span
               className={`inline-block text-[10px] font-bold px-1.5 py-0.5 rounded border ${item.correctionRequired
-                  ? "bg-rose-50 text-rose-700 border-rose-200"
-                  : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                ? "bg-rose-50 text-rose-700 border-rose-200"
+                : "bg-emerald-50 text-emerald-700 border-emerald-200"
                 }`}
             >
               {item.correctionRequired ? "Correction Required" : "Ready to Resubmit"}
@@ -499,20 +550,23 @@ export default function InvoiceApproval() {
                 onClick: () => handleReviewInvoice(item),
               },
               {
-                label: "Approve Invoice",
+                label: isLockingRow ? "Acquiring lock..." : "Approve Invoice",
                 icon: <CheckCircle2 className="h-4 w-4 text-emerald-600" />,
                 hidden: !isPending,
-                onClick: () => setApproveTarget(item),
+                disabled: Boolean(lockingInvoiceId),
+                onClick: () => startDecision(item, () => setApproveTarget(item)),
               },
               {
-                label: "Reject Invoice",
+                label: isLockingRow ? "Acquiring lock..." : "Reject Invoice",
                 icon: <XCircle className="h-4 w-4 text-rose-600" />,
                 hidden: !isPending,
                 danger: true,
-                onClick: () => {
-                  setRejectReason("");
-                  setRejectTarget(item);
-                },
+                disabled: Boolean(lockingInvoiceId),
+                onClick: () =>
+                  startDecision(item, () => {
+                    setRejectReason("");
+                    setRejectTarget(item);
+                  }),
               },
             ]}
           />
@@ -522,40 +576,41 @@ export default function InvoiceApproval() {
   });
 
   return (
-    <div className="space-y-4">
+    <div className="w-full space-y-6">
       {/* 1. Page Header */}
       <PageHeader
         title="Invoice Approval"
         subtitle="Review, approve, and track invoices through the invoice approval lifecycle."
-        actions={refreshButton()}
       />
 
       {/* 2. KPI Cards — click to filter, click the active card again to clear */}
-      {kpiSection}
+      {kpiCardsSection}
 
       {/* 3. Main Data Card */}
       <PageCard>
         <PageCardContent className="p-4 sm:p-5 space-y-4">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="w-full lg:max-w-md">
-              <SearchInput
-                value={searchQuery}
-                onChange={handleSearchInputChange}
-                onSearch={(val) => setSearchQuery(val)}
-                placeholder="Search by invoice number, project, client, or snapshot..."
-              />
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">Invoice approvals</h2>
+              <p className="mt-0.5 text-xs text-slate-500">Review invoices by approval status and track their latest action.</p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="w-48 sm:w-52">
-                <FilterListbox
-                  options={statusFilterOptions}
-                  value={statusTab}
-                  onChange={handleStatusChange}
-                  placeholder="Filter by Status"
+            <div className="flex w-full flex-wrap items-center justify-end gap-2 lg:w-auto lg:flex-nowrap">
+              <ARFilterSelect label="Client" value={clientFilter} onChange={setClientFilter} options={clientOptions} />
+              <div className="min-w-[220px] flex-1 lg:w-[340px] lg:flex-none">
+                <SearchInput
+                  value={searchQuery}
+                  onChange={handleSearchInputChange}
+                  onSearch={(val) => setSearchQuery(val)}
+                  placeholder="Search by invoice number, project, client, or snapshot..."
                 />
               </div>
+              {hasFilters && <ARClearFiltersButton onClick={clearFilters} title="Clear all search, client and status filters" />}
             </div>
           </div>
+          <p className="text-xs font-medium text-slate-600">
+            Total approval value <span className="ml-1 font-semibold text-slate-900">{loading ? "…" : formatCurrency(kpis.totalApprovalValue, kpis.currency)}</span>
+          </p>
+          {kpiSection}
 
           <div className="overflow-x-auto">
             <ARTable
@@ -563,10 +618,14 @@ export default function InvoiceApproval() {
               columns={TABLE_COLUMNS}
               rows={tableRows}
               alignments={TABLE_ALIGNMENTS}
+              headerAlignments={TABLE_HEADER_ALIGNMENTS}
+              sortableColumns={sortableColumns}
+              sortConfig={sortConfig}
+              onSort={requestSort}
               loading={loading}
               emptyMessage="No matching invoices found for the selected criteria."
             />
-            {!loading && filteredInvoices.length > 0 && (
+            {!loading && sortedInvoices.length > 0 && (
               <Pagination
                 currentPage={currentPage}
                 totalPages={totalPages}
@@ -590,7 +649,7 @@ export default function InvoiceApproval() {
         confirmText="Approve"
         variant="primary"
         isLoading={approveLoading}
-        onCancel={() => !approveLoading && setApproveTarget(null)}
+        onCancel={closeApproveModal}
         onConfirm={handleConfirmApprove}
       />
 
@@ -606,12 +665,7 @@ export default function InvoiceApproval() {
         confirmText="Reject Invoice"
         variant="danger"
         isLoading={rejectLoading}
-        onCancel={() => {
-          if (!rejectLoading) {
-            setRejectTarget(null);
-            setRejectReason("");
-          }
-        }}
+        onCancel={closeRejectModal}
         onConfirm={handleConfirmReject}
       >
         <div className="mt-3">

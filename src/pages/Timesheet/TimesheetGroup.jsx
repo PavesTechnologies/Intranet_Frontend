@@ -10,7 +10,14 @@ import {
   ChevronUp,
   Plus,
   Trash2,
+  Lock,
+  Users,
+  TrendingUp,
+  TrendingDown,
+  Send,
+  Layers,
 } from "lucide-react";
+import TsStatusBadge, { statusAccent } from "./components/TsStatusBadge";
 import Tooltip from "../../components/status/Tooltip";
 import { showStatusToast } from "../../components/toastfy/toast";
 import api from "../../api/axiosInstance";
@@ -52,31 +59,24 @@ export const ConfirmDialog = ({
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-30 flex justify-center items-center z-50">
-           {" "}
       <div className="bg-white p-6 rounded shadow-lg max-w-sm w-full">
-               {" "}
-        <h2 className="text-lg font-semibold mb-4 text-left">{title}</h2>       {" "}
-        <p className="mb-6 text-left">{message}</p>       {" "}
+        <h2 className="text-lg font-semibold mb-4 text-left">{title}</h2> {" "}
+        <p className="mb-6 text-left">{message}</p> {" "}
         <div className="flex justify-end space-x-3">
-                   {" "}
           <button
             onClick={onCancel}
             className="px-4 py-2 bg-gray-300 rounded hover:bg-gray-400"
           >
-                        Cancel          {" "}
+                        Cancel {" "}
           </button>
-                   {" "}
           <button
             onClick={onConfirm}
             className="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"
           >
-                        Confirm          {" "}
+                        Confirm {" "}
           </button>
-                 {" "}
         </div>
-             {" "}
       </div>
-         {" "}
     </div>
   );
 };
@@ -92,6 +92,8 @@ const formatDate = (dateStr) => {
       month: "short",
     }), // Check if day is Sunday (0) or Saturday (6)
     isWeekend: dayOfWeek === 0 || dayOfWeek === 6,
+    weekday: date.toLocaleDateString("en-US", { weekday: "short" }),
+    day: date.getDate(),
   };
 };
 
@@ -250,13 +252,13 @@ const TimesheetGroup = ({
     const weeklyStatus = weekData.status?.toUpperCase();
 
     if (weeklyStatus === "APPROVED") {
-      return "Week Already Approved";
+      return "This week is approved. Nothing left to submit.";
     }
     if (weeklyStatus === "PARTIALLY APPROVED") {
-      return "Week Partially Approved";
+      return "Submitted. Some days are approved, the rest are waiting for approval.";
     }
     if (weeklyStatus === "SUBMITTED") {
-      return "Week Already Submitted";
+      return "Submitted. Waiting for approval.";
     }
 
     return "SUBMIT WEEK";
@@ -386,7 +388,40 @@ const TimesheetGroup = ({
     return s === "approved" || s === "partially approved";
   };
 
-  const isDayLocked = (timesheet) => isStatusLocked(timesheet?.status);
+  // A day is locked by the same rule the backend enforces on add/update/delete
+  // (TimeSheetService.loadEditableTimesheet): the day is approved or partially
+  // approved, its WEEK is, or it was created automatically for a holiday/leave.
+  // Returns the reason shown to the user, or null when the day is editable.
+  const weekLocked = isWeeklyFormat && isStatusLocked(weekData?.status);
+  const statusWords = (value) => value?.toLowerCase().replace(/_/g, " ");
+  const dayLockReason = (timesheet) => {
+    if (timesheet?.defaultHolidayTimesheet || timesheet?.isLeaveTimesheet) {
+      return "This day was created automatically for a holiday or leave, so it can't be edited.";
+    }
+    if (isStatusLocked(timesheet?.status)) {
+      return `This day is ${statusWords(timesheet.status)}, so it can't be edited.`;
+    }
+    if (weekLocked) {
+      return `This week is ${statusWords(weekData.status)}, so its days can't be edited.`;
+    }
+    return null;
+  };
+  const isDayLocked = (timesheet) => dayLockReason(timesheet) !== null;
+
+  // Tooltip for the Locked label: why, and who approved it.
+  const lockTooltip = (timesheet) => {
+    const approvedBy = (timesheet?.actionStatus || [])
+      .filter((a) => (a.status || "").toLowerCase() === "approved")
+      .map((a) => a.approverName)
+      .filter(Boolean);
+    return (
+      <div className="max-w-xs space-y-1 text-xs">
+        <p className="font-semibold">Locked</p>
+        <p>{dayLockReason(timesheet)}</p>
+        {approvedBy.length > 0 && <p>Approved by {approvedBy.join(", ")}</p>}
+      </div>
+    );
+  };
 
   // ---- Entry selection (day-scoped) ----
   // Counts are derived by intersecting with this day's row ids, never by
@@ -425,6 +460,35 @@ const TimesheetGroup = ({
     if (targetTimesheetId != null)
       setOpenDays((prev) => ({ ...prev, [targetTimesheetId]: true }));
   };
+
+  // Ticking one row: a row from another day starts a fresh selection for this day,
+  // so a bulk delete never mixes days.
+  const toggleDayRow = (targetTimesheetId, rowId, checked) => {
+    const key = dayKeyFor(targetTimesheetId);
+    if (selection.key !== key) {
+      if (!checked) return;
+      setSelection({ key, timesheetId: targetTimesheetId ?? null });
+      setSelectedEntryIds([rowId]);
+      return;
+    }
+    const next = checked
+      ? [...new Set([...selectedEntryIds, rowId])]
+      : selectedEntryIds.filter((id) => id !== rowId);
+    setSelectedEntryIds(next);
+    if (!next.length) setSelection({ key: null, timesheetId: null });
+  };
+
+  // Bulk props for EntriesTable — only when the day has more than one row to pick from.
+  const bulkFor = (targetTimesheetId, rowIds, sel, canSelect, label) =>
+    canSelect && rowIds.length > 1
+      ? {
+          checked: selection.key === dayKeyFor(targetTimesheetId) && sel.allSelected,
+          indeterminate: selection.key === dayKeyFor(targetTimesheetId) && sel.someSelected,
+          onToggleAll: (checked) => toggleDaySelectAll(targetTimesheetId, checked, rowIds),
+          onToggleRow: (rowId, checked) => toggleDayRow(targetTimesheetId, rowId, checked),
+          label,
+        }
+      : null;
 
   const handleDeleteTimesheetClick = (timesheet) => {
     if (getEntryIds(timesheet).length === 0) {
@@ -495,46 +559,9 @@ const TimesheetGroup = ({
   const monthName = isWeeklyFormat ? weekData.monthName : null;
   const year = isWeeklyFormat ? weekData.year : null; // Custom status badge with correct colors
 
-  const CustomStatusBadge = ({ label, size = "sm" }) => {
-    const getStatusColor = (status) => {
-      switch (status?.toLowerCase()) {
-        case "leave day":
-          return "bg-red-100 text-violet-800 border-red-300";
-        case "holiday":
-          return "bg-red-100 text-violet-800 border-red-300";
-        case "draft":
-        case "submitted":
-          return "bg-yellow-100 text-yellow-800 border-yellow-300";
-        case "approved":
-        case "partially_approved":
-          return "bg-green-100 text-green-800 border-green-300";
-        case "partially approved":
-          return "bg-green-100 text-green-800 border-green-300";
-        case "rejected":
-          return "bg-red-100 text-red-800 border-red-300";
-        case "weekend":
-          return "bg-yellow-100 text-yellow-800 border-yellow-300";
-        default:
-          return "bg-gray-100 text-gray-800 border-gray-300";
-      }
-    };
-
-    const sizeStyles = {
-      sm: "text-xs px-2 py-0.5",
-      md: "text-sm px-3 py-1",
-      lg: "text-base px-4 py-1.5",
-    };
-
-    return (
-      <span
-        className={`inline-block rounded-full font-medium border text-center ${getStatusColor(
-          label,
-        )} ${sizeStyles[size]}`}
-      >
-        {label}
-      </span>
-    );
-  };
+  const CustomStatusBadge = ({ label, size = "sm" }) => (
+    <TsStatusBadge status={label} size={size} />
+  );
 
   const formatApproverTooltip = (approvers) => {
     if (!approvers || approvers.length === 0) {
@@ -554,54 +581,36 @@ const TimesheetGroup = ({
 
     return (
       <div className="space-y-2 text-xs">
-               {" "}
         {approved.length > 0 && (
           <div>
-                       {" "}
             <div className="flex items-center gap-1 font-medium text-green-400">
-                            <CheckCircle size={14} /> Approved by:          
-               {" "}
+                            <CheckCircle size={14} /> Approved by:
             </div>
-                       {" "}
             <ul className="list-disc list-inside text-gray-200 ml-4">
-                           {" "}
               {approved.map((a) => (
                 <li key={a.approverName}>{a.approverName}</li>
               ))}
-                         {" "}
             </ul>
-                     {" "}
           </div>
         )}
-               {" "}
         {pending.length > 0 && (
           <div>
-                       {" "}
             <div className="flex items-center gap-1 font-medium text-yellow-400">
-                            <Clock size={14} /> Yet to be approved by:          
-               {" "}
+                            <Clock size={14} /> Yet to be approved by:
             </div>
-                       {" "}
             <ul className="list-disc list-inside text-gray-200 ml-4">
-                           {" "}
               {pending.map((a) => (
                 <li key={a.approverName}>{a.approverName}</li>
               ))}
-                         {" "}
             </ul>
-                     {" "}
           </div>
         )}
-               {" "}
         {rejected.length > 0 && (
           <div>
-                       {" "}
             <div className="flex items-center gap-1 font-medium text-red-400">
-                            <XCircle size={14} /> Rejected by:            {" "}
+                            <XCircle size={14} /> Rejected by: {" "}
             </div>
-                       {" "}
             <ul className="list-disc list-inside text-gray-200 ml-4">
-                           {" "}
               {rejected.map((a) => (
                 <li key={a.approverName}>
                   <span>{a.approverName}</span>
@@ -612,79 +621,14 @@ const TimesheetGroup = ({
                   )}
                 </li>
               ))}
-                         {" "}
             </ul>
-                     {" "}
           </div>
         )}
-             {" "}
       </div>
     );
-  }; // Determine border color based on status
+  };
 
-  const getBorderColor = () => {
-    if (isWeeklyFormat) {
-      const status = currentStatus?.toLowerCase();
-      if (
-        status === "approved" ||
-        status === "partially approved" ||
-        status === "partially_approved"
-      )
-        return "border-green-500";
-      if (status === "rejected") return "border-red-500";
-      if (status === "draft" || status === "submitted")
-        return "border-yellow-500";
-      return "border-gray-500";
-    }
-    return "border-gray-300";
-  }; // Determine background color for week header based on status
-
-  const getWeekHeaderBgColor = () => {
-    if (isWeeklyFormat) {
-      const status = currentStatus?.toLowerCase();
-      if (
-        status === "approved" ||
-        status === "partially approved" ||
-        status === "partially_approved"
-      )
-        return "bg-green-50 border-b-green-200";
-      if (status === "rejected") return "bg-red-50 border-b-red-200";
-      if (status === "draft" || status === "submitted")
-        return "bg-yellow-50 border-b-yellow-200";
-      return "bg-gray-50 border-b-gray-200";
-    }
-    return "bg-blue-50 border-b-blue-200";
-  }; // Determine week badge color based on status
-
-  const getWeekBadgeColor = () => {
-    if (isWeeklyFormat) {
-      const status = currentStatus?.toLowerCase();
-      if (
-        status === "approved" ||
-        status === "partially approved" ||
-        status === "partially_approved"
-      )
-        return "bg-green-600";
-      if (status === "rejected") return "bg-red-600";
-      if (status === "draft" || status === "submitted") return "bg-yellow-600";
-      return "bg-gray-600";
-    }
-    return "bg-blue-600";
-  }; // Determine total hours text color based on status
-
-  const getTotalHoursColor = () => {
-    if (isWeeklyFormat) {
-      const status = currentStatus?.toLowerCase();
-      if (status === "approved" || status === "partially approved")
-        return "text-green-700";
-      if (status === "rejected") return "text-red-700";
-      if (status === "draft" || status === "submitted")
-        return "text-yellow-700";
-      return "text-gray-700";
-    }
-    return "text-blue-700";
-  }; // Calculate the first and last date of the current month
-
+  // First and last date of the current month
   const today = new Date();
   const firstDateOfMonth = new Date(today.getFullYear(), today.getMonth(), 1)
     .toISOString()
@@ -711,97 +655,90 @@ const TimesheetGroup = ({
 
   return (
     <div
-      className={`mb-6 bg-white rounded-xl shadow-lg border-2 ${getBorderColor()} hover:border-opacity-80 transition-colors duration-200 text-xs`}
+      className={
+        isWeeklyFormat
+          ? "overflow-visible border-b border-gray-100 bg-white text-xs last:border-b-0"
+          : "mb-2 overflow-visible rounded-xl border border-gray-200 bg-white text-xs shadow-sm"
+      }
     >
-            {/* Week Header */}     {" "}
+      {/* Week header: one compact row — range, week no., change, hours, status */}
       {isWeeklyFormat && (
         <div
-          className={`${getWeekHeaderBgColor()} border-b px-4 py-2 ${showBody ? "mb-1" : ""} ${collapsible ? "cursor-pointer hover:brightness-95 transition" : ""}`}
+          className={`border-l-[3px] px-4 py-3 ${statusAccent(currentStatus)} ${showBody ? "bg-indigo-50/40" : ""} ${collapsible ? `cursor-pointer transition-colors ${showBody ? "" : "hover:bg-gray-50/80"} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-primary/40` : ""}`}
           onClick={collapsible ? () => onToggleCollapse() : undefined}
+          onKeyDown={
+            collapsible
+              ? (e) => {
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onToggleCollapse();
+                  }
+                }
+              : undefined
+          }
           role={collapsible ? "button" : undefined}
+          tabIndex={collapsible ? 0 : undefined}
           aria-expanded={collapsible ? !isCollapsed : undefined}
         >
-                   {" "}
-          <div className="flex justify-between items-center">
-                       {" "}
-            <div className="flex items-center gap-3">
-                           {" "}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2.5">
               {collapsible &&
                 (isCollapsed ? (
-                  <ChevronDown size={16} className="text-gray-600 shrink-0" />
+                  <ChevronRight size={16} className="shrink-0 text-gray-400" aria-hidden="true" />
                 ) : (
-                  <ChevronUp size={16} className="text-gray-600 shrink-0" />
+                  <ChevronDown size={16} className="shrink-0 text-gray-400" aria-hidden="true" />
                 ))}
-              <div
-                className={`${getWeekBadgeColor()} text-white px-2.5 py-0.5 rounded-full text-xs font-bold`}
-              >
+              <span className="truncate text-[13px] font-semibold text-[#0a174e]">
+                {weekData.weekRange}
+              </span>
+              <span className="hidden shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-700 sm:inline">
                 Week {weekGroup.weekId || weekNumber}
-              </div>
-                           {" "}
-              <div className="flex items-center gap-3">
-                <div className="text-sm font-semibold text-gray-800">
-                  {monthName} {year}
-                </div>
-                <div className="text-xs text-gray-600">
-                  {weekData.weekRange}
-                </div>
-              </div>
-                       {" "}
+              </span>
             </div>
-                       {" "}
-            <div className="flex items-center gap-4">
-                            {/* Week Difference Display */}             {" "}
+            <div className="flex shrink-0 items-center gap-3">
               {weekData.hoursDifference !== undefined &&
                 weekData.hoursDifference > 0 && (
-                  <div className="text-right">
-                                       {" "}
-                    <div
-                      className={`text-sm font-semibold ${
-                        weekData.differenceType === "increase"
-                          ? "text-green-600"
-                          : weekData.differenceType === "decrease"
-                            ? "text-red-600"
-                            : "text-gray-600"
-                      }`}
-                    >
-                                           {" "}
-                      {weekData.differenceType === "increase"
-                        ? "↗"
+                  <span
+                    className={`hidden items-center gap-1 text-xs md:inline-flex ${
+                      weekData.differenceType === "increase"
+                        ? "text-emerald-600"
                         : weekData.differenceType === "decrease"
-                          ? "↘"
-                          : "→"}{" "}
-                                           {" "}
-                      {weekData.hoursDifference.toFixed(1)} hrs                
-                         {" "}
-                    </div>
-                                       {" "}
-                    <div className="text-xs text-gray-500">
-                                            vs previous week                  
-                       {" "}
-                    </div>
-                                     {" "}
-                  </div>
+                          ? "text-red-600"
+                          : "text-gray-500"
+                    }`}
+                    title="Change in hours compared with the previous week"
+                  >
+                    {weekData.differenceType === "decrease" ? (
+                      <TrendingDown size={13} aria-hidden="true" />
+                    ) : (
+                      <TrendingUp size={13} aria-hidden="true" />
+                    )}
+                    {weekData.differenceType === "decrease" ? "−" : "+"}
+                    {weekData.hoursDifference.toFixed(1)}h
+                    <span className="text-gray-400">vs last week</span>
+                  </span>
                 )}
-                           {" "}
-              <div className="flex flex-col items-center leading-tight">
-                               {" "}
-                <div className={`text-sm font-bold ${getTotalHoursColor()}`}>
-                  {totalHours} hrs
-                </div>
-                               {" "}
-                <div className="text-[10px] text-gray-500">Total Hours</div>       
-                     {" "}
-              </div>
-                           {" "}
-              <CustomStatusBadge label={currentStatus} size="sm" />         
-               {" "}
+              <span className="w-20 text-right text-[13px] font-bold tabular-nums text-[#0a174e]" title="Total hours this week">
+                {totalHours}
+                <span className="ml-0.5 text-xs font-medium text-gray-500">h</span>
+              </span>
+              <span className="flex w-36 justify-start">
+                <CustomStatusBadge label={currentStatus} size="sm" />
+              </span>
+              {isEmployeeView && (
+                <span
+                  className={`inline-flex w-4 items-center text-gray-400 ${weekLocked ? "" : "invisible"}`}
+                  title={`This week is ${statusWords(currentStatus)}, so its days can't be edited.`}
+                  aria-label="Week locked"
+                >
+                  <Lock size={14} />
+                </span>
+              )}
             </div>
-                     {" "}
           </div>
-                 {" "}
         </div>
       )}
-           {" "}
       {showBody && (
         <>
       <div
@@ -811,52 +748,22 @@ const TimesheetGroup = ({
             : "flex justify-between items-center mb-1 mx-4"
         }
       >
-                {/* Daily format header */}       {" "}
+                {/* Daily format header */}
         {!isWeeklyFormat && (
           <>
-                       {" "}
             <div className="absolute left-0 top-1/2 flex -translate-y-1/2 items-center gap-3">
-            {canSelectDraft && (
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 shrink-0 cursor-pointer accent-[#263383]"
-                  aria-label="Select all entries for this timesheet"
-                  checked={draftSelection.allSelected}
-                  ref={(el) => {
-                    if (el) el.indeterminate = draftSelection.someSelected;
-                  }}
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={(e) =>
-                    toggleDaySelectAll(timesheetId, e.target.checked, draftRowIds)
-                  }
-                />
-                {draftSelection.selectedForDay.length > 0 ? (
-                  <SelectedEntriesMenu
-                    count={draftSelection.selectedForDay.length}
-                    onDelete={handleDeleteClick}
-                    disabled={deletingTimesheet}
-                    label="Actions for the selected entries"
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleDaySelectAll(timesheetId, true, draftRowIds);
-                    }}
-                    className="whitespace-nowrap text-xs font-medium text-gray-500 transition-colors hover:text-[#263383] focus:outline-none"
-                  >
-                    Select all
-                  </button>
-                )}
-              </div>
+            {canSelectDraft && draftSelection.selectedForDay.length > 0 && (
+              <SelectedEntriesMenu
+                count={draftSelection.selectedForDay.length}
+                onDelete={handleDeleteClick}
+                disabled={deletingTimesheet}
+                label="Actions for the selected entries"
+              />
             )}
             {editDateIndex === timesheetId &&
             emptyTimesheet &&
             status?.toLowerCase() !== "approved" ? (
               <div className="relative">
-                               {" "}
                 <DatePicker
                   selected={date ? parseLocalDate(date) : null}
                   onChange={(selectedDate) => {
@@ -912,12 +819,10 @@ const TimesheetGroup = ({
                   calendarStartDay={1} // Monday first (Indian style)
                   renderCustomHeader={({ date }) => (
                     <div className="text-center font-semibold text-indigo-600 mb-1">
-                                           {" "}
                       {date.toLocaleDateString("en-IN", {
                         month: "long",
                         year: "numeric",
                       })}
-                                         {" "}
                     </div>
                   )} // ✅ Determine background color dynamically
                   dayClassName={(dateObj) => {
@@ -984,30 +889,21 @@ const TimesheetGroup = ({
                     );
                   }}
                 />
-                                {/* ✅ Legend */}               {" "}
+                                {/* ✅ Legend */}
                 <div className="mt-2 flex gap-4 text-xs justify-center">
-                                   {" "}
                   <div className="flex items-center gap-1">
-                                       {" "}
-                    <span className="w-3 h-3 rounded-full bg-green-400"></span> 
-                                      <span>Allowed</span>                 {" "}
+                    <span className="w-3 h-3 rounded-full bg-green-400"></span>
+                                      <span>Allowed</span> {" "}
                   </div>
-                                   {" "}
                   <div className="flex items-center gap-1">
-                                       {" "}
-                    <span className="w-3 h-3 rounded-full bg-red-400"></span>   
-                                    <span>Blocked</span>                 {" "}
+                    <span className="w-3 h-3 rounded-full bg-red-400"></span>
+                                    <span>Blocked</span> {" "}
                   </div>
-                                   {" "}
                   <div className="flex items-center gap-1">
-                                       {" "}
                     <span className="w-3 h-3 rounded-full bg-yellow-300"></span>
-                                        <span>Weekend</span>               
-                     {" "}
+                                        <span>Weekend</span>
                   </div>
-                                 {" "}
                 </div>
-                             {" "}
               </div>
             ) : (
               <div
@@ -1025,17 +921,21 @@ const TimesheetGroup = ({
               </div>
             )}
             </div>
-                       {" "}
             <div className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2">
-                           {" "}
               <span className="font-medium text-gray-700">
                 Total hours : {totalHours} hrs
               </span>
-                           {" "}
-              <CustomStatusBadge label={currentStatus} size="sm" />         
-               {" "}
+              <CustomStatusBadge label={currentStatus} size="sm" />
+              {isEmployeeView && weekLocked && (
+                <span
+                  className="inline-flex items-center text-gray-500"
+                  title={`This week is ${statusWords(currentStatus)}, so its days can't be edited.`}
+                  aria-label="Week locked"
+                >
+                  <Lock size={14} />
+                </span>
+              )}
             </div>
-                     {" "}
           </>
         )}
         {/* Daily format actions */}
@@ -1057,13 +957,23 @@ const TimesheetGroup = ({
               </button>
             </div>
           )}
-             {" "}
       </div>
-           {" "}
       {isWeeklyFormat ? (
-        // Render weekly timesheets
-        <div className="space-y-3 p-4">
-                   {" "}
+        // Render weekly timesheets — one "Daily entries" panel, like the History page
+        <div className="border-l-4 border-blue-900 bg-gradient-to-b from-indigo-50/60 to-white px-3 py-3 sm:pl-8">
+        <div className="overflow-visible rounded-xl border border-gray-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-xl border-b border-gray-200 px-4 py-2.5">
+            <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#0a174e]">
+              <Layers size={14} className="text-blue-600" aria-hidden="true" />
+              Daily entries
+            </h3>
+            <span className="text-[11px] font-medium text-gray-500">
+              {weekData.timesheets.length} {weekData.timesheets.length === 1 ? "day" : "days"}
+              <span className="mx-1.5" aria-hidden="true">·</span>
+              <span className="font-bold text-[#0a174e]">{totalHours}h</span>
+            </span>
+          </div>
+          <div className="divide-y divide-gray-100">
           {weekData.timesheets
             .sort((a, b) => new Date(a.workDate) - new Date(b.workDate))
             .map((timesheet, index) => {
@@ -1088,13 +998,13 @@ const TimesheetGroup = ({
               return (
               <div
                 key={timesheet.timesheetId}
-                className="bg-gray-50 rounded-lg border border-gray-200 hover:border-gray-300 transition-colors duration-200 shadow-sm overflow-visible"
+                data-day={timesheet.workDate}
+                className="overflow-visible"
               >
-                                {/* Individual Day Header */}               {" "}
+                                {/* Individual Day Header */}
                 <div
-                  className={`${formatDate(timesheet.workDate).isWeekend ? "bg-yellow-100 cursor-not-allowed" : timesheet.defaultHolidayTimesheet || timesheet.isLeaveTimesheet ? "bg-red-200 cursor-not-allowed" : ""} border-b-2 border-gray-300 px-4 py-2.5 flex justify-between items-center rounded-t-lg overflow-visible`}
+                  className={`${formatDate(timesheet.workDate).isWeekend ? "bg-amber-50/60" : timesheet.defaultHolidayTimesheet || timesheet.isLeaveTimesheet ? "bg-violet-50/60" : dayOpen && dayCollapsible ? "bg-gray-50/70" : "hover:bg-gray-50/60"} flex min-h-[52px] items-center justify-between gap-3 overflow-visible px-4 py-2 transition-colors`}
                 >
-                                   {" "}
                   {/* Selector first, then the date + hours it applies to */}
                   <div className="flex items-center gap-3">
                     {dayCollapsible && (
@@ -1108,7 +1018,7 @@ const TimesheetGroup = ({
                         aria-label={`${dayOpen ? "Collapse" : "Expand"} ${
                           formatDate(timesheet.workDate).text
                         }`}
-                        className="shrink-0 rounded p-0.5 text-gray-500 transition-colors hover:bg-gray-200 hover:text-[#263383]"
+                        className="-ml-1 shrink-0 rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40"
                       >
                         {dayOpen ? (
                           <ChevronDown size={16} />
@@ -1117,68 +1027,34 @@ const TimesheetGroup = ({
                         )}
                       </button>
                     )}
-                    {canSelectDay && (
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          className="h-4 w-4 shrink-0 cursor-pointer accent-[#263383]"
-                          aria-label={`Select all entries for ${
-                            formatDate(timesheet.workDate).text
-                          }`}
-                          checked={daySelection.allSelected}
-                          ref={(el) => {
-                            if (el) el.indeterminate = daySelection.someSelected;
-                          }}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) =>
-                            toggleDaySelectAll(
-                              timesheet.timesheetId,
-                              e.target.checked,
-                              rowIds,
-                            )
-                          }
-                        />
-                        {daySelection.selectedForDay.length > 0 ? (
-                          <SelectedEntriesMenu
-                            count={daySelection.selectedForDay.length}
-                            onDelete={handleDeleteClick}
-                            disabled={deletingTimesheet}
-                            label={`Actions for the entries selected on ${
-                              formatDate(timesheet.workDate).text
-                            }`}
-                          />
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toggleDaySelectAll(
-                                timesheet.timesheetId,
-                                true,
-                                rowIds,
-                              );
-                            }}
-                            className="whitespace-nowrap text-xs font-medium text-gray-500 transition-colors hover:text-[#263383] focus:outline-none"
-                          >
-                            Select all
-                          </button>
-                        )}
-                      </div>
-                    )}
-                    <span className="inline-flex items-center whitespace-nowrap rounded-md bg-[#f4f6fc] px-2.5 py-1 text-sm font-semibold text-[#263383] ring-1 ring-[#263383]/15">
-                      {formatDate(timesheet.workDate).text}
+                    <span className="flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-lg bg-gradient-to-br from-blue-900 to-indigo-900 text-white shadow-sm" aria-hidden="true">
+                      <span className="text-[8px] font-semibold uppercase leading-none opacity-80">
+                        {formatDate(timesheet.workDate).weekday}
+                      </span>
+                      <span className="text-[13px] font-bold leading-tight">{formatDate(timesheet.workDate).day}</span>
                     </span>
-                    <span className="whitespace-nowrap text-sm text-gray-500">
-                      {timesheet.hoursWorked} hrs
+                    <span className="flex flex-col">
+                      <span className="whitespace-nowrap text-[13px] font-semibold text-[#0a174e]">
+                        {formatDate(timesheet.workDate).text}
+                      </span>
+                      <span className="whitespace-nowrap text-[11px] font-semibold tabular-nums text-blue-700">
+                        {timesheet.hoursWorked}h logged
+                      </span>
                     </span>
                   </div>
-                                   {" "}
                   {!(
                     timesheet.defaultHolidayTimesheet ||
                     timesheet.isLeaveTimesheet
                   ) ? (
                     <div className="flex items-center gap-2 relative overflow-visible">
-                                                             {" "}
+                      {canSelectDay && daySelection.selectedForDay.length > 0 && (
+                        <SelectedEntriesMenu
+                          count={daySelection.selectedForDay.length}
+                          onDelete={handleDeleteClick}
+                          disabled={deletingTimesheet}
+                          label={`Actions for the entries selected on ${formatDate(timesheet.workDate).text}`}
+                        />
+                      )}
                       <CustomStatusBadge label={timesheet.status} size="sm" />
                       {typeof onApproveDay === "function" &&
                         (timesheet.status || "").toUpperCase() === "REJECTED" && (
@@ -1196,10 +1072,8 @@ const TimesheetGroup = ({
                           >
                             <CheckCircle size={13} /> Approve
                           </button>
-                        )} 
-                                       {" "}
-                      {/* Show approval status tooltip if available */}         
-                               {" "}
+                        )}
+                      {/* Show approval status tooltip if available */}
                       {timesheet.actionStatus &&
                         timesheet.actionStatus.length > 0 && (
                           <div
@@ -1208,29 +1082,35 @@ const TimesheetGroup = ({
                               display: "inline-block",
                             }}
                           >
-                                                     {" "}
                             <Tooltip
                               content={formatApproverTooltip(
                                 timesheet.actionStatus,
                               )}
                             >
-                                                         {" "}
-                              <span className="text-xs text-gray-500 cursor-help px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 border border-gray-200 whitespace-nowrap">
-                                                             {" "}
-                                {timesheet.actionStatus.length} approver        
-                                                     {" "}
-                                {timesheet.actionStatus.length > 1 ? "s" : ""} 
-                                                         {" "}
+                              <span
+                                className="inline-flex cursor-help items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs text-gray-500 hover:bg-gray-100 hover:text-gray-700"
+                                aria-label={`${timesheet.actionStatus.length} approver${timesheet.actionStatus.length > 1 ? "s" : ""}`}
+                              >
+                                <Users size={13} aria-hidden="true" />
+                                {timesheet.actionStatus.length}
                               </span>
-                                                       {" "}
                             </Tooltip>
-                                                   {" "}
                           </div>
                         )}
-                                         {" "}
-                      {/* Add Entry — available on draft/submitted/rejected days,
-                          disabled once the day is approved */}
-                      {isEmployeeView && (
+                      {/* Locked day (approved / partially approved / week approved):
+                          one clear label instead of faded Add Entry + Delete buttons */}
+                      {isEmployeeView && isDayLocked(timesheet) && (
+                        <Tooltip content={lockTooltip(timesheet)}>
+                          <span
+                            className="inline-flex cursor-help items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium text-gray-500 hover:bg-gray-100"
+                            aria-label={dayLockReason(timesheet)}
+                          >
+                            <Lock size={12} className="flex-shrink-0" /> Locked
+                          </span>
+                        </Tooltip>
+                      )}
+                      {/* Add Entry — available on draft/submitted/rejected days */}
+                      {isEmployeeView && !isDayLocked(timesheet) && (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -1239,18 +1119,14 @@ const TimesheetGroup = ({
                             setOpenMenuId(null);
                           }}
                           disabled={isDayLocked(timesheet)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1 text-xs font-medium text-[#263383] transition-colors hover:bg-[#f4f6fc] focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed"
-                          title={
-                            isDayLocked(timesheet)
-                              ? "Cannot edit approved timesheet"
-                              : "Add Entry"
-                          }
+                          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-brand-primary transition-colors hover:bg-indigo-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 disabled:cursor-not-allowed disabled:opacity-40"
+                          title="Add an entry to this day"
                         >
-                          <Plus size={14} className="flex-shrink-0" /> Add Entry
+                          <Plus size={14} className="flex-shrink-0" aria-hidden="true" /> Add entry
                         </button>
                       )}
                       {/* Timesheet-level delete — removes the whole day */}
-                      {isEmployeeView && (
+                      {isEmployeeView && !isDayLocked(timesheet) && (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -1262,7 +1138,7 @@ const TimesheetGroup = ({
                             getEntryIds(timesheet).length === 0 ||
                             deletingTimesheet
                           }
-                          className="p-1 rounded-full text-red-500 hover:bg-red-50 focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 disabled:cursor-not-allowed disabled:opacity-40"
                           title={
                             isDayLocked(timesheet)
                               ? "Cannot delete approved timesheet"
@@ -1272,10 +1148,9 @@ const TimesheetGroup = ({
                           }
                           aria-label="Delete this timesheet"
                         >
-                          <Trash2 size={16} />
+                          <Trash2 size={15} aria-hidden="true" />
                         </button>
                       )}
-                                       {" "}
                     </div>
                   ) : formatDate(timesheet.workDate).isWeekend ? (
                     <CustomStatusBadge label="WeekEnd" size="sm" />
@@ -1284,16 +1159,14 @@ const TimesheetGroup = ({
                   ) : (
                     <CustomStatusBadge label="Leave Day" size="sm" />
                   )}
-                                 {" "}
                 </div>
-                                {/* Entries Table */}               {" "}
+                                {/* Entries Table */}
                 {dayOpen &&
                   !(
                   timesheet.defaultHolidayTimesheet ||
                   timesheet.isLeaveTimesheet
                   ) && (
-                  <div className="p-2">
-                                     {" "}
+                  <div className="bg-gray-50/70 px-4 pb-3 pt-1 sm:pl-16">
                     <EntriesTable
                       entries={timesheet.entries}
                       selectedEntryIds={selectedEntryIds}
@@ -1303,6 +1176,7 @@ const TimesheetGroup = ({
                       timesheetId={timesheet.timesheetId}
                       workDate={timesheet.workDate}
                       status={timesheet.status}
+                      locked={isDayLocked(timesheet)}
                       mapWorkType={mapWorkType}
                       addingNewEntry={
                         timesheetIdAdding === timesheet.timesheetId
@@ -1314,46 +1188,51 @@ const TimesheetGroup = ({
                       }
                       refreshData={refreshData}
                       projectInfo={projectInfo}
-                      selectionMode={
-                        selection.key === dayKeyFor(timesheet.timesheetId)
-                      }
+                      bulk={bulkFor(
+                        timesheet.timesheetId,
+                        rowIds,
+                        daySelection,
+                        canSelectDay,
+                        `Select all entries for ${formatDate(timesheet.workDate).text}`,
+                      )}
                     />
-                                   {" "}
                   </div>
                 )}
-                                {" "}
               </div>
             );
             })}
-                    {/* Submit Week Button */}         {" "}
+                    {/* Submit Week Button */}
           {isEmployeeView &&
             isWeeklyFormat &&
             weekData && (
-              <div className="mt-4 px-4 py-3 border-t border-gray-200 bg-white rounded-b-lg">
-                               {" "}
-                <button
-                  onClick={handleSubmitWeek}
-                  disabled={isSubmittingWeek || isSubmitDisabled()}
-                  className={`w-full py-3 px-4 rounded-lg font-semibold text-sm transition-colors ${
-                    isSubmitDisabled()
-                      ? "bg-gray-300 text-gray-500 cursor-not-allowed"
-                      : isSubmittingWeek
-                        ? "bg-blue-400 text-white cursor-wait"
-                        : "bg-blue-600 hover:bg-blue-700 text-white shadow-md hover:shadow-lg"
-                  }`}
-                >
-                                   {" "}
-                  {isSubmittingWeek
-                    ? "Submitting..."
-                    : isSubmitDisabled()
-                      ? getSubmitButtonText()
-                      : "SUBMIT WEEK"}
-                                 {" "}
-                </button>
-                             {" "}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-b-xl bg-gray-50 px-4 py-2.5">
+                <p className="text-xs text-gray-500">
+                  {isSubmitDisabled() ? (
+                    getSubmitButtonText()
+                  ) : (
+                    <>
+                      <span className="font-medium tabular-nums text-gray-700">
+                        {weekData.timesheets.length} day{weekData.timesheets.length === 1 ? "" : "s"} · {totalHours}h
+                      </span>{" "}
+                      ready to send for approval
+                    </>
+                  )}
+                </p>
+                {!isSubmitDisabled() && (
+                  <button
+                    type="button"
+                    onClick={handleSubmitWeek}
+                    disabled={isSubmittingWeek}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-gradient-to-r from-blue-900 to-indigo-900 px-3.5 text-xs font-semibold text-white shadow-sm transition hover:from-blue-800 hover:to-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1 disabled:cursor-wait disabled:opacity-70"
+                  >
+                    <Send size={13} aria-hidden="true" />
+                    {isSubmittingWeek ? "Submitting…" : "Submit week"}
+                  </button>
+                )}
               </div>
             )}
-                 {" "}
+          </div>
+        </div>
         </div>
       ) : (
         <EntriesTable
@@ -1365,6 +1244,7 @@ const TimesheetGroup = ({
           timesheetId={timesheetId}
           workDate={date}
           status={status}
+          locked={isStatusLocked(status)}
           mapWorkType={mapWorkType}
           addingNewEntry={timesheetIdAdding === timesheetId}
           setAddingNewEntry={(isAdding) =>
@@ -1372,10 +1252,9 @@ const TimesheetGroup = ({
           }
           refreshData={refreshData}
           projectInfo={projectInfo}
-          selectionMode={selection.key === dayKeyFor(timesheetId)}
+          bulk={bulkFor(timesheetId, draftRowIds, draftSelection, canSelectDraft, "Select all entries for this timesheet")}
         />
       )}
-           {" "}
         </>
       )}
       <ConfirmDialog
@@ -1400,7 +1279,6 @@ const TimesheetGroup = ({
           if (!deletingTimesheet) setTimesheetToDelete(null);
         }}
       />
-         {" "}
     </div>
   );
 };

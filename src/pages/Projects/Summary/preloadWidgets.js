@@ -2,6 +2,7 @@
 export function preloadAllWidgets() {
   if (typeof window === "undefined") return;
   const imports = [
+    () => import("../../../components/Summary/widgets/ProjectHeader"),
     () => import("../../../components/Summary/widgets/ScopeAndProgress"),
     () => import("../../../components/Summary/widgets/StatusOverview"),
     () => import("../../../components/Summary/widgets/PriorityDistribution"),

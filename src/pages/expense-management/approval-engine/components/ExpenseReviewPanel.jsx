@@ -21,6 +21,8 @@ import LineReviewStatusBadge, { deriveLineReviewState } from "./LineReviewStatus
 import ApprovalLevelTimeline from "./ApprovalLevelTimeline";
 import ReceiptViewer from "./ReceiptViewer";
 import CommentPromptModal from "./CommentPromptModal";
+import TaxStatusBadge from "@/pages/expense-management/components/expense-reports/TaxStatusBadge";
+import AdvanceLateNote from "@/pages/expense-management/components/expense-reports/AdvanceLateNote";
 import {
   useApprovalStatus,
   useLineItemReviews,
@@ -31,6 +33,8 @@ import {
 } from "../hooks/useApprovalWorkflow";
 import { resolveApproverRelevantLines } from "../utils/approvalAmounts";
 import { formatMoney, formatDate, formatDateTime } from "../constants/approvalLabels";
+import { paymentMethodText } from "@/pages/expense-management/components/expense-reports/CorporateCardField";
+import CardLimitBanner from "@/pages/expense-management/components/expense-reports/CardLimitBanner";
 
 const normalizeViolations = (line) => {
   if (Array.isArray(line?.policyWarnings)) return line.policyWarnings;
@@ -38,9 +42,10 @@ const normalizeViolations = (line) => {
   return [];
 };
 
+// One compact info card: a small title row, then its fields (same look as the Finance review panel).
 const Section = ({ icon, title, children }) => (
-  <div className="rounded-xl border border-gray-200 bg-white p-4">
-    <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-800">
+  <div className="rounded-xl border border-gray-200 bg-white p-3">
+    <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-gray-800">
       {icon}
       {title}
     </div>
@@ -49,9 +54,9 @@ const Section = ({ icon, title, children }) => (
 );
 
 const Field = ({ label, value }) => (
-  <div>
-    <p className="text-xs font-medium uppercase tracking-wide text-gray-400">{label}</p>
-    <p className="mt-0.5 text-sm font-medium text-gray-800 break-words">{value ?? "—"}</p>
+  <div className="min-w-0">
+    <p className="text-[10px] font-medium uppercase tracking-wide text-gray-400">{label}</p>
+    <div className="mt-0.5 break-words text-[13px] font-medium text-gray-800">{value ?? "—"}</div>
   </div>
 );
 
@@ -168,7 +173,9 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
   const costCenterName = queueItem?.costCenterName || queueItem?.costCenter || queueItem?.costCenterCode || queueItem?.departmentName || historyItem?.costCenterName || historyItem?.costCenter || fullReport?.costCenterName || fullReport?.costCenter;
   const submittedAt = queueItem?.submittedAt || queueItem?.createdAt || queueItem?.submittedDate || historyItem?.submittedAt || historyItem?.createdAt || fullReport?.submittedAt || fullReport?.createdAt;
   const totalAmount = queueItem?.totalAmount ?? historyItem?.totalAmount ?? fullReport?.totalAmount;
-  const currencyCode = queueItem?.currencyCode || historyItem?.currencyCode || fullReport?.currencyCode;
+  // Report totals are in the organization base currency. Queue items already label them with it;
+  // report responses carry it as baseCurrencyCode (their currencyCode is the report's own currency).
+  const currencyCode = queueItem?.currencyCode || historyItem?.baseCurrencyCode || fullReport?.baseCurrencyCode || historyItem?.currencyCode || fullReport?.currencyCode;
 
   const isMutating = reviewLineItem.isPending || reviewSplit.isPending || rejectReport.isPending || bulkApprove.isPending;
   const canAct = isQueueMode && reportStatus !== "APPROVED" && reportStatus !== "REJECTED";
@@ -180,14 +187,15 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
 
   const handleApprove = () => {
     if (!selectedRelevant) return;
+    const onSuccess = () => showStatusToast("Approved", "success");
     const onError = (err) => showStatusToast(err.response?.data?.message || "Failed to approve", "error");
     if (selectedRelevant.isSplit) {
       Promise.all(
         selectedRelevant.mySplits.map((s) => reviewSplit.mutateAsync({ reportId, splitId: s.splitId, decision: "APPROVED" }))
-      ).catch(onError);
+      ).then(onSuccess).catch(onError);
       return;
     }
-    reviewLineItem.mutate({ reportId, lineItemId: selectedRelevant.lineItemId, decision: "APPROVED" }, { onError });
+    reviewLineItem.mutate({ reportId, lineItemId: selectedRelevant.lineItemId, decision: "APPROVED" }, { onSuccess, onError });
   };
 
   const handleBulkApprove = () => {
@@ -240,7 +248,7 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col md:w-[58%]">
-          <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
+          <div className="flex-1 space-y-3 overflow-y-auto p-3 sm:p-4">
             {lineItems.length > 1 && (
               <Section icon={<Layers className="h-4 w-4 text-gray-400" />} title={`Line Items (${lineItems.length})`}>
                 <div className="space-y-1.5">
@@ -281,25 +289,33 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
             )}
 
             <Section icon={<User className="h-4 w-4 text-gray-400" />} title="Employee Information">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-2 gap-x-3 gap-y-2">
                 <Field label="Employee" value={<EmployeeLabel employeeId={employeeId} />} />
                 <Field label="Report ID" value={reportNumber} />
                 <Field label="Submitted" value={formatDate(submittedAt)} />
                 <Field label="Cost Center" value={costCenterName} />
               </div>
               {businessPurpose && (
-                <div className="mt-3 border-t border-gray-100 pt-3">
+                <div className="mt-2 border-t border-gray-100 pt-2">
                   <Field label="Business Purpose" value={businessPurpose} />
                 </div>
               )}
+              {fullReport?.lateSubmissionReason && (
+                <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  <span className="font-semibold">Submitted after the deadline.</span> Employee&apos;s reason: {fullReport.lateSubmissionReason}
+                </p>
+              )}
+              {fullReport?.cashAdvanceId && <AdvanceLateNote report={fullReport} className="mt-3" />}
+              <CardLimitBanner reportId={reportId} enabled={isOpen} className="mt-3" />
             </Section>
 
             {selectedLine ? (
               <>
                 <Section icon={<FileText className="h-4 w-4 text-gray-400" />} title="Expense Information">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-2">
                     <Field label="Merchant" value={selectedLine.merchantName} />
                     <Field label="Category" value={selectedLine.categoryName} />
+                    <Field label="Paid with" value={paymentMethodText(selectedLine)} />
                     <Field label="Date" value={formatDate(selectedLine.expenseDate)} />
                     <Field
                       label="Line Status"
@@ -307,7 +323,7 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
                     />
                   </div>
                   {selectedLine.description && (
-                    <div className="mt-3 border-t border-gray-100 pt-3">
+                    <div className="mt-2 border-t border-gray-100 pt-2">
                       <Field label="Description" value={selectedLine.description} />
                     </div>
                   )}
@@ -326,17 +342,42 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
                         </p>
                         {selectedRelevant.mySplits.map((s) => (
                           <p key={s.splitId} className="text-sm font-semibold text-indigo-700">
-                            {s.costCenterName} — {formatMoney(s.allocatedAmount, selectedLine.currencyCode)}{" "}
+                            {/* Split amounts are held in the organization base currency, not the line's own. */}
+                            {s.costCenterName} — {formatMoney(s.allocatedAmount, selectedLine.baseCurrencyCode || currencyCode)}{" "}
                             <span className="text-xs font-normal text-indigo-500">(your allocation)</span>
                           </p>
                         ))}
                       </div>
+                      {selectedLine.allocationReason && (
+                        <Field label="Cross-department reason" value={selectedLine.allocationReason} />
+                      )}
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                      <Field label="Line Amount" value={formatMoney(selectedLine.amount, selectedLine.currencyCode)} />
-                      {selectedLine.taxAmount != null && <Field label="Tax / GST" value={formatMoney(selectedLine.taxAmount, selectedLine.currencyCode)} />}
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4">
+                      {/* Read left to right as a sum: net + tax = gross (the amount on the bill, tax included). */}
+                      {selectedLine.netAmount != null && (
+                        <Field label="Net Amount" value={formatMoney(selectedLine.netAmount, selectedLine.currencyCode)} />
+                      )}
+                      {selectedLine.taxAmount != null && (
+                        <div>
+                          <Field
+                            label="Tax"
+                            value={`${formatMoney(selectedLine.taxAmount, selectedLine.currencyCode)}${
+                              selectedLine.tax?.taxCode ? ` · ${selectedLine.tax.taxCode}` : ""
+                            }`}
+                          />
+                          <div className="mt-1">
+                            <TaxStatusBadge tax={selectedLine.tax} />
+                          </div>
+                        </div>
+                      )}
+                      <Field label="Gross Amount (incl. tax)" value={formatMoney(selectedLine.amount, selectedLine.currencyCode)} />
                       <Field label="Report Total" value={formatMoney(totalAmount, currencyCode)} />
+                    </div>
+                  )}
+                  {!selectedRelevant?.isSplit && selectedLine.allocationReason && (
+                    <div className="mt-3">
+                      <Field label="Cross-department reason" value={selectedLine.allocationReason} />
                     </div>
                   )}
                   {isQueueMode && !selectedRelevant && (
@@ -347,7 +388,7 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
                 </Section>
 
                 {selectedViolations.length > 0 && (
-                  <PolicyResultBanner lineStatus={selectedLine.lineStatus} policyWarnings={selectedViolations} />
+                  <PolicyResultBanner lineStatus={selectedLine.lineStatus} policyWarnings={selectedViolations} audience="reviewer" />
                 )}
               </>
             ) : (
@@ -362,26 +403,51 @@ export default function ExpenseReviewPanel({ isOpen, onClose, reportId, mode, qu
           </div>
 
           {canAct && (
-            <div className="sticky bottom-0 flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-gray-200 bg-white p-3 sm:p-4">
-              {queueItem?.eligibleForBulkApprove && (
-                <Button variant="success" disabled={isMutating} loading={bulkApprove.isPending} onClick={handleBulkApprove}>
-                  <Check className="h-4 w-4" /> Bulk Approve Report
-                </Button>
-              )}
-              <Button variant="outline" disabled={isMutating || !canActOnSelected} onClick={() => setFlaggingLine(selectedRelevant)}>
-                <MessageSquareWarning className="h-4 w-4" /> Request Correction
-              </Button>
+            <div className="sticky bottom-0 flex shrink-0 flex-col gap-2 border-t border-gray-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:pl-6 sm:pr-24">
+              {/* One row: reject on the left, the line decisions on the right. Right padding keeps the last button
+                  clear of the floating chat button. */}
               <Button
-                variant="success"
-                disabled={isMutating || !canActOnSelected}
-                loading={reviewLineItem.isPending || reviewSplit.isPending}
-                onClick={handleApprove}
+                variant="danger"
+                size="small"
+                className="whitespace-nowrap"
+                disabled={isMutating}
+                onClick={() => setIsRejecting(true)}
               >
-                <Check className="h-4 w-4" /> {selectedRelevant?.isSplit ? "Approve My Allocation" : "Approve Line"}
+                <XCircle className="h-4 w-4" /> Reject report
               </Button>
-              <Button variant="danger" disabled={isMutating} onClick={() => setIsRejecting(true)}>
-                <XCircle className="h-4 w-4" /> Reject Report
-              </Button>
+              <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:justify-end">
+                <Button
+                  variant="outline"
+                  size="small"
+                  className="whitespace-nowrap"
+                  disabled={isMutating || !canActOnSelected}
+                  onClick={() => setFlaggingLine(selectedRelevant)}
+                >
+                  <MessageSquareWarning className="h-4 w-4" /> Request correction
+                </Button>
+                <Button
+                  variant="success"
+                  size="small"
+                  className="whitespace-nowrap"
+                  disabled={isMutating || !canActOnSelected}
+                  loading={reviewLineItem.isPending || reviewSplit.isPending}
+                  onClick={handleApprove}
+                >
+                  <Check className="h-4 w-4" /> {selectedRelevant?.isSplit ? "Approve my allocation" : "Approve line"}
+                </Button>
+                {queueItem?.eligibleForBulkApprove && (
+                  <Button
+                    variant="success"
+                    size="small"
+                    className="whitespace-nowrap"
+                    disabled={isMutating}
+                    loading={bulkApprove.isPending}
+                    onClick={handleBulkApprove}
+                  >
+                    <Check className="h-4 w-4" /> Bulk approve report
+                  </Button>
+                )}
+              </div>
             </div>
           )}
         </div>

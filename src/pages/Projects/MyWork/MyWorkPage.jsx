@@ -1,14 +1,16 @@
 // src/pages/Projects/MyWork/MyWorkPage.jsx
 import React, { useState, useMemo, useCallback, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import { RefreshCw, CheckCheck, ArrowLeft, FolderKanban, SearchX, AlertTriangle } from "lucide-react";
+
 import { useAuth } from "../../../contexts/AuthContext";
 import { ROLES } from "../../../config/sidebarConfig";
-import { RefreshCw, CheckCheck } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { showStatusToast } from "../../../components/toastfy/toast";
+import Button from "../../../components/Button/Button";
 
-import { useMyWorkData, useUpdateStatus, useMarkDone, MY_WORK_KEY } from "./hooks/useMyWork";
+import { useMyWorkData, useUpdateStatus, useMarkDone } from "./hooks/useMyWork";
 import { useMyWorkStore } from "./hooks/myWorkStore";
-import { applyFilters, groupManagerItems } from "./utils/myWorkUtils";
-import { ArrowLeft } from "lucide-react";
+import { applyFilters, groupManagerItems, getManagerItems, computeSnapshot } from "./utils/myWorkUtils";
 import SnapshotBar      from "../../../components/MyWork/SnapshotBar";
 import FilterBar        from "../../../components/MyWork/FilterBar";
 import ProjectGroup     from "../../../components/MyWork/ProjectGroup";
@@ -16,196 +18,221 @@ import TestWorkSection  from "../../../components/MyWork/TestWorkSection";
 import CompletedSection from "../../../components/MyWork/CompletedSection";
 import ItemDetailPanel  from "../../../components/MyWork/ItemDetailPanel";
 import { MyWorkPageSkeleton } from "./skeletons/MyWorkSkeletons";
-import { useNavigate } from "react-router-dom";
-import Button from "../../../components/Button/Button";
+
+const errorMessage = (err, fallback) =>
+  err?.response?.data?.message || err?.message || fallback;
+
 export default function MyWorkPage() {
   const { user, hasRole } = useAuth();
   const userId   = user?.id || user?.user_id;
   const navigate = useNavigate();
-  const qc = useQueryClient();
 
   // ── Data ────────────────────────────────────────────────────────────────────
   const { data, isLoading, isError, isFetching, refetch } = useMyWorkData(userId);
-
-  // ── Mutations ────────────────────────────────────────────────────────────────
   const { mutate: updateStatus } = useUpdateStatus(userId);
   const { mutate: markDone }     = useMarkDone(userId);
 
   // ── UI state ────────────────────────────────────────────────────────────────
-  const [selectedItem, setSelectedItem] = useState(null);
+  const [quickViewItem, setQuickViewItem] = useState(null);
   const store = useMyWorkStore();
 
-  // Default the view to match the user's role: Project_Manager → "As Project
-  // Manager", General (or anything else) → "As Member". The toggle itself
-  // stays visible and switchable for every user regardless of role.
+  // Default the view to the user's role. The toggle stays available to everyone.
   useEffect(() => {
     store.setViewMode(hasRole([ROLES.PROJECT_MANAGER]) ? "manager" : "member");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const isManagerView = store.viewMode === "manager";
+
   // ── Client-side filtering (instant — no network) ─────────────────────────────
-  const filteredData = useMemo(() => applyFilters(data, {
+  const filters = {
     selectedProjects:   store.selectedProjects,
     selectedTypes:      store.selectedTypes,
     selectedPriorities: store.selectedPriorities,
-    activeChip:         store.activeChip,
-  }), [data, store.selectedProjects, store.selectedTypes, store.selectedPriorities, store.activeChip]);
+  };
+  const filteredData = useMemo(
+    () => applyFilters(data, { ...filters, activeChip: store.activeChip }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, store.selectedProjects, store.selectedTypes, store.selectedPriorities, store.activeChip],
+  );
+  // Same filters minus the urgency chip — drives the snapshot counts so that
+  // picking a chip doesn't zero out every other card.
+  const chiplessData = useMemo(
+    () => applyFilters(data, { ...filters, activeChip: null }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, store.selectedProjects, store.selectedTypes, store.selectedPriorities],
+  );
+
+  const rawManagerItems    = getManagerItems(data);
+  const rawManagerProjects = useMemo(() => groupManagerItems(rawManagerItems), [rawManagerItems]);
+  const rawMemberProjects  = data?.projects || [];
+  const memberItemCount    = rawMemberProjects.reduce((n, g) => n + (g.items?.length || 0), 0);
+
+  const projects = isManagerView
+    ? groupManagerItems(getManagerItems(filteredData))
+    : (filteredData?.projects || []);
+
+  const snapshot = useMemo(() => {
+    const items = isManagerView
+      ? getManagerItems(chiplessData)
+      : (chiplessData?.projects || []).flatMap((g) => g.items || []);
+    return computeSnapshot(items);
+  }, [chiplessData, isManagerView]);
+
+  const hasAnyFilter = !!store.activeChip || store.selectedProjects.length > 0
+    || store.selectedTypes.length > 0 || store.selectedPriorities.length > 0;
+  const viewHasNoItems = isManagerView ? rawManagerItems.length === 0 : memberItemCount === 0;
 
   // ── Handlers ─────────────────────────────────────────────────────────────────
   const handleStatusChange = useCallback((args) => {
-    updateStatus({ ...args });
+    updateStatus(args, {
+      onSuccess: () => showStatusToast(`Status updated to ${args.statusName}`, "success"),
+      onError:   (err) => showStatusToast(errorMessage(err, "Failed to update status."), "error"),
+    });
   }, [updateStatus]);
 
   const handleMarkDone = useCallback((item) => {
-    // Find the "done" status for this project
-    const doneStatusId = null; // React Query's project statuses cache will have this
-    // For bugs, we hardcode CLOSED; for tasks/stories the mutation uses the first closed-named status
-    markDone({
-      type:         item.type,
-      id:           item.id,
-      doneStatus:   "CLOSED",
-      doneStatusId: doneStatusId,
-    });
+    markDone(
+      { type: item.type, id: item.id, projectId: item.projectId, doneStatus: "CLOSED" },
+      {
+        onSuccess: () => showStatusToast(`"${item.title}" marked as done`, "success"),
+        onError:   (err) => showStatusToast(errorMessage(err, "Failed to mark item as done."), "error"),
+      },
+    );
   }, [markDone]);
-
-  const handleCardClick = useCallback((item) => {
-    setSelectedItem(item);
-  }, []);
 
   // ── Loading / error states ────────────────────────────────────────────────────
   if (isLoading) return <MyWorkPageSkeleton />;
 
   if (isError) return (
-    <div className="flex flex-col items-center justify-center py-20 text-center px-6">
-      <div className="text-4xl mb-3">⚠️</div>
-      <h3 className="text-base font-semibold text-slate-700 mb-1">
-        Failed to load your work
-      </h3>
-      <p className="text-sm text-slate-400 mb-4">
-        Something went wrong fetching your items.
-      </p>
-      <Button variant="primary" onClick={refetch}>Retry</Button>
+    <div className="min-h-full bg-slate-50 flex flex-col items-center justify-center py-24 text-center px-6">
+      <span className="flex items-center justify-center w-14 h-14 rounded-2xl bg-red-50 text-red-500 mb-4">
+        <AlertTriangle className="w-7 h-7" />
+      </span>
+      <h3 className="text-base font-semibold text-slate-800 mb-1">Failed to load your work</h3>
+      <p className="text-sm text-slate-500 mb-5">Something went wrong fetching your items.</p>
+      <Button variant="primary" onClick={() => refetch()}>Retry</Button>
     </div>
   );
 
-  // Toggle is available to every user, manager or general. The backend already
-  // sends two independent views: `projects` is grouped by project and scoped
-  // to items assigned to this user; `project_MANAGERItems` is a flat list of
-  // every item (any assignee) in a project this user manages. Manager view
-  // groups that flat list by project client-side to match ProjectGroup's shape.
-  const isManagerView = store.viewMode === "manager";
-
-  // Unfiltered split — used for the "Projects" filter dropdown options so they
-  // don't shrink as other filters are applied.
-  const rawManagerProjects = groupManagerItems(data?.project_MANAGERItems);
-  const rawMemberProjects  = data?.projects || [];
-
-  // Filtered split — used for the actual rendered list.
-  const managerProjects = groupManagerItems(filteredData?.project_MANAGERItems);
-  const memberProjects  = filteredData?.projects || [];
-  const projects         = isManagerView ? managerProjects : memberProjects;
-  const isEmpty  = !isLoading && projects.length === 0 && !store.activeChip
-    && !store.selectedProjects.length && !store.selectedTypes.length
-    && !store.selectedPriorities.length;
-
   return (
     <div className="min-h-full bg-slate-50">
-      <div className="w-full px-4 py-6">
+      <div className="w-full max-w-[1400px] mx-auto px-4 sm:px-6 py-6">
 
         {/* ── Page header ───────────────────────────────────────────────────── */}
-        <div className="flex items-center justify-between mb-6">
-          
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">My Work</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              {isManagerView
-                ? "Items you're accountable for as project manager"
-                : "Everything assigned to you across all projects"}
-            </p>
-            
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => navigate(-1)}
+              className="flex items-center justify-center w-9 h-9 bg-white border border-slate-200 text-slate-600
+                rounded-lg shadow-sm hover:bg-slate-50 hover:text-slate-900 transition-colors shrink-0"
+              title="Go back"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900 leading-tight">My Work</h1>
+              <p className="text-sm text-slate-500 mt-0.5">
+                {isManagerView
+                  ? "Every open item across the projects you manage"
+                  : "Everything assigned to you across all projects"}
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-4">
-          <button
-            onClick={() => navigate(-1)}
-            className="flex items-center justify-center w-5 h-5 bg-white border border-gray-200 text-gray-600 rounded-full shadow-sm hover:bg-gray-50 hover:text-gray-900 transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 shrink-0"
-            title="Go Back"
-          >
-            <ArrowLeft className="w-3 h-3" strokeWidth={2.5} />
-          </button>
-          <button
-            onClick={refetch}
-            title="Refresh"
-            className="p-2 rounded-lg text-slate-400 hover:text-slate-600
-              hover:bg-white border border-transparent hover:border-slate-200
-              transition-all"
-          >
-            <RefreshCw className={`w-4 h-4 ${isFetching ? "animate-spin" : ""}`} />
-          </button>
+
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" size="medium" onClick={() => navigate("/projects")} className="flex items-center gap-2">
+              <FolderKanban className="w-4 h-4" />
+              All projects
+            </Button>
+            <button
+              type="button"
+              onClick={() => refetch()}
+              title="Refresh"
+              disabled={isFetching}
+              className="flex items-center justify-center w-9 h-9 rounded-lg bg-white border border-slate-200 text-slate-500
+                hover:text-slate-800 hover:bg-slate-50 shadow-sm transition-colors disabled:opacity-60"
+            >
+              <RefreshCw className={`w-4 h-4 ${isFetching ? "animate-spin" : ""}`} />
+            </button>
           </div>
         </div>
 
-        {/* ── Snapshot bar ──────────────────────────────────────────────────── */}
-        <SnapshotBar snapshot={filteredData} />
+        {/* ── Snapshot ──────────────────────────────────────────────────────── */}
+        <SnapshotBar snapshot={snapshot} />
 
-        {/* ── Filter bar ────────────────────────────────────────────────────── */}
-        <FilterBar projects={isManagerView ? rawManagerProjects : rawMemberProjects} />
+        {/* ── Filters ───────────────────────────────────────────────────────── */}
+        <FilterBar
+          projects={isManagerView ? rawManagerProjects : rawMemberProjects}
+          memberCount={memberItemCount}
+          managerCount={rawManagerItems.length}
+        />
 
-
-        {/* ── Empty state (no work assigned at all) ─────────────────────────── */}
-        {isEmpty ? (
-          <div className="flex flex-col items-center justify-center py-20 text-center">
-            <CheckCheck className="w-12 h-12 text-emerald-400 mb-3" />
-            <h3 className="text-base font-semibold text-slate-700 mb-1">
-              You're all caught up!
-            </h3>
-            <p className="text-sm text-slate-400">
+        {/* ── Content ───────────────────────────────────────────────────────── */}
+        {viewHasNoItems ? (
+          <div className="bg-white border border-slate-200 rounded-xl flex flex-col items-center justify-center py-16 px-6 text-center">
+            <span className="flex items-center justify-center w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-500 mb-4">
+              <CheckCheck className="w-7 h-7" />
+            </span>
+            <h3 className="text-base font-semibold text-slate-800 mb-1">You're all caught up!</h3>
+            <p className="text-sm text-slate-500 max-w-sm">
               {isManagerView
-                ? "No items you're accountable for right now."
-                : "No active work items assigned to you right now."}
+                ? "There are no open items in the projects you manage right now."
+                : "No active work items are assigned to you right now."}
             </p>
+            <div className="flex items-center gap-2 mt-5">
+              <Button variant="secondary" size="medium" onClick={() => navigate("/projects")}>Browse projects</Button>
+              <Button
+                variant="primary"
+                size="medium"
+                onClick={() => store.setViewMode(isManagerView ? "member" : "manager")}
+              >
+                {isManagerView ? "View items assigned to me" : "View as project manager"}
+              </Button>
+            </div>
           </div>
         ) : (
           <>
-            {/* ── No results from active filter ─────────────────────────────── */}
             {projects.length === 0 && (
-              <div className="py-12 text-center text-sm text-slate-400">
-                No items match the current filters.
+              <div className="bg-white border border-dashed border-slate-300 rounded-xl flex flex-col items-center py-12 px-6 text-center mb-4">
+                <SearchX className="w-8 h-8 text-slate-300 mb-2" />
+                <p className="text-sm font-medium text-slate-600">No items match the current filters</p>
+                {hasAnyFilter && (
+                  <button
+                    type="button"
+                    onClick={store.clearFilters}
+                    className="mt-3 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+                  >
+                    Clear all filters
+                  </button>
+                )}
               </div>
             )}
 
-            {/* ── Project groups (every item in a managed project when in
-                 manager view, items assigned to me otherwise) ────────────── */}
             {projects.map((group) => (
               <ProjectGroup
                 key={group.projectId}
                 group={group}
                 onStatusChange={handleStatusChange}
                 onMarkDone={handleMarkDone}
-                onCardClick={handleCardClick}
+                onQuickView={setQuickViewItem}
+                showAssignee={isManagerView}
               />
             ))}
+          </>
+        )}
 
-            {!isManagerView && (
-              <>
-                {/* ── Test work section (QA users) ────────────────────────── */}
-                {data?.testWork?.length > 0 && (
-                  <TestWorkSection testWork={data.testWork} />
-                )}
-
-                {/* ── Completed toggle ────────────────────────────────────── */}
-                <CompletedSection userId={userId} />
-              </>
-            )}
+        {!isManagerView && (
+          <>
+            {data?.testWork?.length > 0 && <TestWorkSection testWork={data.testWork} />}
+            <CompletedSection userId={userId} />
           </>
         )}
       </div>
 
-      {/* ── Item detail panel (slide-over) ────────────────────────────────────── */}
-      {selectedItem && (
-        <ItemDetailPanel
-          item={selectedItem}
-          onClose={() => setSelectedItem(null)}
-        />
+      {quickViewItem && (
+        <ItemDetailPanel item={quickViewItem} onClose={() => setQuickViewItem(null)} />
       )}
     </div>
   );

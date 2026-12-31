@@ -1,141 +1,93 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useLocation } from "react-router-dom";
-import { 
-  Plus, 
-  Pencil, 
-  Trash2, 
-  Search, 
-  RefreshCw, 
-  Eye, 
-  ArrowUpDown, 
-  ArrowUp, 
-  ArrowDown, 
-  ChevronLeft, 
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  Eye,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  ChevronLeft,
   ChevronRight,
-  Info 
+  Info,
+  RotateCcw,
 } from "lucide-react";
 
 import PageHeader from "../../../components/ui/PageHeader";
+import SearchInput from "../../../components/filter/Searchbar";
 import { PageCard } from "../../../components/Cards/PageCard";
 import Button from "../../../components/Button/Button";
 import FormInput from "../../../components/forms/FormInput";
 import FormSelect from "../../../components/forms/FormSelect";
+import FilterListbox from "../components/common/ARFilterListbox";
+import ARClearFiltersButton from "../components/common/ARClearFiltersButton";
 import ARTable from "../components/common/ARTable";
 import StatusBadge from "../../../components/status/statusbadge";
 import Modal from "../../../components/Modal/modal";
 import ConfirmationModal from "../../../components/confirmation_modal/ConfirmationModal";
 import ActionMenu from "../components/common/ActionMenu";
 import { showStatusToast } from "../../../components/toastfy/toast";
-
-const LOCAL_STORAGE_PREFIX = "ar_configurations_";
+import {
+  CURRENCY_LIMITS,
+  getCurrencyMasterRecords,
+  createCurrency,
+  updateCurrency,
+  deactivateCurrency,
+  reactivateCurrency,
+  getCurrencyApiErrorMessage,
+} from "../services/currencyService";
 
 // Tax Region, Payment Terms, Billing Frequency, and Billing Type are now
 // fully API-driven, dedicated pages under the Master Data Hub
-// (see src/pages/account_receivable/pages/master-data/). Proportion Rule and
-// Currency have no backend yet, so this page remains their local, mock/
-// localStorage-backed tool until real endpoints exist for them — per
-// instruction, no mock data or invented endpoints are added for them here.
+// (see src/pages/account_receivable/pages/master-data/).
+// Currency is backed by /api/currency (see API_MASTERS below): create, edit,
+// deactivate (DELETE) and reactivate go to the backend, which is the list the
+// exchange-rate and billing screens read. Every master here is backend-backed;
+// nothing is kept in the browser.
 const MASTERS = [
-  { id: "proportion_rule", label: "Proportion Rule" },
   { id: "currency", label: "Currency Master" },
 ];
 
 const MASTER_SCHEMAS = {
-  proportion_rule: {
-    title: "Proportion Rule",
-    fields: [
-      { name: "ruleCode", label: "Rule Code", type: "text", required: true },
-      { name: "ruleName", label: "Rule Name", type: "text", required: true },
-      { name: "description", label: "Description", type: "textarea", required: false },
-      { name: "proportion", label: "Proportion/Percentage", type: "text", required: true },
-      { name: "status", label: "Status", type: "select", options: ["ACTIVE", "INACTIVE"], required: true },
-      { name: "effectiveFrom", label: "Effective From", type: "date", required: true },
-      { name: "effectiveTo", label: "Effective To", type: "date", required: false },
-    ],
-    defaultData: {
-      ruleCode: "",
-      ruleName: "",
-      description: "",
-      proportion: "",
-      status: "ACTIVE",
-      effectiveFrom: "",
-      effectiveTo: "",
-    }
-  },
   currency: {
     title: "Currency Master",
+    // Mirrors CurrencyRequestDto. Status is shown but not edited in the form:
+    // it changes only through Deactivate / Reactivate.
     fields: [
-      { name: "currencyCode", label: "Currency Code", type: "text", required: true },
-      { name: "currencyName", label: "Currency Name", type: "text", required: true },
-      { name: "currencySymbol", label: "Currency Symbol", type: "text", required: true },
-      { name: "decimalPrecision", label: "Decimal Precision", type: "number", required: true },
-      { name: "status", label: "Status", type: "select", options: ["ACTIVE", "INACTIVE"], required: true },
+      { name: "currencyCode", label: "Currency Code", type: "text", required: true, maxLength: CURRENCY_LIMITS.code },
+      { name: "currencyName", label: "Currency Name", type: "text", required: true, maxLength: CURRENCY_LIMITS.name },
+      { name: "currencySymbol", label: "Currency Symbol", type: "text", required: false, maxLength: CURRENCY_LIMITS.symbol },
+      { name: "description", label: "Description", type: "textarea", required: false, maxLength: CURRENCY_LIMITS.description },
+      { name: "status", label: "Status", type: "select", options: ["ACTIVE", "INACTIVE"], formHidden: true },
     ],
     defaultData: {
       currencyCode: "",
       currencyName: "",
       currencySymbol: "",
-      decimalPrecision: "2",
-      status: "ACTIVE",
+      description: "",
     }
   }
 };
 
-const SEED_DATA = {
-  proportion_rule: [
-    {
-      id: "pr-1",
-      ruleCode: "PR001",
-      ruleName: "Equal Split",
-      description: "Split billing equally among partners",
-      proportion: "50%",
-      status: "ACTIVE",
-      effectiveFrom: "2026-04-01",
-      effectiveTo: "",
-    },
-    {
-      id: "pr-2",
-      ruleCode: "PR002",
-      ruleName: "70-30 Split",
-      description: "70% to primary entity, 30% to secondary entity",
-      proportion: "70%",
-      status: "ACTIVE",
-      effectiveFrom: "2026-04-01",
-      effectiveTo: "",
-    }
-  ],
-  currency: [
-    {
-      id: "cur-1",
-      currencyCode: "INR",
-      currencyName: "Indian Rupee",
-      currencySymbol: "₹",
-      decimalPrecision: 2,
-      status: "ACTIVE",
-    },
-    {
-      id: "cur-2",
-      currencyCode: "USD",
-      currencyName: "United States Dollar",
-      currencySymbol: "$",
-      decimalPrecision: 2,
-      status: "ACTIVE",
-    },
-    {
-      id: "cur-3",
-      currencyCode: "EUR",
-      currencyName: "Euro",
-      currencySymbol: "€",
-      decimalPrecision: 2,
-      status: "ACTIVE",
-    }
-  ]
+// Masters and the backend API each one is saved through.
+const API_MASTERS = {
+  currency: {
+    noun: "Currency",
+    idOf: (item) => item.currencyId,
+    list: getCurrencyMasterRecords,
+    create: createCurrency,
+    update: updateCurrency,
+    deactivate: deactivateCurrency,
+    reactivate: reactivateCurrency,
+    errorMessage: getCurrencyApiErrorMessage,
+  },
 };
 
 export default function Configurations() {
   const location = useLocation();
   const [selectedMaster, setSelectedMaster] = useState(
-    () => location.state?.master || "proportion_rule"
+    () => (API_MASTERS[location.state?.master] ? location.state.master : "currency")
   );
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -167,26 +119,28 @@ export default function Configurations() {
   const [deleting, setDeleting] = useState(false);
 
   const activeSchema = useMemo(() => MASTER_SCHEMAS[selectedMaster], [selectedMaster]);
+  const apiMaster = API_MASTERS[selectedMaster] || null;
+  const formFields = useMemo(() => (activeSchema?.fields || []).filter((f) => !f.formHidden), [activeSchema]);
 
-  // Load items from local storage or seed them
-  const loadData = () => {
+  const [submitting, setSubmitting] = useState(false);
+  const [reactivatingId, setReactivatingId] = useState(null);
+
+  // Backend-backed masters: the list is the server's, with a row `id` the table and actions use.
+  const loadApiData = async (master) => {
     setLoading(true);
     try {
-      const storageKey = LOCAL_STORAGE_PREFIX + selectedMaster;
-      const stored = localStorage.getItem(storageKey);
-      if (stored) {
-        setItems(JSON.parse(stored));
-      } else {
-        const seed = SEED_DATA[selectedMaster] || [];
-        localStorage.setItem(storageKey, JSON.stringify(seed));
-        setItems(seed);
-      }
+      const list = await master.list();
+      setItems(list.map((r) => ({ ...r, id: master.idOf(r) })));
     } catch (e) {
-      console.error("Failed to load local storage data", e);
-      showStatusToast("Failed to load configurations.", "error");
+      setItems([]);
+      showStatusToast(master.errorMessage(e, `Failed to load ${master.noun.toLowerCase()} records.`), "error");
     } finally {
       setLoading(false);
     }
+  };
+
+  const loadData = () => {
+    if (apiMaster) loadApiData(apiMaster);
   };
 
   useEffect(() => {
@@ -198,18 +152,6 @@ export default function Configurations() {
     setSortDirection("asc");
     setCurrentPage(1);
   }, [selectedMaster]);
-
-  // Save changes to localStorage
-  const saveItems = (newItems) => {
-    try {
-      const storageKey = LOCAL_STORAGE_PREFIX + selectedMaster;
-      localStorage.setItem(storageKey, JSON.stringify(newItems));
-      setItems(newItems);
-    } catch (e) {
-      console.error("Failed to save data to local storage", e);
-      showStatusToast("Failed to save records.", "error");
-    }
-  };
 
   // Search and status filter logic
   const filteredItems = useMemo(() => {
@@ -309,26 +251,48 @@ export default function Configurations() {
     setIsViewOpen(true);
   };
 
-  // Deletion logic
-  const handleConfirmDelete = () => {
+  // Deletion logic (backend masters: DELETE deactivates; the record stays and can be reactivated)
+  const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
-    setDeleting(true);
-    setTimeout(() => {
-      const newItems = items.filter((i) => i.id !== deleteTarget.id);
-      saveItems(newItems);
-      showStatusToast("Record deleted successfully.", "success");
-      setDeleteTarget(null);
-      setDeleting(false);
-    }, 400);
+    if (apiMaster) {
+      setDeleting(true);
+      try {
+        await apiMaster.deactivate(deleteTarget.id);
+        showStatusToast(`${apiMaster.noun} deactivated.`, "success");
+        setDeleteTarget(null);
+        await loadApiData(apiMaster);
+      } catch (e) {
+        showStatusToast(apiMaster.errorMessage(e, `Failed to deactivate ${apiMaster.noun.toLowerCase()}.`), "error");
+      } finally {
+        setDeleting(false);
+      }
+      return;
+    }
+  };
+
+  const handleReactivate = async (item) => {
+    if (!apiMaster) return;
+    setReactivatingId(item.id);
+    try {
+      await apiMaster.reactivate(item.id);
+      showStatusToast(`${apiMaster.noun} reactivated.`, "success");
+      await loadApiData(apiMaster);
+    } catch (e) {
+      showStatusToast(apiMaster.errorMessage(e, `Failed to reactivate ${apiMaster.noun.toLowerCase()}.`), "error");
+    } finally {
+      setReactivatingId(null);
+    }
   };
 
   // Form Validation
   const validateForm = () => {
     const errors = {};
-    (activeSchema?.fields || []).forEach((field) => {
+    formFields.forEach((field) => {
       const val = formData[field.name];
       if (field.required && (val === undefined || val === null || String(val).trim() === "")) {
         errors[field.name] = `${field.label} is required`;
+      } else if (field.maxLength && String(val ?? "").trim().length > field.maxLength) {
+        errors[field.name] = `${field.label} cannot exceed ${field.maxLength} characters`;
       }
     });
 
@@ -344,25 +308,30 @@ export default function Configurations() {
   };
 
   // Submit create or edit form
-  const handleSubmitForm = (e) => {
+  const handleSubmitForm = async (e) => {
     e.preventDefault();
-    if (!validateForm()) return;
+    if (submitting || !validateForm()) return;
 
-    if (editingItem) {
-      // Edit mode
-      const newItems = items.map((i) => (i.id === editingItem.id ? { ...formData } : i));
-      saveItems(newItems);
-      showStatusToast("Record updated successfully.", "success");
-    } else {
-      // Create mode
-      const newRecord = {
-        ...formData,
-        id: `${selectedMaster}-${Date.now()}`,
-      };
-      saveItems([newRecord, ...items]);
-      showStatusToast("Record created successfully.", "success");
+    if (apiMaster) {
+      setSubmitting(true);
+      try {
+        if (editingItem) {
+          await apiMaster.update(editingItem.id, formData);
+          showStatusToast(`${apiMaster.noun} updated successfully.`, "success");
+        } else {
+          await apiMaster.create(formData);
+          showStatusToast(`${apiMaster.noun} created successfully.`, "success");
+        }
+        setIsFormOpen(false);
+        await loadApiData(apiMaster);
+      } catch (err) {
+        // Keep the form open with what was typed; show the backend's reason.
+        showStatusToast(apiMaster.errorMessage(err, `Failed to save ${apiMaster.noun.toLowerCase()}.`), "error");
+      } finally {
+        setSubmitting(false);
+      }
+      return;
     }
-    setIsFormOpen(false);
   };
 
   // Headers and columns configuration
@@ -436,12 +405,31 @@ export default function Configurations() {
                 icon: <Pencil className="h-4 w-4 text-slate-600" />,
                 onClick: () => handleOpenEditModal(item),
               },
-              {
-                label: "Delete",
-                icon: <Trash2 className="h-4 w-4 text-rose-600" />,
-                danger: true,
-                onClick: () => setDeleteTarget(item),
-              },
+              ...(apiMaster
+                ? [
+                    {
+                      label: "Deactivate",
+                      icon: <Trash2 className="h-4 w-4 text-rose-600" />,
+                      danger: true,
+                      hidden: item.status === "INACTIVE",
+                      onClick: () => setDeleteTarget(item),
+                    },
+                    {
+                      label: "Reactivate",
+                      icon: <RotateCcw className="h-4 w-4 text-emerald-600" />,
+                      hidden: item.status !== "INACTIVE",
+                      disabled: reactivatingId === item.id,
+                      onClick: () => handleReactivate(item),
+                    },
+                  ]
+                : [
+                    {
+                      label: "Delete",
+                      icon: <Trash2 className="h-4 w-4 text-rose-600" />,
+                      danger: true,
+                      onClick: () => setDeleteTarget(item),
+                    },
+                  ]),
             ]}
           />
         </div>
@@ -449,26 +437,17 @@ export default function Configurations() {
 
       return rowObj;
     });
-  }, [paginatedItems, activeSchema]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paginatedItems, activeSchema, apiMaster, reactivatingId]);
 
   return (
     <div className="w-full space-y-6">
       {/* Page Header */}
       <PageHeader
         title="Configurations"
-        subtitle="Local configuration for masters pending backend integration (Proportion Rules, Currency)"
+        subtitle="Currency master: the currencies offered across AR, billing and exchange rates"
         actions={
           <div className="flex items-center gap-3">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={loadData}
-              disabled={loading}
-              className="flex items-center gap-1.5"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-              Refresh
-            </Button>
             <Button
               onClick={handleOpenCreateModal}
               disabled={loading}
@@ -490,11 +469,10 @@ export default function Configurations() {
               <button
                 key={m.id}
                 onClick={() => setSelectedMaster(m.id)}
-                className={`px-4 py-2 text-xs font-semibold rounded-lg transition-all duration-200 ${
-                  isActive
+                className={`px-4 py-2 text-xs font-semibold rounded-lg transition-all duration-200 ${isActive
                     ? "bg-[#0A0082] text-white shadow-sm border border-[#0A0082]"
                     : "text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 hover:text-slate-800"
-                }`}
+                  }`}
               >
                 {m.label}
               </button>
@@ -507,47 +485,40 @@ export default function Configurations() {
       <div className="space-y-4">
         {/* Search and Filters panel */}
         <PageCard className="p-4">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-4 rounded-lg border border-slate-200 bg-slate-50/70 p-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center">
               {/* Text Search Input */}
               <div className="relative min-w-[280px] flex-1">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
+                <SearchInput
                   placeholder={`Search ${activeSchema.title.toLowerCase()}...`}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-sm outline-none transition focus:border-[#0A0082] focus:ring-2 focus:ring-[#0A0082]/20"
                 />
               </div>
 
               {/* Status Select Filter */}
-              <FormSelect
-                name="statusFilter"
+              <FilterListbox
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+                onChange={setStatusFilter}
                 options={[
-                  { value: "", label: "All Statuses" },
+                  { value: "", label: "All statuses" },
                   { value: "ACTIVE", label: "Active" },
                   { value: "INACTIVE", label: "Inactive" },
                 ]}
-                className="max-w-[180px]"
+                placeholder="All statuses"
               />
             </div>
 
-            {/* Clear filters button */}
+            {/* clear button */}
             {(searchQuery || statusFilter) && (
-              <Button
-                variant="ghost"
-                size="sm"
+              <ARClearFiltersButton
                 onClick={() => {
                   setSearchQuery("");
                   setStatusFilter("");
+                  setCurrentPage(1);
                 }}
-                className="text-xs text-slate-500 hover:text-slate-700"
-              >
-                Clear Search
-              </Button>
+                label="Clear filters"
+              />
             )}
           </div>
         </PageCard>
@@ -581,7 +552,7 @@ export default function Configurations() {
                 onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
                 disabled={currentPage === 1}
                 variant="outline"
-                size="sm"
+                size="small"
               >
                 Previous
               </Button>
@@ -589,12 +560,12 @@ export default function Configurations() {
                 onClick={() => setCurrentPage((prev) => Math.min(prev + 1, pageCount))}
                 disabled={currentPage === pageCount}
                 variant="outline"
-                size="sm"
+                size="small"
               >
                 Next
               </Button>
             </div>
-            
+
             {/* Desktop pagination */}
             <div className="hidden sm:flex sm:flex-1 sm:items-center sm:justify-between">
               <div>
@@ -625,11 +596,10 @@ export default function Configurations() {
                         key={pageNum}
                         onClick={() => setCurrentPage(pageNum)}
                         aria-current={isCurrent ? "page" : undefined}
-                        className={`relative inline-flex items-center px-4 py-2 text-sm font-semibold border focus:z-20 focus:outline-none ${
-                          isCurrent
+                        className={`relative inline-flex items-center px-4 py-2 text-sm font-semibold border focus:z-20 focus:outline-none ${isCurrent
                             ? "z-10 bg-[#0A0082] text-white border-[#0A0082]"
                             : "text-slate-900 border-slate-300 hover:bg-slate-50"
-                        }`}
+                          }`}
                       >
                         {pageNum}
                       </button>
@@ -674,6 +644,8 @@ export default function Configurations() {
             <Button
               type="button"
               onClick={handleSubmitForm}
+              loading={submitting}
+              loadingText="Saving..."
               className="bg-[#0A0082] text-white hover:bg-[#0A0082]/90 shadow-sm"
             >
               {editingItem ? "Update Record" : "Create Record"}
@@ -683,7 +655,7 @@ export default function Configurations() {
       >
         <form onSubmit={handleSubmitForm} className="space-y-4 pt-1">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {activeSchema.fields.map((field) => {
+            {formFields.map((field) => {
               if (field.type === "select") {
                 return (
                   <FormSelect
@@ -710,9 +682,9 @@ export default function Configurations() {
                       value={formData[field.name] || ""}
                       onChange={(e) => setFormData({ ...formData, [field.name]: e.target.value })}
                       placeholder={`Enter ${field.label.toLowerCase()}`}
-                      className={`w-full rounded-lg border px-3 py-2 text-sm text-slate-700 placeholder-slate-400 outline-none transition focus:border-[#0A0082] focus:ring-2 focus:ring-[#0A0082]/20 ${
-                        formErrors[field.name] ? "border-red-300 focus:border-red-500" : "border-slate-300"
-                      }`}
+                      maxLength={field.maxLength}
+                      className={`w-full rounded-lg border px-3 py-2 text-sm text-slate-700 placeholder-slate-400 outline-none transition focus:border-[#0A0082] focus:ring-2 focus:ring-[#0A0082]/20 ${formErrors[field.name] ? "border-red-300 focus:border-red-500" : "border-slate-300"
+                        }`}
                       rows={3}
                     />
                     {formErrors[field.name] && (
@@ -733,6 +705,7 @@ export default function Configurations() {
                   placeholder={`Enter ${field.label.toLowerCase()}`}
                   requiredMark={field.required}
                   error={formErrors[field.name]}
+                  maxLength={field.maxLength}
                   className="w-full"
                 />
               );
@@ -783,12 +756,16 @@ export default function Configurations() {
       {/* Delete Confirmation Modal */}
       <ConfirmationModal
         isOpen={Boolean(deleteTarget)}
-        onClose={() => setDeleteTarget(null)}
+        onCancel={() => setDeleteTarget(null)}
         onConfirm={handleConfirmDelete}
-        title={`Delete ${activeSchema.title} Entry`}
-        message={`Are you sure you want to delete this master record? This action cannot be undone.`}
-        confirmText="Delete"
-        confirmVariant="danger"
+        title={apiMaster ? `Deactivate ${apiMaster.noun}` : `Delete ${activeSchema.title} Entry`}
+        message={
+          apiMaster
+            ? `Deactivate ${deleteTarget?.currencyCode || "this record"}? It will no longer be offered for new rates or billing, and can be reactivated later.`
+            : `Are you sure you want to delete this master record? This action cannot be undone.`
+        }
+        confirmText={apiMaster ? "Deactivate" : "Delete"}
+        variant="danger"
         isLoading={deleting}
       />
     </div>

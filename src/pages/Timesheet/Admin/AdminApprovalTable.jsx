@@ -7,7 +7,8 @@ import { TimesheetGroup } from "../TimesheetGroup";
 import { showStatusToast } from "../../../components/toastfy/toast";
 import Button from "../../../components/Button/Button";
 import FilterListbox from "../../../components/filter/FilterListbox";
-import { MoreVertical, X, ChevronDown, ChevronUp, CheckCircle2, Plus, Minus } from "lucide-react";
+import { X, ChevronDown, ChevronUp, CheckCircle2, Plus, Minus, FileSpreadsheet, FileDown, ListChecks, CalendarX2, Clock3 } from "lucide-react";
+import { ActionsMenu, QueueEmpty, SELECT_ALL } from "../components/ApprovalChrome";
 import Modal from "../../../components/Modal/modal";
 import InternalActivities from "./InternalActivities";
 import HourSettingsModal from "./HourSettingsModal";
@@ -32,8 +33,10 @@ const AdminApprovalTable = ({
   const [holidayData, setHolidayData] = useState([]);
   const [holidayLoading, setHolidayLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  // Remembers WHICH employee the dialog is for (was a shared boolean, so
+  // one click opened every employee's dialog and the top one won).
   const [rejectAllCancellationModal, setRejectAllCancellationModal] =
-    useState(false);
+    useState(null); // userId
 
   // 🆕 Remove-confirmation modal (replaces native window.confirm)
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
@@ -120,9 +123,7 @@ const AdminApprovalTable = ({
     fetchHolidayExcludedUsers();
   };
 
-  const handleCancelModal = () => {
-    setRejectAllCancellationModal(!rejectAllCancellationModal);
-  };
+  const handleCancelModal = () => setRejectAllCancellationModal(null);
 
   // -----------------------------
   // Lookup maps for fast access
@@ -869,7 +870,7 @@ const AdminApprovalTable = ({
         <>
           <div className="flex items-center justify-between gap-3 mb-4">
             {enrichedGroupedData.length > 0 ? (
-            <label className="flex items-center gap-2 cursor-pointer select-none text-sm font-medium text-gray-600">
+            <label className={SELECT_ALL}>
               <input
                 type="checkbox"
                 checked={allSelected}
@@ -884,35 +885,25 @@ const AdminApprovalTable = ({
             ) : (
               <div />
             )}
-            <div className="flex justify-end gap-3">
-            <Button variant="primary" size="medium" onClick={exportCSV}>
-              Export CSV
-            </Button>
-            <Button variant="secondary" size="medium" onClick={exportPDF}>
-              Export PDF
-            </Button>
-            <Button
-              variant="primary"
-              size="medium"
-              onClick={() => setIsHourSettingsOpen(true)}
-            >
-              Hour Settings
-            </Button>
-            <Button
-              variant="primary"
-              size="medium"
-              onClick={() => setIsOpen(true)}
-            >
-              Internal Activities
-            </Button>
-            <Button
-              variant="secondary"
-              size="small"
-              onClick={handleShowHolidayModal}
-            >
-              <MoreVertical size={14} />
-            </Button>
-            </div>
+            <ActionsMenu
+              sections={[
+                {
+                  title: "Export",
+                  items: [
+                    { key: "csv", icon: FileSpreadsheet, tone: "bg-emerald-500/10 text-emerald-700", label: "Export CSV", help: "Spreadsheet of the current queue", onClick: exportCSV },
+                    { key: "pdf", icon: FileDown, tone: "bg-[#B83280]/10 text-[#B83280]", label: "Export PDF", help: "Printable report of the current queue", onClick: exportPDF },
+                  ],
+                },
+                {
+                  title: "Settings",
+                  items: [
+                    { key: "hours", icon: Clock3, tone: "bg-[#0A0082]/[0.08] text-[#0A0082]", label: "Hour Settings", help: "Default hours for review & auto-fill", onClick: () => setIsHourSettingsOpen(true) },
+                    { key: "activities", icon: ListChecks, tone: "bg-violet-500/10 text-violet-700", label: "Internal Activities", help: "Manage internal activity list", onClick: () => setIsOpen(true) },
+                    { key: "holiday", icon: CalendarX2, tone: "bg-amber-400/15 text-amber-700", label: "Holiday Exclusions", help: "Users who worked on holidays", onClick: handleShowHolidayModal },
+                  ],
+                },
+              ]}
+            />
           </div>
 
           <BulkApprovalBar
@@ -936,15 +927,7 @@ const AdminApprovalTable = ({
           />
 
           {enrichedGroupedData.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-green-50 text-green-500">
-                <CheckCircle2 size={30} />
-              </div>
-              <p className="text-lg font-semibold text-gray-700">All caught up</p>
-              <p className="text-sm text-gray-400">
-                {emptyMessage}
-              </p>
-            </div>
+            <QueueEmpty message={emptyMessage} />
           ) : (
             enrichedGroupedData.map((user) => {
               const isExpanded = !!expandedUsers[user.userId];
@@ -1054,7 +1037,9 @@ const AdminApprovalTable = ({
                               userLevelLoading !== null || disableButton(user)
                             }
                             className={`disabled:opacity-50 disabled:cursor-not-allowed`}
-                            onClick={handleCancelModal}
+                            onClick={() =>
+                              setRejectAllCancellationModal(user.userId)
+                            }
                           >
                             Reject All Weeks
                           </Button>
@@ -1094,7 +1079,7 @@ const AdminApprovalTable = ({
                   <CancellationModal
                     title="Reject All Weeks"
                     subtitle="Are you sure you want to Reject All Weeks Timesheets?"
-                    isOpen={rejectAllCancellationModal}
+                    isOpen={rejectAllCancellationModal === user.userId}
                     onCancel={handleCancelModal}
                     onConfirm={async (reason) => {
                       setUserLevelLoading(user.userId);

@@ -1,22 +1,18 @@
 import React, { useState } from "react";
-import { Layers, BookOpen, RefreshCw } from "lucide-react";
+import { Layers, BookOpen } from "lucide-react";
 import Breadcrumb from "@/components/Breadcrumb/Breadcrumb";
 import ExpenseCategoriesPage from "./ExpenseCategoriesPage";
 import GlAccountsPage from "./GlAccountsPage";
 
 export default function CategoriesLedgerPage() {
   const [activeTab, setActiveTab] = useState("categories"); // "categories" | "glAccounts"
-  const [reloadKey, setReloadKey] = useState(0);
+  const [reloadKey] = useState(0);
 
   const breadcrumbs = [
     { label: "Expense Management", to: "/expense-management/dashboard" },
     { label: "Masters", to: "/expense-management/masters/expense-categories" },
     { label: "Categories & Ledger Account" },
   ];
-
-  const handleReload = () => {
-    setReloadKey((prev) => prev + 1);
-  };
 
   return (
     <div className="space-y-4">
@@ -55,14 +51,6 @@ export default function CategoriesLedgerPage() {
             GL Accounts
           </button>
         </div>
-
-        <button
-          onClick={handleReload}
-          title="Reload current tab data"
-          className="p-2 text-gray-500 hover:text-blue-600 hover:bg-gray-100 rounded-md transition mr-1"
-        >
-          <RefreshCw size={16} />
-        </button>
       </div>
 
       {/* Tab Content container */}

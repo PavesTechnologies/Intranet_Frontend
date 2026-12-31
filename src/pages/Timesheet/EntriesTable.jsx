@@ -63,13 +63,17 @@ const EntriesTable = ({
   timesheetId,
   workDate,
   status,
+  locked = false, // day can't be edited (approved / partially approved / week approved)
   addingNewEntry,
   setAddingNewEntry,
   refreshData,
   projectInfo,
   selectedEntryIds,
   setSelectedEntryIds,
-  selectionMode,
+  // Bulk selection for a day with more than one entry:
+  // { checked, indeterminate, onToggleAll(checked), onToggleRow(rowId, checked), label }.
+  // Omitted (null) when the day has a single entry or can't be edited — no checkbox column then.
+  bulk = null,
   pendingEntries = [],
   setPendingEntries = () => {},
 }) => {
@@ -186,7 +190,12 @@ const EntriesTable = ({
       : [];
   };
 
+  const selectionMode = !!bulk;
   const toggleCheckbox = (entryId, checked) => {
+    if (bulk?.onToggleRow) {
+      bulk.onToggleRow(entryId, checked);
+      return;
+    }
     if (checked) setSelectedEntryIds((prev) => [...prev, entryId]);
     else setSelectedEntryIds((prev) => prev.filter((id) => id !== entryId));
   };
@@ -444,8 +453,10 @@ const EntriesTable = ({
     setAddData({ workType: "Office", isBillable: "Yes" });
   };
 
-  const showActions = window.location.pathname === "/timesheets";
-  
+  // No Actions column on a locked day: nothing in it could be used, and an
+  // empty column with a header just looks broken.
+  const showActions = window.location.pathname === "/timesheets" && !locked;
+
   // Per-column classes. The table stays table-auto on purpose: in edit mode the
   // cells hold inputs (FormTime alone has a 130px min-width), so letting the browser
   // size columns to their content is what keeps both modes usable. The fix for the
@@ -484,12 +495,25 @@ const EntriesTable = ({
     {/* Horizontal scroll instead of crushing the columns on a narrow viewport.
         The selects inside already anchor their panels for exactly this reason. */}
     <div className="w-full overflow-x-auto pb-1">
-      <table className="w-full min-w-[860px] table-auto border-collapse overflow-hidden rounded-lg border border-gray-200 text-sm">
+      <table className="w-full min-w-[860px] table-auto border-collapse overflow-hidden rounded-lg border border-gray-200 bg-white text-xs text-gray-700 shadow-sm">
         <thead>
-          <tr className="bg-indigo-900 text-white">
-            {/* Select-all lives on the day header now — this cell only keeps the
-                column aligned with the per-row checkboxes below. */}
-            {selectionMode && <th className="w-10 px-3 py-2.5" aria-hidden="true" />}
+          <tr className="border-b border-gray-200 bg-gray-100/80 text-gray-500">
+            {/* Select-all for this day's entries, beside Project. */}
+            {selectionMode && (
+              <th className="w-10 px-3 py-2.5 text-center">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 cursor-pointer align-middle accent-[#263383]"
+                  aria-label={bulk.label || "Select all entries for this day"}
+                  title="Select all entries"
+                  checked={!!bulk.checked}
+                  ref={(el) => {
+                    if (el) el.indeterminate = !!bulk.indeterminate;
+                  }}
+                  onChange={(e) => bulk.onToggleAll(e.target.checked)}
+                />
+              </th>
+            )}
             <th className={headerCellClass}>Project</th>
             <th className={headerCellClass}>Task</th>
             <th className={headerCenterClass}>Start</th>
@@ -500,17 +524,15 @@ const EntriesTable = ({
             {showActions && <th className={headerCenterClass}>Actions</th>}
           </tr>
         </thead>
-           
+
       {/* ----------------- tbody: mapped rows + add-row (if any) ----------------- */}
-           
+
       <tbody>
-               
+
         {[...entries, ...pendingEntries].map((entry, idx) => (
           <tr
             key={getEntryRowId(entry, idx)}
-            className={`border-b border-gray-100 text-sm last:border-b-0 ${
-              idx % 2 === 0 ? "bg-white" : "bg-gray-50/70"
-            } transition-colors hover:bg-blue-50/70`}
+            className="border-b border-gray-100 bg-white text-xs last:border-b-0 transition-colors hover:bg-gray-50/80"
           >
 
             {selectionMode && (
@@ -518,7 +540,8 @@ const EntriesTable = ({
 
                 <input
                   type="checkbox"
-                  className="h-4 w-4 cursor-pointer accent-[#263383]"
+                  className="h-4 w-4 cursor-pointer align-middle accent-[#263383]"
+                  aria-label={`Select ${entry.projectName || "entry"} ${entry.taskName || ""}`.trim()}
                   checked={selectedEntryIds.includes(
                     getEntryRowId(entry, idx),
                   )}
@@ -529,12 +552,12 @@ const EntriesTable = ({
 
               </td>
             )}
-                       
+
             {editIndex === idx ? (
               <>
-                               
+
                 <td className={bodyCellClass}>
-                                   
+
                   <FormSelect
                     name="projectId"
                     value={editData.projectId}
@@ -542,11 +565,11 @@ const EntriesTable = ({
                     onChange={handleChange}
                     {...listSelectProps}
                   />
-                                 
+
                 </td>
-                               
+
                 <td className={bodyCellClass}>
-                                   
+
                   <FormSelect
                     name="taskId"
                     value={editData.taskId}
@@ -554,33 +577,33 @@ const EntriesTable = ({
                     onChange={handleChange}
                     {...listSelectProps}
                   />
-                                 
+
                 </td>
-                               
+
                 <td className={bodyCellClass}>
-                                   
+
                   <FormTime
                     name="fromTime"
                     value={editData.fromTime}
                     onChange={handleChange}
                     {...compactTimeProps}
                   />
-                                 
+
                 </td>
-                               
+
                 <td className={bodyCellClass}>
-                                   
+
                   <FormTime
                     name="toTime"
                     value={editData.toTime}
                     onChange={handleChange}
                     {...compactTimeProps}
                   />
-                                 
+
                 </td>
-                               
+
                 <td className={bodyCellClass}>
-                                   
+
                   <FormSelect
                     name="workType"
                     value={editData.workType}
@@ -588,19 +611,19 @@ const EntriesTable = ({
                     onChange={handleChange}
                     {...compactSelectProps}
                   />
-                                 
+
                 </td>
-                               
+
                 <td className={bodyCellClass}>
-                                   
+
                   <FormInput
                     name="description"
                     value={editData.description}
                     onChange={handleChange}
                   />
-                                 
+
                 </td>
-                               
+
                 <td className={bodyCenterClass}>
                   {(() => {
                     const billable =
@@ -620,10 +643,10 @@ const EntriesTable = ({
                     );
                   })()}
                 </td>
-                               
+
                 {showActions && (
                   <td className={actionCellClass}>
-                                       
+
                     <div className="flex items-center justify-center gap-1">
                       <button
                         className="rounded-md p-1.5 text-emerald-600 transition-colors hover:bg-emerald-50"
@@ -641,17 +664,17 @@ const EntriesTable = ({
                         <X className="h-4 w-4" />
                       </button>
                     </div>
-                                     
+
                   </td>
                 )}
-                             
+
               </>
             ) : (
               <>
-                               
-                <td className={`${bodyNoWrapClass} font-medium text-gray-900`}>
+
+                <td className={`${bodyNoWrapClass} font-semibold text-gray-900`}>
                   <span
-                    className="block max-w-[160px] truncate"
+                    className="block max-w-[180px] truncate"
                     title={entry.projectName || projectIdToName[entry.projectId] || "N/A"}
                   >
                     {entry.projectName || projectIdToName[entry.projectId] || "N/A"}
@@ -673,8 +696,14 @@ const EntriesTable = ({
 
                 <td className={bodyTimeClass}>{prettyTime(entry.toTime)}</td>
 
-                <td className={`${bodyNoWrapClass} text-gray-600`}>
-                  {mapWorkType(entry.workLocation)}
+                <td className={bodyNoWrapClass}>
+                  {entry.workLocation ? (
+                    <span className="inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                      {mapWorkType(entry.workLocation)}
+                    </span>
+                  ) : (
+                    <span className="text-gray-300">&mdash;</span>
+                  )}
                 </td>
 
                 <td className={`${bodyCellClass} text-gray-600`}>
@@ -702,17 +731,17 @@ const EntriesTable = ({
                     {entry.isBillable ? "Yes" : "No"}
                   </span>
                 </td>
-                               
+
                 {showActions && (
                   <td className={actionCellClass}>
                     {/* console.log("Status from entries table: ", status) */}
-                               
+
                     {(status?.toLowerCase() === "draft" ||
                       status?.toLowerCase() === "submitted" ||
                       status?.toLowerCase() === "rejected") && (
                       <div className="flex items-center justify-center gap-1">
                         <button
-                          className="rounded-md p-1.5 text-blue-600 transition-colors hover:bg-blue-50 hover:text-blue-800"
+                          className="rounded-md p-1.5 text-gray-400 transition-colors hover:bg-blue-50 hover:text-blue-700"
                           onClick={() => handleEditClick(idx)}
                           title="Edit entry"
                         >
@@ -720,7 +749,7 @@ const EntriesTable = ({
                         </button>
 
                         <button
-                          className={`rounded-md p-1.5 text-red-600 transition-colors hover:bg-red-50 hover:text-red-800 ${
+                          className={`rounded-md p-1.5 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600 ${
                             deleteLoading ? "cursor-not-allowed opacity-50" : ""
                           }`}
                           onClick={() => handleDelete(entry.timesheetEntryId)}
@@ -731,25 +760,25 @@ const EntriesTable = ({
                         </button>
                       </div>
                     )}
-                                     
+
                   </td>
                 )}
-                             
+
               </>
             )}
-                     
+
           </tr>
         ))}
-                {/* ←──────── Add-row for new entry ───────→ */}       
+                {/* ←──────── Add-row for new entry ───────→ */}
         {addingNewEntry && (
           <tr
             key="add-new"
             className="text-sm bg-white hover:bg-blue-50 transition"
           >
-                        {selectionMode && <td className={bodyCellClass}></td>}     
-                 
+                        {selectionMode && <td className={bodyCellClass}></td>}
+
             <td className={bodyCellClass}>
-                            
+
               <FormSelect
                 name="projectId"
                 value={addData.projectId || ""}
@@ -757,11 +786,11 @@ const EntriesTable = ({
                 onChange={handleAddChange}
                 {...listSelectProps}
               />
-                         
+
             </td>
-                       
+
             <td className={bodyCellClass}>
-                            
+
               <FormSelect
                 name="taskId"
                 value={addData.taskId || ""}
@@ -769,33 +798,33 @@ const EntriesTable = ({
                 onChange={handleAddChange}
                 {...listSelectProps}
               />
-                         
+
             </td>
-                       
+
             <td className={bodyCellClass}>
-                            
+
               <FormTime
                 name="fromTime"
                 value={addData.fromTime || ""}
                 onChange={handleAddChange}
                 {...compactTimeProps}
               />
-                         
+
             </td>
-                       
+
             <td className={bodyCellClass}>
-                            
+
               <FormTime
                 name="toTime"
                 value={addData.toTime || ""}
                 onChange={handleAddChange}
                 {...compactTimeProps}
               />
-                         
+
             </td>
-                       
+
             <td className={bodyCellClass}>
-                            
+
               <FormSelect
                 name="workType"
                 value={addData.workType}
@@ -803,19 +832,19 @@ const EntriesTable = ({
                 onChange={handleAddChange}
                 {...compactSelectProps}
               />
-                         
+
             </td>
-                       
+
             <td className={bodyCellClass}>
-                            
+
               <FormInput
                 name="description"
                 value={addData.description || ""}
                 onChange={handleAddChange}
               />
-                         
+
             </td>
-                       
+
             <td className={bodyCenterClass}>
               {addData.projectId &&
               taskIdToBillablity[addData.taskId] !== undefined ? (
@@ -832,10 +861,10 @@ const EntriesTable = ({
                 <span className="text-xs text-gray-400">N/A</span>
               )}
             </td>
-                       
+
             {showActions && (
             <td className={actionCellClass}>
-                            
+
               <div className="flex items-center justify-center gap-1">
                 <button
                   className="rounded-md p-1.5 text-emerald-600 transition-colors hover:bg-emerald-50"
@@ -844,7 +873,7 @@ const EntriesTable = ({
                 >
                   <Check className="h-4 w-4" />
                 </button>
-                               
+
                 <button
                   className="rounded-md p-1.5 text-red-600 transition-colors hover:bg-red-50"
                   onClick={handleCancel}
@@ -852,29 +881,29 @@ const EntriesTable = ({
                 >
                   <X className="h-4 w-4" />
                 </button>
-                             
+
               </div>
-                         
+
             </td>
             )}
-                     
+
           </tr>
         )}
-             
+
       </tbody>
-           
+
       {pendingEntries.length > 0 && (
         <tfoot>
-                   
+
           <tr>
-                       
+
             <td
   colSpan={selectionMode ? (showActions ? 9 : 8) : (showActions ? 8 : 7)}
   className="px-4 py-1"
 >
-                           
+
               <div className="flex justify-end py-1">
-                               
+
                 <Button
                   size="small"
                   onClick={async () => {
@@ -901,18 +930,18 @@ const EntriesTable = ({
                     }
                   }}
                 >
-                                    Submit Timesheet                
+                                    Submit Timesheet
                 </Button>
-                             
+
               </div>
-                         
+
             </td>
-                     
+
           </tr>
-                 
+
         </tfoot>
       )}
-         
+
     </table>
     </div>
     <ConfirmDialog

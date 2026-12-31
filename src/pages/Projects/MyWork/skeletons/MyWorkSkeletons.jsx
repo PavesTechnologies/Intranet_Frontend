@@ -6,9 +6,9 @@ const Pulse = ({ className }) => (
 );
 
 export const SnapshotBarSkeleton = () => (
-  <div className="flex gap-3 mb-6">
+  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-6">
     {[...Array(5)].map((_, i) => (
-      <div key={i} className="flex-1 bg-white border border-slate-200 rounded-xl p-4">
+      <div key={i} className="bg-white border border-slate-200 rounded-xl p-4 h-[74px]">
         <Pulse className="h-7 w-10 mb-2" />
         <Pulse className="h-3 w-16" />
       </div>

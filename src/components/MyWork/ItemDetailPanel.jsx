@@ -1,9 +1,12 @@
 // src/components/MyWork/ItemDetailPanel.jsx
 import React, { useEffect } from "react";
 import { X, ExternalLink } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import CommentBox from "../../pages/Projects/manager/CommentBox";
-import { TYPE_CONFIG, PRIORITY_CONFIG } from "../../pages/Projects/MyWork/utils/myWorkUtils";
+import {
+  TYPE_CONFIG, PRIORITY_CONFIG, getItemRoute, getProjectRoute,
+} from "../../pages/Projects/MyWork/utils/myWorkUtils";
 
 // Maps item type to the entityType expected by CommentBox
 const ENTITY_TYPE_MAP = {
@@ -14,6 +17,7 @@ const ENTITY_TYPE_MAP = {
 
 export default function ItemDetailPanel({ item, onClose }) {
   const { user } = useAuth();
+  const navigate = useNavigate();
 
   // Close on Escape key
   useEffect(() => {
@@ -127,19 +131,24 @@ export default function ItemDetailPanel({ item, onClose }) {
           </div>
         </div>
 
-        {/* Footer — link to full detail page */}
-        <div className="px-5 py-3 border-t border-slate-100 flex-shrink-0">
-          <a
-            href={`/projects/${item.projectId}?tab=${
-              // item.type === "BUG" ? "test-management" :
-              item.type === "STORY" ? "backlog" : "backlog"
-            }`}
-            className="flex items-center gap-1.5 text-xs text-indigo-600 font-medium
-              hover:text-indigo-800 transition-colors"
+        {/* Footer — links to the full pages */}
+        <div className="px-5 py-3 border-t border-slate-100 flex-shrink-0 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => navigate(getProjectRoute(item.projectId, "backlog"))}
+            className="text-xs font-medium text-slate-500 hover:text-slate-800 transition-colors truncate"
+          >
+            Go to {item.projectName} backlog
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate(getItemRoute(item))}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-white
+              bg-indigo-600 hover:bg-indigo-700 transition-colors shrink-0"
           >
             <ExternalLink className="w-3.5 h-3.5" />
-            Open in {item.projectName}
-          </a>
+            Open full details
+          </button>
         </div>
       </div>
     </>

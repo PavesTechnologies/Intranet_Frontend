@@ -36,6 +36,8 @@ export const useMyWorkStore = create(
       setSelectedPriorities: (v) => set({ selectedPriorities: v }),
       setViewMode:           (v) => set({ viewMode: v }),
 
+      clearChip: () => set({ activeChip: null }),
+
       setActiveChip: (chip) =>
         set({ activeChip: get().activeChip === chip ? null : chip }),
 

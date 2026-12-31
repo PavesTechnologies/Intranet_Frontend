@@ -1,230 +1,107 @@
-import React, { useState, useEffect } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
-import { convertUTCtoLocalTime } from "./utils";
+import React from "react";
+import { Clock3, MapPin } from "lucide-react";
+import TsStatusBadge from "./components/TsStatusBadge";
+import { Col, Hrs, Table } from "./components/ReportParts";
+import { fmtEntryTime, parseLocalDate } from "./historyStats";
 
-const computeWeekOfMonth = (dateStr) => {
-  const d = new Date(dateStr);
-  const first = new Date(d.getFullYear(), d.getMonth(), 1);
-  const dayOfMonth = d.getDate();
-  const offset = (first.getDay() + 6) % 7;
-  return Math.ceil((dayOfMonth + offset) / 7);
-};
+const dayLabel = (iso) =>
+  parseLocalDate(iso)?.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) ?? "—";
 
-const statusToColor = (status) => {
-  if (!status)
-    return {
-      bg: "bg-gray-50",
-      badge: "bg-gray-600",
-      border: "border-gray-200",
-      totalText: "text-gray-700",
-    };
-
-  const s = status.toLowerCase();
-  if (s.includes("submitted") || s === "draft")
-    return {
-      bg: "bg-yellow-50",
-      badge: "bg-yellow-600",
-      border: "border-yellow-200",
-      totalText: "text-yellow-700",
-    };
-  if (s.includes("approved") || s.includes("partially approved"))
-    return {
-      bg: "bg-green-50",
-      badge: "bg-green-600",
-      border: "border-green-200",
-      totalText: "text-green-700",
-    };
-  if (s.includes("rejected"))
-    return {
-      bg: "bg-red-50",
-      badge: "bg-red-600",
-      border: "border-red-200",
-      totalText: "text-red-700",
-    };
-
-  return {
-    bg: "bg-gray-50",
-    badge: "bg-gray-600",
-    border: "border-gray-200",
-    totalText: "text-gray-700",
-  };
-};
-
-const CustomStatusBadge = ({ label }) => {
-  const col = statusToColor(label);
-  return (
-    <span
-      className={`inline-block rounded-full font-medium border px-3 py-0.5 text-xs ${col.badge} text-white`}
-    >
-      {label || "Unknown"}
-    </span>
-  );
-};
-
-const formatShortDate = (isoDate) => {
-  const d = new Date(isoDate);
-  return d.toLocaleDateString("en-US", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  });
-};
-
+/**
+ * Daily entries of one week of the monthly report, in the app-wide table style.
+ * Holiday rows have no entries and show as a single "Holiday" line.
+ */
 const WeeklySummaryCard = ({ week, projectInfo }) => {
-  const [isExpanded, setIsExpanded] = useState(false);
-
-  const toggleExpand = () => setIsExpanded(!isExpanded);
-
-  const getProjectName = (projectId) => {
+  const projectName = (projectId) => {
     const p = projectInfo?.find((pr) => pr.projectId === projectId);
     return p ? p.project : `Project ${projectId}`;
   };
-
-  const getTaskName = (taskId) => {
-    for (const p of projectInfo || []) {
-      const t = p.tasks.find((t) => t.taskId === taskId);
-      if (t) return t.task;
+  const taskName = (projectId, taskId) => {
+    const p = projectInfo?.find((pr) => pr.projectId === projectId);
+    const t = p?.tasks?.find((x) => x.taskId === taskId);
+    if (t) return t.task;
+    for (const q of projectInfo || []) {
+      const hit = q.tasks?.find((x) => x.taskId === taskId);
+      if (hit) return hit.task;
     }
-    return `Task ${taskId}`;
+    return taskId ? `Task ${taskId}` : "—";
   };
 
-  const anchor = week.timesheets?.[0]?.workDate ?? week.startDate;
-  const weekNo = computeWeekOfMonth(anchor);
-  const col = statusToColor(week.weeklyStatus);
+  const days = (week.timesheets || []).slice().sort((a, b) => String(a.workDate).localeCompare(String(b.workDate)));
+
+  const rows = [];
+  for (const ts of days) {
+    const date = (
+      <div className="leading-tight">
+        <p className="font-semibold text-[#0a174e]">{dayLabel(ts.workDate)}</p>
+        <TsStatusBadge status={ts.status} className="mt-1" />
+      </div>
+    );
+    if (ts.defaultHolidayTimesheet || !ts.entries?.length) {
+      rows.push([
+        date,
+        <span className="text-slate-500">{ts.defaultHolidayTimesheet ? "Holiday" : "No entries"}</span>,
+        "—",
+        "—",
+        "—",
+        "—",
+        "—",
+        <Hrs value={ts.hoursWorked} />,
+      ]);
+      continue;
+    }
+    ts.entries.forEach((e, i) => {
+      const from = fmtEntryTime(e.fromTime);
+      const to = fmtEntryTime(e.toTime);
+      rows.push([
+        i === 0 ? date : <span className="sr-only">{dayLabel(ts.workDate)}</span>,
+        <span className="font-medium text-gray-900">{projectName(e.projectId)}</span>,
+        taskName(e.projectId, e.taskId),
+        from || to ? (
+          <span className="inline-flex items-center gap-1 whitespace-nowrap text-slate-600">
+            <Clock3 size={12} className="text-slate-400" aria-hidden="true" />
+            {from || "—"} – {to || "—"}
+          </span>
+        ) : (
+          "—"
+        ),
+        e.workLocation ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
+            <MapPin size={11} aria-hidden="true" />
+            {e.workLocation}
+          </span>
+        ) : (
+          "—"
+        ),
+        <span className="block max-w-[18rem] whitespace-normal text-left text-slate-600">{e.description || "—"}</span>,
+        <span
+          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+            e.isBillable ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"
+          }`}
+        >
+          {e.isBillable ? "Billable" : "Non-billable"}
+        </span>,
+        <Hrs value={e.hoursWorked} strong />,
+      ]);
+    });
+  }
 
   return (
-    <div
-      className={`mb-6 bg-white rounded-xl shadow-lg border-2 ${col.border} text-xs overflow-hidden`}
-    >
-      {/* HEADER (Clickable) */}
-      <div
-        className={`${col.bg} border-b px-4 py-3 cursor-pointer`}
-        onClick={toggleExpand}
-      >
-        <div className="flex justify-between items-center">
-          {/* LEFT */}
-          <div className="flex items-center gap-3">
-            {isExpanded ? (
-              <ChevronDown size={18} />
-            ) : (
-              <ChevronRight size={18} />
-            )}
-
-            <div
-              className={`${col.badge} text-white px-3 py-1 rounded-full text-sm font-bold`}
-            >
-              Week {weekNo}
-            </div>
-
-            <div className="text-lg font-semibold text-gray-800">
-              {new Date(anchor).toLocaleDateString("en-US", {
-                month: "long",
-                year: "numeric",
-              })}
-            </div>
-
-            <div className="text-sm text-gray-600">
-              {week.startDate} — {week.endDate}
-            </div>
-          </div>
-
-          {/* RIGHT */}
-          <div className="flex items-center gap-4">
-            <div className={`text-lg font-bold ${col.totalText}`}>
-              {Number(week.totalHours || 0)} hrs
-            </div>
-
-            <CustomStatusBadge label={week.weeklyStatus} />
-          </div>
-        </div>
-      </div>
-
-      {/* BODY (Expandable) */}
-      {isExpanded && (
-        <div className="p-4 space-y-3">
-          {week.timesheets?.length > 0 ? (
-            week.timesheets
-              .slice()
-              .sort((a, b) => new Date(a.workDate) - new Date(b.workDate))
-              .map((ts) => (
-                <div
-                  key={ts.timesheetId}
-                  className="bg-gray-50 rounded-lg border border-gray-200"
-                >
-                  <div
-                    className={`flex justify-between items-center px-4 py-3 border-b-2 ${
-                      ts.defaultHolidayTimesheet ? "bg-red-50" : ""
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="text-sm font-semibold text-gray-700">
-                        {formatShortDate(ts.workDate)}
-                      </div>
-                      <div className="text-sm text-gray-500">
-                        {ts.hoursWorked} hrs
-                      </div>
-                    </div>
-
-                    <CustomStatusBadge label={ts.status} />
-                  </div>
-
-                  {!ts.defaultHolidayTimesheet && (
-                    <div className="p-3">
-                      <table className="w-full text-sm">
-                        <thead>
-                          <tr className="text-left text-xs text-gray-500">
-                            <th className="py-2">Project</th>
-                            <th className="py-2">Task</th>
-                            <th className="py-2">Start</th>
-                            <th className="py-2">End</th>
-                            <th className="py-2">Location</th>
-                            <th className="py-2">Description</th>
-                            <th className="py-2">Billable</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {ts.entries.map((e, idx) => (
-                            <tr
-                              key={idx}
-                              className={
-                                idx % 2 === 0 ? "bg-white" : "bg-gray-50"
-                              }
-                            >
-                              <td className="py-2">
-                                {getProjectName(e.projectId)}
-                              </td>
-                              <td className="py-2">{getTaskName(e.taskId)}</td>
-                              <td className="py-2">
-                                {e.fromTime
-                                  ? convertUTCtoLocalTime(e.fromTime)
-                                  : "-"}
-                              </td>
-                              <td className="py-2">
-                                {e.toTime
-                                  ? convertUTCtoLocalTime(e.toTime)
-                                  : "-"}
-                              </td>
-                              <td className="py-2">
-                                {e.workLocation || "-"}
-                              </td>
-                              <td className="py-2">{e.description || "-"}</td>
-                              <td className="py-2">
-                                {e.isBillable ? "Yes" : "No"}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              ))
-          ) : (
-            <div className="text-gray-500">No timesheets for this week.</div>
-          )}
-        </div>
-      )}
-    </div>
+    <Table
+      padded={false}
+      empty="No timesheets for this week."
+      head={[
+        "Day",
+        "Project",
+        "Task",
+        <Col label="Time" unit="local time" hint="Start – end time of the entry, in your time zone" />,
+        "Location",
+        "Description",
+        <Col label="Type" unit="billable or not" hint="Whether the entry's task is billable" />,
+        <Col label="Hours" unit="hours" hint="Hours logged on the entry" />,
+      ]}
+      rows={rows}
+    />
   );
 };
 
