@@ -40,32 +40,30 @@ import {
   toDeliveryState,
 } from "../services/invoiceService";
 import {
-  loadDemoDeliveryMap,
-  saveDemoDelivery,
-  DEMO_DELIVERY_STATUS,
-  DEMO_SENT_BY,
-} from "../utils/invoiceDemoData";
-import { interpretSendResult, describeDelivery, DELIVERY_OUTCOME } from "../utils/invoiceDelivery";
+  interpretSendResult,
+  describeDelivery,
+  deliveryFromInvoice,
+  DELIVERY_OUTCOME,
+  DELIVERY_STATUS,
+} from "../utils/invoiceDelivery";
 import { getOutstandingReceivables } from "../services/receivableService";
 
 /**
- * invoiceId → delivery entry. Locally recorded send outcomes (e.g. "Simulated - no email sent")
- * are the base; an invoice with a backend receivable was really sent, so that wins.
- * A receivables failure must not break the workspace — fall back to the local entries.
+ * invoiceId → delivery entry, from the backend only: an invoice with a receivable was really
+ * sent. Nothing is read from or written to the browser. A receivables failure must not break
+ * the workspace — it only means no row is marked sent from this source.
  */
 const loadSentDeliveryMap = async () => {
-  const local = loadDemoDeliveryMap();
   try {
     const receivables = await getOutstandingReceivables();
-    const sent = Object.fromEntries(
+    return Object.fromEntries(
       (Array.isArray(receivables) ? receivables : [])
         .filter((r) => r?.invoiceId)
-        .map((r) => [r.invoiceId, { ...local[r.invoiceId], deliveryStatus: DEMO_DELIVERY_STATUS.SENT_TO_CLIENT }])
+        .map((r) => [r.invoiceId, { deliveryStatus: DELIVERY_STATUS.SENT_TO_CLIENT }])
     );
-    return { ...local, ...sent };
   } catch (err) {
     console.error("[InvoiceGeneration] Error loading receivables:", err);
-    return local;
+    return {};
   }
 };
 
@@ -73,15 +71,13 @@ const loadSentDeliveryMap = async () => {
 const AWAITING_SEND_STATUSES = ["APPROVED", "READY_TO_SEND"];
 
 /**
- * Delivery history of the given invoice: a SENT delivery entry when the
- * backend recorded a successful send, otherwise null (or on any error).
+ * The backend's delivery state of one invoice (GET /invoices/{id}/deliveries), or null when
+ * nothing was attempted or the history could not be loaded.
  */
-const fetchSentDelivery = async (invoiceId) => {
+const fetchDelivery = async (invoiceId) => {
   try {
     const state = toDeliveryState(await getInvoiceDeliveries(invoiceId));
-    return state.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT
-      ? { deliveryStatus: DEMO_DELIVERY_STATUS.SENT_TO_CLIENT, sentAt: state.sentAt, recipientEmail: state.recipientEmail }
-      : null;
+    return state.deliveryStatus === DELIVERY_STATUS.NOT_SENT ? null : state;
   } catch (err) {
     console.error("[InvoiceGeneration] Error loading delivery history:", err);
     return null;
@@ -89,25 +85,30 @@ const fetchSentDelivery = async (invoiceId) => {
 };
 
 /**
- * An APPROVED / READY_TO_SEND row whose delivery history already holds a SENT
- * delivery was delivered (e.g. sent before the backend moved invoices to SENT
- * on delivery), so it is shown as SENT and no longer offers Send. Display only:
- * the stored invoice status is not changed.
+ * Delivery state of the rows still awaiting Send. The row's own delivery fields are used when
+ * the workspace response carries them; otherwise the delivery history is read. A row whose
+ * history already holds a SENT delivery was delivered (e.g. sent before the backend moved
+ * invoices to SENT on delivery), so it is shown as SENT and no longer offers Send. Display
+ * only: the stored invoice status is not changed.
  */
 const reconcileSentRows = async (rows) => {
   const candidates = (rows || []).filter(
     (r) => r?.invoiceId && AWAITING_SEND_STATUSES.includes(String(r.workspaceStatus || "").toUpperCase())
   );
-  const found = await Promise.all(candidates.map((r) => fetchSentDelivery(r.invoiceId)));
-  const sent = {};
+  const found = await Promise.all(candidates.map((r) => deliveryFromInvoice(r) || fetchDelivery(r.invoiceId)));
+  const deliveries = {};
   candidates.forEach((r, i) => {
-    if (found[i]) sent[r.invoiceId] = found[i];
+    if (found[i] && found[i].deliveryStatus !== DELIVERY_STATUS.NOT_SENT) deliveries[r.invoiceId] = found[i];
   });
-  return { rows: markRowsSent(rows || [], sent), sent };
+  return { rows: markRowsSent(rows || [], deliveries), sent: deliveries };
 };
 
-const markRowsSent = (rows, sent) =>
-  rows.map((r) => (r?.invoiceId && sent[r.invoiceId] ? { ...r, workspaceStatus: "SENT", invoiceStatus: "SENT" } : r));
+const markRowsSent = (rows, deliveries) =>
+  rows.map((r) =>
+    r?.invoiceId && deliveries[r.invoiceId]?.deliveryStatus === DELIVERY_STATUS.SENT_TO_CLIENT
+      ? { ...r, workspaceStatus: "SENT", invoiceStatus: "SENT" }
+      : r
+  );
 
 const PAGE_SIZE = 6;
 const RECEIVABLES_PATH = "/account-receivable/receivables";
@@ -514,7 +515,7 @@ export default function InvoiceGeneration() {
         showStatusToast(msg, "error");
         setSendTarget(null);
         // A refusal usually means the delivery history moved on (e.g. already sent) — re-sync this row.
-        fetchSentDelivery(invId).then((entry) => {
+        fetchDelivery(invId).then((entry) => {
           if (!entry) return;
           setWorkspaceItems((prev) => markRowsSent(prev, { [invId]: entry }));
           setDeliveryMap((prev) => ({ ...prev, [invId]: entry }));
@@ -522,25 +523,18 @@ export default function InvoiceGeneration() {
         return;
       }
 
-      const clientEmail =
-        backendResult?.recipientEmail ||
-        sendTarget.email ||
-        sendTarget.clientEmail ||
-        null;
+      // The address the backend actually used.
+      const clientEmail = backendResult?.recipientEmail || null;
 
       // The backend answers 200 for every attempt; only a SENT result may be shown as sent.
-      const outcome = interpretSendResult(backendResult, { recipientEmail: clientEmail, sentBy: DEMO_SENT_BY });
+      const outcome = interpretSendResult(backendResult);
       if (outcome.kind !== DELIVERY_OUTCOME.SENT) {
-        if (outcome.entry) {
-          saveDemoDelivery(invId, outcome.entry);
-          setDeliveryMap((prev) => ({ ...prev, [invId]: outcome.entry }));
-        }
+        if (outcome.entry) setDeliveryMap((prev) => ({ ...prev, [invId]: outcome.entry }));
         showStatusToast(outcome.message, outcome.toastType);
         setSendTarget(null);
         return;
       }
 
-      saveDemoDelivery(invId, outcome.entry);
       setDeliveryMap((prev) => ({ ...prev, [invId]: outcome.entry }));
       showStatusToast(
         `Invoice ${sendTarget.invoiceNumber || invId} sent${clientEmail ? ` to ${clientEmail}` : ""} successfully.`,
@@ -617,12 +611,9 @@ export default function InvoiceGeneration() {
       (item.periodNumber ? `Period ${item.periodNumber}` : null) ||
       (item.billingScheduleId ? String(item.billingScheduleId) : null);
 
-    const delivery =
-      deliveryMap[iid] || {
-        deliveryStatus: DEMO_DELIVERY_STATUS.NOT_SENT,
-      };
-
-    const sendActionLabel = describeDelivery(delivery).rowActionLabel;
+    const delivery = deliveryMap[iid] || deliveryFromInvoice(item) || { deliveryStatus: DELIVERY_STATUS.NOT_SENT };
+    const deliveryView = describeDelivery(delivery);
+    const sendActionLabel = deliveryView.rowActionLabel;
 
     return {
             onRowClick: () => (isReady ? handleGenerateInvoice(item) : handleViewInvoice(item)),
@@ -748,7 +739,8 @@ export default function InvoiceGeneration() {
               {
                 label: sendActionLabel,
                 icon: <MailCheck className="h-4 w-4 text-emerald-600" />,
-                hidden: st !== "APPROVED",
+                // Not while a send is pending or its outcome is uncertain: it could email the client twice.
+                hidden: st !== "APPROVED" || !deliveryView.canSend,
                 onClick: () => setSendTarget(item),
               },
               {

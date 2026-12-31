@@ -38,41 +38,18 @@ import {
   getCurrencyApiErrorMessage,
 } from "../services/currencyService";
 
-const LOCAL_STORAGE_PREFIX = "ar_configurations_";
-
 // Tax Region, Payment Terms, Billing Frequency, and Billing Type are now
 // fully API-driven, dedicated pages under the Master Data Hub
 // (see src/pages/account_receivable/pages/master-data/).
 // Currency is backed by /api/currency (see API_MASTERS below): create, edit,
 // deactivate (DELETE) and reactivate go to the backend, which is the list the
-// exchange-rate and billing screens read. Proportion Rule has no backend yet
-// and stays localStorage-backed.
+// exchange-rate and billing screens read. Every master here is backend-backed;
+// nothing is kept in the browser.
 const MASTERS = [
   { id: "currency", label: "Currency Master" },
 ];
 
 const MASTER_SCHEMAS = {
-  proportion_rule: {
-    title: "Proportion Rule",
-    fields: [
-      { name: "ruleCode", label: "Rule Code", type: "text", required: true },
-      { name: "ruleName", label: "Rule Name", type: "text", required: true },
-      { name: "description", label: "Description", type: "textarea", required: false },
-      { name: "proportion", label: "Proportion/Percentage", type: "text", required: true },
-      { name: "status", label: "Status", type: "select", options: ["ACTIVE", "INACTIVE"], required: true },
-      { name: "effectiveFrom", label: "Effective From", type: "date", required: true },
-      { name: "effectiveTo", label: "Effective To", type: "date", required: false },
-    ],
-    defaultData: {
-      ruleCode: "",
-      ruleName: "",
-      description: "",
-      proportion: "",
-      status: "ACTIVE",
-      effectiveFrom: "",
-      effectiveTo: "",
-    }
-  },
   currency: {
     title: "Currency Master",
     // Mirrors CurrencyRequestDto. Status is shown but not edited in the form:
@@ -93,7 +70,7 @@ const MASTER_SCHEMAS = {
   }
 };
 
-// Masters saved through the backend instead of localStorage.
+// Masters and the backend API each one is saved through.
 const API_MASTERS = {
   currency: {
     noun: "Currency",
@@ -107,35 +84,10 @@ const API_MASTERS = {
   },
 };
 
-const SEED_DATA = {
-  proportion_rule: [
-    {
-      id: "pr-1",
-      ruleCode: "PR001",
-      ruleName: "Equal Split",
-      description: "Split billing equally among partners",
-      proportion: "50%",
-      status: "ACTIVE",
-      effectiveFrom: "2026-04-01",
-      effectiveTo: "",
-    },
-    {
-      id: "pr-2",
-      ruleCode: "PR002",
-      ruleName: "70-30 Split",
-      description: "70% to primary entity, 30% to secondary entity",
-      proportion: "70%",
-      status: "ACTIVE",
-      effectiveFrom: "2026-04-01",
-      effectiveTo: "",
-    }
-  ],
-};
-
 export default function Configurations() {
   const location = useLocation();
   const [selectedMaster, setSelectedMaster] = useState(
-    () => (location.state?.master && location.state?.master !== "proportion_rule" ? location.state.master : "currency")
+    () => (API_MASTERS[location.state?.master] ? location.state.master : "currency")
   );
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -187,29 +139,8 @@ export default function Configurations() {
     }
   };
 
-  // Load items from local storage or seed them
   const loadData = () => {
-    if (apiMaster) {
-      loadApiData(apiMaster);
-      return;
-    }
-    setLoading(true);
-    try {
-      const storageKey = LOCAL_STORAGE_PREFIX + selectedMaster;
-      const stored = localStorage.getItem(storageKey);
-      if (stored) {
-        setItems(JSON.parse(stored));
-      } else {
-        const seed = SEED_DATA[selectedMaster] || [];
-        localStorage.setItem(storageKey, JSON.stringify(seed));
-        setItems(seed);
-      }
-    } catch (e) {
-      console.error("Failed to load local storage data", e);
-      showStatusToast("Failed to load configurations.", "error");
-    } finally {
-      setLoading(false);
-    }
+    if (apiMaster) loadApiData(apiMaster);
   };
 
   useEffect(() => {
@@ -221,18 +152,6 @@ export default function Configurations() {
     setSortDirection("asc");
     setCurrentPage(1);
   }, [selectedMaster]);
-
-  // Save changes to localStorage
-  const saveItems = (newItems) => {
-    try {
-      const storageKey = LOCAL_STORAGE_PREFIX + selectedMaster;
-      localStorage.setItem(storageKey, JSON.stringify(newItems));
-      setItems(newItems);
-    } catch (e) {
-      console.error("Failed to save data to local storage", e);
-      showStatusToast("Failed to save records.", "error");
-    }
-  };
 
   // Search and status filter logic
   const filteredItems = useMemo(() => {
@@ -349,14 +268,6 @@ export default function Configurations() {
       }
       return;
     }
-    setDeleting(true);
-    setTimeout(() => {
-      const newItems = items.filter((i) => i.id !== deleteTarget.id);
-      saveItems(newItems);
-      showStatusToast("Record deleted successfully.", "success");
-      setDeleteTarget(null);
-      setDeleting(false);
-    }, 400);
   };
 
   const handleReactivate = async (item) => {
@@ -421,22 +332,6 @@ export default function Configurations() {
       }
       return;
     }
-
-    if (editingItem) {
-      // Edit mode
-      const newItems = items.map((i) => (i.id === editingItem.id ? { ...formData } : i));
-      saveItems(newItems);
-      showStatusToast("Record updated successfully.", "success");
-    } else {
-      // Create mode
-      const newRecord = {
-        ...formData,
-        id: `${selectedMaster}-${Date.now()}`,
-      };
-      saveItems([newRecord, ...items]);
-      showStatusToast("Record created successfully.", "success");
-    }
-    setIsFormOpen(false);
   };
 
   // Headers and columns configuration

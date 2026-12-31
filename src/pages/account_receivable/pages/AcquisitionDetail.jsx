@@ -25,9 +25,7 @@ import { showStatusToast } from "../../../components/toastfy/toast";
 import {
   fetchActiveBillingConfigurations,
   acquireBillingData,
-  generateInvoiceDraft,
   getBillingSnapshotByPeriod,
-  sendProjectManagerReminder,
   getAcquiredSnapshotMetadata,
   saveAcquiredSnapshotMetadata,
   clearAcquiredSnapshotMetadata,
@@ -251,7 +249,6 @@ export default function AcquisitionDetail() {
   const [refreshing, setRefreshing] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [calculatingTax, setCalculatingTax] = useState(false);
-  const [remindingPM, setRemindingPM] = useState(false);
  
   // Results from the latest acquisition execution
   const [acquisitionResults, setAcquisitionResults] = useState(
@@ -1336,25 +1333,6 @@ export default function AcquisitionDetail() {
       });
   };
  
-  const handleRemindPM = () => {
-    if (!config) return;
-    setRemindingPM(true);
-    const pendingTimesheets = acquisitionResults?.labor?.readiness?.pendingTimesheets || [];
-    sendProjectManagerReminder(config, pendingTimesheets)
-      .then((res) => {
-        setRemindingPM(false);
-        if (res.rateLimited) {
-          showStatusToast(res.message, "warning");
-        } else {
-          showStatusToast(res.message, "success");
-        }
-      })
-      .catch((err) => {
-        setRemindingPM(false);
-        showStatusToast(err.message || "Failed to send reminder to Project Manager.", "error");
-      });
-  };
- 
   const handleReValidate = () => {
     if (!config) return;
     showStatusToast("Re-validating timesheet approvals...", "info");
@@ -1724,8 +1702,6 @@ export default function AcquisitionDetail() {
         acquisitionResults={acquisitionResults}
         acquiring={acquiring || generating}
         onAcquire={handleAcquireNextPeriod}
-        onRemindPM={handleRemindPM}
-        remindingPM={remindingPM}
       />
  
       {/* Date Period Selection Modal */}

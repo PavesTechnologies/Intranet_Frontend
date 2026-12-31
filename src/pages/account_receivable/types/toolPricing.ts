@@ -10,8 +10,9 @@
 import type { BillingBasis } from "./toolCatalog";
 
 // A Software/Tool asset as selected from RMS. Read-only from AR's perspective — AR never
-// creates, edits or deletes assets, only looks them up for pricing. Matches the real RMS
-// contract; only the transport is mocked (see services/rmsAssetService.ts).
+// creates, edits or deletes assets, only looks them up for pricing. No frontend source exists
+// yet: the backend has no real RMS asset integration (its list is still a mock), so nothing
+// here loads assets until the backend exposes GET /api/v1/rms/software-assets.
 export interface RmsAsset {
   assetId: string;
   assetCode: string;

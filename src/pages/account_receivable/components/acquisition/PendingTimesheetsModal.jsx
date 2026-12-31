@@ -33,7 +33,7 @@ export default function PendingTimesheetsModal({
   if (!config) return null;
 
   const totalPendingHours = pendingTimesheets.reduce((acc, t) => acc + Number(t.hours || 0), 0);
-  const pmName = config.projectManager || "Alex Morgan (Project Lead)";
+  const pmName = config.projectManager || null;
 
   return (
     <Modal
@@ -45,12 +45,17 @@ export default function PendingTimesheetsModal({
       footer={
         <div className="flex items-center justify-between gap-3 w-full">
           <div className="text-xs text-slate-500 font-medium">
-            Assigned PM: <span className="font-semibold text-slate-800">{pmName}</span>
+            {pmName && (
+              <>
+                Assigned PM: <span className="font-semibold text-slate-800">{pmName}</span>
+              </>
+            )}
           </div>
           <div className="flex gap-3">
             <Button variant="outline" onClick={onClose}>
               Close
             </Button>
+            {onRemindPM && (
             <Button
               variant="primary"
               onClick={() => {
@@ -62,6 +67,7 @@ export default function PendingTimesheetsModal({
               <BellRing className={`h-4 w-4 ${reminding ? "animate-spin" : ""}`} />
               {reminding ? "Sending Reminder..." : "Remind Project Manager"}
             </Button>
+            )}
           </div>
         </div>
       }
