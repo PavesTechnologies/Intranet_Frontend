@@ -17,7 +17,6 @@ import { CardRequestBreakdown, CardRequestStatusChip, intranetThead, Money, td, 
 import RecordRecoveryModal from "./components/RecordRecoveryModal";
 
 export const CARD_SETTLEMENT_KEY = ["cardSettlementRequests"];
-const SUMMARY_KEY = ["cardSettlementSummary"];
 const RECORD_ROLES = ["Admin", "ADMIN", "Super_Admin", "Finance", "FINANCE"];
 
 /** Status filter tabs. "Waiting" = still with the manager or Finance; "Card out" = a card is with the employee. */
@@ -58,9 +57,7 @@ export default function CardSettlementPage() {
   const [recovering, setRecovering] = useState(null);
 
   const listQuery = useQuery({ queryKey: CARD_SETTLEMENT_KEY, queryFn: () => cardRequestApi.financeList(), staleTime: 30_000 });
-  const summaryQuery = useQuery({ queryKey: SUMMARY_KEY, queryFn: () => cardRequestApi.summary(), staleTime: 60_000, retry: false });
   const rows = listQuery.data || [];
-  const summary = summaryQuery.data || null;
 
   const counts = useMemo(
     () => Object.fromEntries(SETTLEMENT_TABS.map((t) => [t.key, rows.filter(t.match).length])),
@@ -72,20 +69,22 @@ export default function CardSettlementPage() {
     return rows.filter((r) => t.match(r) && matchesSearch(r, q));
   }, [rows, tab, q]);
 
-  // KPIs from the summary endpoint; worked out from the list while it is unavailable.
+  // KPIs come from the same card requests the table lists, so every number adds up to the rows below. (The
+  // summary endpoint counts every card holding and every card-paid line, including ones not tied to a request.)
   const kpi = useMemo(() => {
-    if (summary) return summary;
-    const sum = (f) => rows.reduce((s, r) => s + (Number(f(r)) || 0), 0);
+    const sum = (list, f) => list.reduce((s, r) => s + (Number(f(r)) || 0), 0);
+    const out = rows.filter((r) => r.status === "CARD_ASSIGNED");
+    const owing = rows.filter((r) => Number(r.outstanding) > 0);
     return {
       requestsWaiting: counts.WAITING || 0,
-      cardsOut: rows.filter((r) => r.cardWithEmployee).length,
-      limitOut: sum((r) => (r.cardWithEmployee ? r.approvedLimit : 0)),
-      spent: sum((r) => r.spent),
-      overspendOpen: sum((r) => (r.status === "SETTLEMENT_PENDING" ? r.outstanding : 0)),
-      recovered: sum((r) => r.recovered),
-      settlementPending: counts.SETTLEMENT_PENDING || 0,
+      cardsOut: out.length,
+      limitOut: sum(out, (r) => r.approvedLimit),
+      spent: sum(rows, (r) => r.spent),
+      overspendOpen: sum(owing, (r) => r.outstanding),
+      recovered: sum(rows, (r) => r.recovered),
+      overspendRequests: owing.length,
     };
-  }, [summary, rows, counts]);
+  }, [rows, counts]);
 
   const toggle = (id) =>
     setOpen((prev) => {
@@ -97,7 +96,6 @@ export default function CardSettlementPage() {
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: CARD_SETTLEMENT_KEY });
-    queryClient.invalidateQueries({ queryKey: SUMMARY_KEY });
   };
 
   return (
@@ -125,7 +123,7 @@ export default function CardSettlementPage() {
         <StatCard variant="detailed" title="Requests waiting" value={String(kpi.requestsWaiting ?? 0)} subtitle="With the manager or Finance" icon={Hourglass} accent="#d97706" />
         <StatCard variant="detailed" title="Cards out" value={String(kpi.cardsOut ?? 0)} subtitle={`${formatCardMoney(kpi.limitOut ?? 0)} approved limit with employees`} icon={CreditCard} accent="#0A0082" />
         <StatCard variant="detailed" title="Card spend" value={formatCardMoney(kpi.spent ?? 0)} subtitle={`${formatCardMoney(kpi.recovered ?? 0)} overspend recovered`} icon={Wallet} accent="#2563eb" />
-        <StatCard variant="detailed" title="Overspend to recover" value={formatCardMoney(kpi.overspendOpen ?? 0)} subtitle={`${kpi.settlementPending ?? 0} request(s) in settlement`} icon={AlertTriangle} accent="#e11d48" />
+        <StatCard variant="detailed" title="Overspend to recover" value={formatCardMoney(kpi.overspendOpen ?? 0)} subtitle={`${kpi.overspendRequests} request(s) over the approved limit`} icon={AlertTriangle} accent="#e11d48" />
       </div>
 
       <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">

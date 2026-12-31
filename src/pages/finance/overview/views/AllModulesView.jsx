@@ -25,7 +25,6 @@ import { DepartmentBudgets, TopBalances } from "./BudgetAndBalances";
 import SpendingByCategory from "../components/SpendingByCategory";
 import { compare, count, percent } from "./shared";
 import { MODULE_LABELS } from "../data/overviewSelectors";
-import CorporateCardFlow from "./CorporateCardFlow";
 
 const NET_COLOR = "#0f172a";
 
@@ -84,20 +83,33 @@ export default function AllModulesView({ model, ctx }) {
   const kpis = [
     kpi(["ar"], {
       title: "Total Receivables",
-      value: formatInrCompact(o.totalReceivables),
+      // What customers actually paid in the selected period, the mirror of the
+      // payables card beside it. The closing balance is not shown here: it
+      // folds in everything not yet due, which says what may arrive rather
+      // than what did, and reads as a result the period never earned.
+      value: formatInrCompact(o.collections),
       icon: HandCoins,
       accent: MODULE_COLORS.ar,
-      // More owed to us reads as growth: an increase shows green.
-      change: compare(model, o.totalReceivables, p.totalReceivables),
+      // More collected is better, so an increase shows green.
+      change: compare(model, o.collections, p.collections),
+      footnote: "Collected in this period",
       onClick: moduleOpener("ar"),
       actionLabel: "Open Accounts Receivable dashboard",
     }),
     kpi(["ap"], {
       title: "Total Payables",
-      value: formatInrCompact(o.totalPayables),
+      // What actually left the business for vendors in the selected period,
+      // not the closing balance: the balance is a single moment and reads as
+      // zero whenever payables happen to be settled, which tells nobody what
+      // the period cost. The balance is still on the card, in the footnote.
+      value: formatInrCompact(o.vendorPayments),
       icon: FileText,
       accent: MODULE_COLORS.ap,
-      change: compare(model, o.totalPayables, p.totalPayables, { goodWhenUp: false }),
+      // Like for like against the same figure one period back - last month on
+      // Monthly, last financial year on Yearly - because overallPrev is built
+      // from the comparison period each service was asked for.
+      change: compare(model, o.vendorPayments, p.vendorPayments, { goodWhenUp: false }),
+      footnote: `${formatInrCompact(o.totalPayables)} still outstanding`,
       onClick: moduleOpener("ap"),
       actionLabel: "Open Accounts Payable dashboard",
     }),
@@ -234,8 +246,6 @@ export default function AllModulesView({ model, ctx }) {
           />
         </Panel>
       </section>
-
-      <CorporateCardFlow range={ctx.filters.range} onOpen={ctx.canOpenModule("exp") ? () => ctx.openModule("exp") : undefined} />
 
       <section id="health" aria-label="Financial health" className="scroll-mt-4">
         <Panel cols="xl:grid-cols-3">

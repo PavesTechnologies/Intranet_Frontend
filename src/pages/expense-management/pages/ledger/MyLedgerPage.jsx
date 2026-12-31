@@ -12,7 +12,7 @@ import MyLedgerGuide from "@/pages/expense-management/pages/ledger/MyLedgerGuide
 
 // Money ledger, in two modes:
 //   "employee": My Ledger, the signed-in employee's own money (GET /xms/employee/ledger/me)
-//   "team":     Team Ledger for Finance, every employee's money and who processed each payment (GET /xms/finance/ledger)
+//   "team":     Team Ledger for Finance, every employee's money (GET /xms/finance/ledger)
 // Read as an employee advance account, one column per kind of movement:
 //   Debit   (IN)   = paid to the employee: advance paid out, reimbursement paid, late bill paid
 //   Credit  (OUT)  = paid back by the employee: advance cash returned, salary deduction
@@ -488,7 +488,6 @@ function TeamEntryDetails({ entry: e, currency, me }) {
   const memo = e.direction === "MEMO";
   const href = linkFor(e, "team");
   const mine = !!me && e.employeeId === me;
-  const byMe = !!me && e.processedById === me;
   const tone = e.direction === "IN" ? "text-emerald-700" : e.direction === "OUT" ? "text-rose-700" : "text-slate-600";
   return (
     <div className="flex min-w-0 items-start gap-2.5" data-employee>
@@ -521,17 +520,6 @@ function TeamEntryDetails({ entry: e, currency, me }) {
           {e.description}
           {memo && ` · ${formatMoney(e.memoAmount, currency)} (no cash moved)`}
         </p>
-        {(e.processedBy || byMe) && (
-          <p className="mt-1 text-xs">
-            {byMe ? (
-              <span className="rounded-full bg-[#0A0082]/[0.07] px-2 py-0.5 font-medium text-[#0A0082]">Processed by you</span>
-            ) : (
-              <span className="text-slate-500">
-                Processed by <span className="font-medium text-slate-700">{e.processedBy}</span>
-              </span>
-            )}
-          </p>
-        )}
       </div>
     </div>
   );
@@ -581,7 +569,6 @@ function TitleCell({ entry: e, mode, me, currency }) {
   const title = e.title || e.reference || typeLabel(cfg, e.type);
   const team = mode === "team";
   const mine = team && !!me && e.employeeId === me;
-  const byMe = team && !!me && e.processedById === me;
   const employee = e.employeeName || e.employeeId;
   return (
     <div className="min-w-0">
@@ -604,9 +591,6 @@ function TitleCell({ entry: e, mode, me, currency }) {
           <span className="truncate" title={employee}>
             <span className="font-medium text-gray-700" data-whose>{whoseMoney(e, mine)}</span>
             {mine && <span className="ml-1 rounded-full bg-amber-100 px-1.5 py-px text-[9px] font-semibold uppercase text-amber-800">You</span>}
-            {(e.processedBy || byMe) && (
-              <> · Processed by {byMe ? <span className="font-medium text-[#0A0082]">you</span> : <span className="font-medium text-gray-700">{e.processedBy}</span>}</>
-            )}
           </span>
         </p>
       )}
@@ -995,12 +979,6 @@ function RecordLedger({ records, mode, currency, me, expanded, onToggle, emptyTe
       </p>
     );
   };
-  const processed = (s) =>
-    team && (s.processedBy || (me && s.processedById === me)) ? (
-      <span className="block text-[10.5px] text-gray-400">
-        Processed by {me && s.processedById === me ? <span className="font-medium text-[#0A0082]">you</span> : <span className="font-medium text-gray-600">{s.processedBy}</span>}
-      </span>
-    ) : null;
   const noteOf = (l) =>
     l.note ? `${formatMoney(l.note.fromAdvance, currency)} from advance + ${formatMoney(l.note.extra, currency)} your own money` : null;
   const toggleProps = (r) => ({
@@ -1085,7 +1063,6 @@ function RecordLedger({ records, mode, currency, me, expanded, onToggle, emptyTe
                           <span className="min-w-0">
                             <span className="font-medium text-gray-800">{shownSide(l, cfg) === "Dr" ? "To " : "By "}{l.particulars}</span>
                             {noteOf(l) && <span className="block text-[10.5px] text-gray-400">{noteOf(l)}</span>}
-                            {processed(l.step)}
                           </span>
                         </div>
                       </td>
