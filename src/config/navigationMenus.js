@@ -99,7 +99,7 @@ export const accountReceivableSubmenu = [
   {
     // Only Payment Reminders and its guide are listed. Reminders & Collections (/collections) is
     // intentionally left out of the menu; its route in App.jsx still opens by direct URL.
-    label: "Collections & Reminders",
+    label: "Payment Reminders",
     children: [
       { label: "How It Works", to: `${AR}/collections-reminders/how-it-works`, match: [`${AR}/collections-reminders`], allowedRoles: AR_FINANCE_ROLES },
       { label: "Payment Reminders", to: `${AR}/payment-reminders`, allowedRoles: AR_FINANCE_ROLES },

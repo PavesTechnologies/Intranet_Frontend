@@ -31,7 +31,7 @@ import {
 import GuideExample from "./GuideExample";
 
 /**
- * How It Works for Collections & Reminders.
+ * How It Works for Payment Reminders.
  *
  * Covers Payment Reminders only (/payment-reminders, Finance roles) — the one page this group lists in
  * the sidebar: policy-driven email reminders per invoice, the reminder job, the calendar and escalations.
@@ -51,7 +51,7 @@ export default function CollectionsRemindersGuide() {
       <div className="space-y-4" data-ar-guide="collections-reminders">
         <ARGuideHero
           icon={BellRing}
-          title="Collections & Reminders"
+          title="Payment Reminders"
           description="Keeps clients reminded before and after an invoice falls due, and gives long-overdue accounts an owner. A Finance Manager sets the reminder policy once; from then on the reminder job sends what is due, Finance staff handle the exceptions, and long-overdue invoices escalate to a Finance Manager."
           highlights={[
             { icon: Settings2, label: "Policy first.", body: "Until a Finance Manager saves the reminder policy, automatic sending stays off." },

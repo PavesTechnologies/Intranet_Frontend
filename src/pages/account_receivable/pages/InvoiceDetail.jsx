@@ -50,16 +50,12 @@ import {
 } from "../services/invoiceService";
 import { formatBillingPeriod } from "../services/billingDataAcquisitionService";
 import {
-  DEMO_SELLER,
-  DEMO_CLIENT,
-  DEMO_PROJECT,
-  DEMO_TAX_CONTEXT,
-  DEMO_TERMS,
-  DEMO_DELIVERY_STATUS,
-  DEMO_SENT_BY,
-  saveDemoDelivery,
-} from "../utils/invoiceDemoData";
-import { interpretSendResult, describeDelivery, DELIVERY_OUTCOME } from "../utils/invoiceDelivery";
+  interpretSendResult,
+  describeDelivery,
+  deliveryFromInvoice,
+  DELIVERY_OUTCOME,
+  DELIVERY_STATUS,
+} from "../utils/invoiceDelivery";
 import { getActiveCompanyProfile } from "../services/companyProfileService";
 import { getTaxCalculation } from "../services/taxCalculationService";
 import { getBillingOccurrence } from "../services/billingOccurrenceService";
@@ -628,32 +624,37 @@ export default function InvoiceDetail() {
     }
   };
 
+  const applyDeliveryState = (invoiceId, state) => {
+    setDeliveryState(state);
+    // A recorded SENT delivery means the invoice was delivered, even if its stored status is still
+    // APPROVED / READY_TO_SEND (sent before the backend moved invoices to SENT on delivery).
+    // Show it as SENT so Send is no longer offered. Display only — the stored status is unchanged.
+    if (state.deliveryStatus === DELIVERY_STATUS.SENT_TO_CLIENT) {
+      setInvoice((prev) =>
+        prev?.invoiceId === invoiceId && (prev.invoiceStatus === "APPROVED" || prev.invoiceStatus === "READY_TO_SEND")
+          ? { ...prev, invoiceStatus: "SENT" }
+          : prev
+      );
+    }
+  };
+
   const loadDeliveryState = async (invoiceId) => {
     try {
-      const deliveries = await getInvoiceDeliveries(invoiceId);
-      const state = toDeliveryState(deliveries);
-      setDeliveryState(state);
-      // A recorded SENT delivery means the invoice was delivered, even if its stored status is still
-      // APPROVED / READY_TO_SEND (sent before the backend moved invoices to SENT on delivery).
-      // Show it as SENT so Send is no longer offered. Display only — the stored status is unchanged.
-      if (state.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT) {
-        setInvoice((prev) =>
-          prev?.invoiceId === invoiceId && (prev.invoiceStatus === "APPROVED" || prev.invoiceStatus === "READY_TO_SEND")
-            ? { ...prev, invoiceStatus: "SENT" }
-            : prev
-        );
-      }
+      applyDeliveryState(invoiceId, toDeliveryState(await getInvoiceDeliveries(invoiceId)));
     } catch (err) {
       console.error("[InvoiceDetail] Error loading delivery history:", err);
     }
   };
 
-  // Delivery history is the source of truth for "sent" — load it once the invoice is known.
+  // The invoice's own delivery fields (backend summary) are the source of truth; the delivery
+  // history is read only when the response carries none (an older backend).
   useEffect(() => {
     if (invoice?.invoiceId && (invoice?.invoiceStatus === "APPROVED" || invoice?.invoiceStatus === "READY_TO_SEND" || invoice?.invoiceStatus === "SENT")) {
-      loadDeliveryState(invoice.invoiceId);
+      const fromInvoice = deliveryFromInvoice(invoice);
+      if (fromInvoice) applyDeliveryState(invoice.invoiceId, fromInvoice);
+      else loadDeliveryState(invoice.invoiceId);
     }
-  }, [invoice?.invoiceId, invoice?.invoiceStatus]);
+  }, [invoice?.invoiceId, invoice?.invoiceStatus, invoice?.deliveryStatus]);
 
 
   /**
@@ -678,13 +679,13 @@ export default function InvoiceDetail() {
         return;
       }
 
-      const resolvedEmail = backendResult?.recipientEmail || invoice.email || null;
+      // The address the backend actually used.
+      const resolvedEmail = backendResult?.recipientEmail || null;
 
       // The backend answers 200 for every attempt; only a SENT result may be shown as sent.
-      const outcome = interpretSendResult(backendResult, { recipientEmail: resolvedEmail, sentBy: DEMO_SENT_BY });
+      const outcome = interpretSendResult(backendResult);
       if (outcome.kind !== DELIVERY_OUTCOME.SENT) {
         if (outcome.entry) {
-          saveDemoDelivery(invoice.invoiceId, outcome.entry);
           setDeliveryState(outcome.entry);
           setIsSendToClientOpen(false);
         }
@@ -692,9 +693,7 @@ export default function InvoiceDetail() {
         return;
       }
 
-      const entry = outcome.entry;
-      saveDemoDelivery(invoice.invoiceId, entry);
-      setDeliveryState(entry);
+      setDeliveryState(outcome.entry);
       setIsSendToClientOpen(false);
       showStatusToast(
         `Invoice ${invoice.invoiceNumber || invoice.invoiceId} sent${resolvedEmail ? ` to ${resolvedEmail}` : " to client"}.`,
@@ -797,8 +796,13 @@ export default function InvoiceDetail() {
 
   const isDeliveryStage =
     invoice?.invoiceStatus === "APPROVED" || invoice?.invoiceStatus === "READY_TO_SEND" || invoice?.invoiceStatus === "SENT";
-  const isSentToClient = deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT;
-  const isSimulatedDelivery = deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SIMULATED;
+  const isSentToClient = deliveryState.deliveryStatus === DELIVERY_STATUS.SENT_TO_CLIENT;
+  const deliveryView = describeDelivery(deliveryState);
+  const DELIVERY_BANNER_TONE = {
+    SIMULATED: "border-violet-200 bg-violet-50/60 text-violet-800",
+    FAILED: "border-rose-200 bg-rose-50/60 text-rose-800",
+    UNCERTAIN: "border-rose-200 bg-rose-50/60 text-rose-800",
+  };
 
   // Reminders exist once the invoice is sent (a receivable exists); Finance roles only.
   const showRemindersTab =
@@ -834,9 +838,13 @@ export default function InvoiceDetail() {
                 <MailCheck className="h-3.5 w-3.5 text-teal-600" />
                 <span className="font-semibold text-teal-700">Sent to client</span>
                 <span aria-hidden="true">·</span>
-                <span>{formatDateTime24(deliveryState.sentAt)}</span>
-                <span aria-hidden="true">·</span>
-                <span>by {deliveryState.sentBy || DEMO_SENT_BY}</span>
+                {deliveryState.sentAt && <span>{formatDateTime24(deliveryState.sentAt)}</span>}
+                {deliveryState.sentBy && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>by {deliveryState.sentBy}</span>
+                  </>
+                )}
               </p>
             ) : (
               <p className="mt-1 text-xs text-slate-500">Customer invoice</p>
@@ -874,17 +882,13 @@ export default function InvoiceDetail() {
           A completed delivery is shown inline in the header instead of as a banner. */}
       {isDeliveryStage && !isSentToClient && (
         <div
-          className={`flex items-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-xs ${isSimulatedDelivery ? "border-violet-200 bg-violet-50/60 text-violet-800" : "border-amber-200 bg-amber-50/60 text-amber-800"
-            }`}
+          data-testid="delivery-banner"
+          className={`flex items-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-xs ${DELIVERY_BANNER_TONE[deliveryView.state] || "border-amber-200 bg-amber-50/60 text-amber-800"}`}
         >
           <MailCheck className="h-4 w-4 shrink-0" />
-          <span className="font-semibold">
-            {isSimulatedDelivery ? describeDelivery(deliveryState).badge : "Not sent"}
-          </span>
+          <span className="font-semibold">{deliveryView.state === "NOT_SENT" ? "Not sent" : deliveryView.badge}</span>
           <span className="text-slate-600">
-            {isSimulatedDelivery
-              ? describeDelivery(deliveryState).caption
-              : "Invoice is approved and ready to be sent to the client."}
+            {deliveryView.caption || "Invoice is approved and ready to be sent to the client."}
           </span>
         </div>
       )}
@@ -916,7 +920,7 @@ export default function InvoiceDetail() {
           Temporarily hidden. Restore by uncommenting the block below; the import
           at the top of this file is intentionally left in place so that is the
           only step needed.
-      {invoice?.invoiceId && (invoice?.invoiceStatus === "SENT" || deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT) && (
+      {invoice?.invoiceId && (invoice?.invoiceStatus === "SENT" || deliveryState.deliveryStatus === DELIVERY_STATUS.SENT_TO_CLIENT) && (
         <InvoicePaymentBalance invoiceId={invoice.invoiceId} />
       )}
       */}
@@ -954,7 +958,7 @@ export default function InvoiceDetail() {
       {invoice?.invoiceId && (
         <InvoiceTaxReviewPanel invoiceId={invoice.invoiceId} onLoaded={setGstReview} clientId={invoice.clientId || null} invoiceDate={invoice.invoiceDate || null} />
       )}
-      {invoice?.invoiceId && (invoice?.invoiceStatus === "SENT" || deliveryState.deliveryStatus === DEMO_DELIVERY_STATUS.SENT_TO_CLIENT) && (
+      {invoice?.invoiceId && (invoice?.invoiceStatus === "SENT" || deliveryState.deliveryStatus === DELIVERY_STATUS.SENT_TO_CLIENT) && (
         <InvoiceSettlementPanel invoiceId={invoice.invoiceId} />
       )}
 
@@ -1440,11 +1444,13 @@ export default function InvoiceDetail() {
               variant="primary"
               size="small"
               onClick={() => setIsSendToClientOpen(true)}
-              disabled={sendingToClient || refreshing}
+              // Not while a send is pending or its outcome is uncertain: it could email the client twice.
+              disabled={sendingToClient || refreshing || !deliveryView.canSend}
+              title={deliveryView.canSend ? undefined : deliveryView.caption}
               className="bg-teal-700 hover:bg-teal-800 text-white flex items-center gap-1.5 text-xs font-semibold"
             >
               <MailCheck className="h-3.5 w-3.5" />
-              {describeDelivery(deliveryState).buttonLabel}
+              {deliveryView.buttonLabel}
             </Button>
           )}
         </div>

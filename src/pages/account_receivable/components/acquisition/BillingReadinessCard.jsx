@@ -228,6 +228,7 @@ export default function BillingReadinessCard({
             View Pending ({pendingCount})
           </Button>
 
+          {onRemindPM && (
           <Button
             variant="primary"
             size="small"
@@ -238,6 +239,7 @@ export default function BillingReadinessCard({
             <BellRing className={`h-3 w-3 ${reminding ? "animate-spin" : ""}`} />
             {reminding ? "Sending..." : "Remind PM"}
           </Button>
+          )}
         </div>
       )}
     </div>

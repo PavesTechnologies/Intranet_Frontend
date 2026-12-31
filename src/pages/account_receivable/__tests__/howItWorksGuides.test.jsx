@@ -34,7 +34,7 @@ describe("AR How It Works guides", () => {
   it.each([
     ["Receivables & Payments", ReceivablesPaymentsGuide, [FE]],
     ["Customer Management", CustomerManagementGuide, [FE]],
-    ["Collections & Reminders", CollectionsRemindersGuide, [FE]],
+    ["Payment Reminders", CollectionsRemindersGuide, [FE]],
     ["Reports & Adjustments", ReportsAdjustmentsGuide, [FM]],
     ["Tax Management", TaxManagementGuide, [FE]],
     ["Configuration", ConfigurationGuide, [FE]],

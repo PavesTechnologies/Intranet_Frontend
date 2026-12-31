@@ -1,8 +1,5 @@
 import api from "../../../api/axiosInstance";
-import { BILLING_CONTEXTS } from "../data/billingContexts";
-import { MOCK_TRANSACTIONS } from "../data/billingDataAcquisition";
 
-const LATENCY_MS = 500;
 const AR_BASE_URL =
   window.__APP_CONFIG__?.AR_BASE_URL ||
   window.APP_CONFIG?.AR_BASE_URL ||
@@ -11,14 +8,6 @@ const AR_BASE_URL =
 
 function getToken() {
   return localStorage.getItem("token") || "";
-}
-
-function delay(value) {
-  return new Promise((resolve) => setTimeout(() => resolve(value), LATENCY_MS));
-}
-
-function inPeriod(dateValue, periodFrom, periodTo) {
-  return Boolean(dateValue) && dateValue >= periodFrom && dateValue <= periodTo;
 }
 
 export function sumAmount(records) {
@@ -1459,9 +1448,6 @@ export async function fetchBillingSnapshotsByConfiguration(billingConfigurationI
   }
 }
 
-export function fetchBillingContext(configId) {
-  return delay(BILLING_CONTEXTS[configId] || null);
-}
 
 // A billing type only ever surfaces its own primary charge category — Expense is only
 // acquired when the project configuration has Expense Management billing enabled,
@@ -2202,53 +2188,6 @@ export async function createBillingSnapshot(projectId, periodFrom, periodTo, bil
   }
 }
 
-export function mockTimesheetProvider(configId, periodFrom, periodTo) {
-  const records = (MOCK_TRANSACTIONS[configId]?.labor || [])
-    .filter((record) => inPeriod(record.workDate, periodFrom, periodTo))
-    .map((record) => ({ ...record, amount: record.hours * record.rate }));
-  return delay(records);
-}
-
-export function mockContractProvider(configId, periodFrom, periodTo) {
-  const records = (MOCK_TRANSACTIONS[configId]?.contract || []).filter((record) =>
-    inPeriod(record.plannedInvoiceDate, periodFrom, periodTo)
-  );
-  return delay(records);
-}
-
-export function mockMilestoneProvider(configId, periodFrom, periodTo) {
-  const records = (MOCK_TRANSACTIONS[configId]?.milestone || []).filter((record) =>
-    inPeriod(record.completionDate, periodFrom, periodTo)
-  );
-  return delay(records);
-}
-
-export function mockRecurringProvider(configId, periodFrom, periodTo) {
-  const records = (MOCK_TRANSACTIONS[configId]?.recurring || []).filter((record) =>
-    inPeriod(record.recordDate, periodFrom, periodTo)
-  );
-  return delay(records);
-}
-
-export function mockExpenseProvider(configId, periodFrom, periodTo) {
-  const records = (MOCK_TRANSACTIONS[configId]?.expense || []).filter((record) =>
-    inPeriod(record.expenseDate, periodFrom, periodTo)
-  );
-  return delay(records);
-}
-
-export function mockToolProvider(configId, toolBillingEnabled) {
-  const records = toolBillingEnabled ? MOCK_TRANSACTIONS[configId]?.tool || [] : [];
-  return delay(records);
-}
-
-const PROVIDERS = {
-  labor: (configId, from, to) => mockTimesheetProvider(configId, from, to),
-  contract: (configId, from, to) => mockContractProvider(configId, from, to),
-  milestone: (configId, from, to) => mockMilestoneProvider(configId, from, to),
-  recurring: (configId, from, to) => mockRecurringProvider(configId, from, to),
-  expense: (configId, from, to) => mockExpenseProvider(configId, from, to),
-};
 
 export async function fetchEligibleExpenses(
   projectId,
@@ -2778,179 +2717,6 @@ export async function acquireBillingData(context, periodFrom, periodTo) {
   return results;
 }
 
-const REMINDER_COOLDOWN_MS = 5 * 60 * 1000; // 5-minute anti-spam cooldown
-
-/**
- * Sends a notification/email reminder to the assigned Project Manager for pending timesheets.
- * Enforces 5-minute rate limit cooldown per project/billing period to prevent spam.
- */
-export async function sendProjectManagerReminder(config, pendingTimesheets = [], customPM = null) {
-  if (!config) return { success: false, message: "Invalid project configuration" };
-  const projectId = config.projectId || config.id || "PRJ";
-  const periodKey = `${projectId}_${config.periodStart || config.billingPeriod}_${config.periodEnd || ""}`;
-  const storageKey = `pm_reminder_log_${periodKey}`;
-
-  const pmName = customPM?.name || config.projectManager || "Alex Morgan (Project Lead)";
-  const pmEmail = customPM?.email || config.projectManagerEmail || "alex.morgan@company.com";
-
-  // Check rate limit log
-  try {
-    const rawLog = localStorage.getItem(storageKey);
-    if (rawLog) {
-      const log = JSON.parse(rawLog);
-      const elapsed = Date.now() - log.sentAt;
-      if (elapsed < REMINDER_COOLDOWN_MS) {
-        const minutesAgo = Math.max(1, Math.ceil(elapsed / 60000));
-        return {
-          success: false,
-          rateLimited: true,
-          message: `Reminder was already sent to Project Manager (${pmName}) ${minutesAgo} minute(s) ago.`,
-        };
-      }
-    }
-  } catch (e) {
-    console.error("Error reading reminder rate limit log:", e);
-  }
-
-  // Record reminder dispatch
-  const newLog = {
-    projectId,
-    billingPeriod: config.billingPeriod,
-    recipient: pmEmail,
-    recipientName: pmName,
-    sentAt: Date.now(),
-    pendingCount: pendingTimesheets.length,
-  };
-
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(newLog));
-  } catch (e) {
-    console.error("Error saving reminder log:", e);
-  }
-
-  // Simulate network dispatch delay
-  await delay(400);
-
-  return {
-    success: true,
-    rateLimited: false,
-    message: `Reminder notification sent to Project Manager (${pmName}) for ${pendingTimesheets.length || 3} pending timesheet(s).`,
-    recipient: pmName,
-    sentAt: new Date(newLog.sentAt).toISOString(),
-  };
-}
-
-
-function isRecordApproved(record) {
-  if (record.approvalStatus) return record.approvalStatus === "Approved";
-  if (record.status) return record.status === "Ready" || record.status === "Completed";
-  return true; // recurring/tool charges have no approval concept of their own
-}
-
-export function runValidation(context, acquisitionResults, periodFrom, periodTo) {
-  const chargeTypes = ["labor", "contract", "milestone", "recurring", "expense", "tool"];
-  const allRecords = chargeTypes.flatMap((type) => acquisitionResults[type]?.records || []);
-  const acquiredTotal = chargeTypes.reduce((total, type) => total + (acquisitionResults[type]?.amount || 0), 0);
-
-  const hasAnyAcquiredData = allRecords.length > 0;
-  const unapprovedRecords = allRecords.filter((record) => !isRecordApproved(record));
-  const currencyConsistent = true; // single-currency mock records; kept explicit for the checklist
-  const hasTaxProfile = Boolean(context.taxPreference);
-  // Tool applicability is always set to mirror context.toolBillingEnabled during acquisition
-  // (see acquireBillingData) — this only fails if tool records were acquired despite billing being off.
-  const toolChargesRespected = context.toolBillingEnabled || (acquisitionResults.tool?.records?.length || 0) === 0;
-  const missingReferences = allRecords.filter((record) => !record.id);
-
-  const checklist = [
-    {
-      key: "period",
-      label: "Billing period selected",
-      passed: Boolean(periodFrom && periodTo),
-      critical: true,
-    },
-    {
-      key: "hasData",
-      label: "Billable transactions acquired",
-      passed: hasAnyAcquiredData,
-      critical: true,
-    },
-    {
-      key: "approved",
-      label: "Approved transactions only",
-      passed: unapprovedRecords.length === 0,
-      critical: true,
-      detail:
-        unapprovedRecords.length > 0
-          ? `${unapprovedRecords.length} transaction(s) are still pending approval.`
-          : undefined,
-    },
-    {
-      key: "duplicate",
-      label: "No duplicate billing",
-      passed: new Set(allRecords.map((record) => record.id)).size === allRecords.length,
-      critical: true,
-    },
-    {
-      key: "currency",
-      label: "Currency consistency",
-      passed: currencyConsistent,
-      critical: true,
-    },
-    {
-      key: "tax",
-      label: "Required tax profile available",
-      passed: hasTaxProfile,
-      critical: true,
-    },
-    {
-      key: "toolBilling",
-      label: "Tool billing allowed",
-      passed: toolChargesRespected,
-      critical: false,
-    },
-    {
-      key: "references",
-      label: "Missing mandatory references",
-      passed: missingReferences.length === 0,
-      critical: false,
-    },
-  ];
-
-  // Static placeholder — will be replaced by the Epic 1 invoicing ledger once it exists.
-  const previouslyInvoiced = 0;
-  const currentDraftTotal = acquiredTotal;
-
-  return {
-    checklist,
-    reconciliation: {
-      acquiredTotal,
-      previouslyInvoiced,
-      currentDraftTotal,
-      variance: currentDraftTotal - acquiredTotal - previouslyInvoiced,
-    },
-  };
-}
-
-let draftSeq = 0;
-
-export function generateInvoiceDraft(context, acquisitionResults) {
-  draftSeq += 1;
-  const chargeTypes = ["labor", "contract", "milestone", "recurring", "expense", "tool"];
-  const subtotal = chargeTypes.reduce((total, type) => total + (acquisitionResults[type]?.amount || 0), 0);
-  const taxRate = context.taxPreference === "Exempt" ? 0 : 0.18;
-  const estimatedTax = Math.round(subtotal * taxRate);
-
-  const draft = {
-    draftNumber: `INV-DRAFT-${context.projectCode}-${String(draftSeq).padStart(3, "0")}`,
-    createdDate: new Date().toISOString(),
-    createdBy: "Current User",
-    subtotal,
-    estimatedTax,
-    estimatedGrandTotal: subtotal + estimatedTax,
-  };
-
-  return delay(draft);
-}
 
 /**
  * Single source of truth for AR Acquisition Status Normalization.

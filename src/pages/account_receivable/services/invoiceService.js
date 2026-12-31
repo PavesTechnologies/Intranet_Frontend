@@ -1,6 +1,7 @@
 import api from "../../../api/axiosInstance";
 import { formatBillingPeriod, toIsoDateOnly } from "./billingDataAcquisitionService";
 import { formatPaymentTerms } from "../utils/invoicePresentation";
+import { attemptToInvoiceStatus } from "../utils/invoiceDelivery";
 
 const AR_BASE_URL =
   window.__APP_CONFIG__?.AR_BASE_URL ||
@@ -1519,19 +1520,23 @@ export const getInvoiceDeliveries = async (invoiceId) => {
 
 /**
  * Collapses a delivery history into the delivery state the invoice screens
- * render. "Sent" means at least one attempt reached SENT (that is also what
- * creates the receivable); the latest attempt still decides whether the most
- * recent send failed.
+ * render — the same rule as the backend's invoice-level summary: the latest
+ * SENT attempt if there is one (that is also what creates the receivable),
+ * otherwise the latest attempt (SIMULATED, FAILED, PENDING or UNCERTAIN).
+ * The sender is the backend's sentByName; nothing is filled in here.
  */
 export const toDeliveryState = (deliveries = []) => {
   const latest = deliveries[0] || null;
   const lastSent = deliveries.find((d) => String(d?.deliveryStatus).toUpperCase() === "SENT") || null;
   const latestFailed = String(latest?.deliveryStatus || "").toUpperCase() === "FAILED";
+  const current = lastSent || latest;
 
   return {
-    deliveryStatus: lastSent ? "SENT_TO_CLIENT" : "NOT_SENT",
+    deliveryStatus: lastSent ? "SENT_TO_CLIENT" : (latest && attemptToInvoiceStatus(latest)) || "NOT_SENT",
     sentAt: lastSent?.sentAt || null,
-    recipientEmail: lastSent?.recipientEmail || latest?.recipientEmail || null,
+    sentBy: lastSent?.sentByName || null,
+    sentByUserId: lastSent?.sentByUserId ?? null,
+    recipientEmail: current?.recipientEmail || null,
     lastAttemptFailed: latestFailed,
     failureReason: latestFailed ? latest?.failureReason || null : null,
     failedAt: latestFailed ? latest?.failedAt || null : null,
