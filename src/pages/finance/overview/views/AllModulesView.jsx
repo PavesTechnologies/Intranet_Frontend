@@ -84,11 +84,16 @@ export default function AllModulesView({ model, ctx }) {
   const kpis = [
     kpi(["ar"], {
       title: "Total Receivables",
-      value: formatInrCompact(o.totalReceivables),
+      // What customers actually paid in the selected period, the mirror of the
+      // payables card beside it. The closing balance is not shown here: it
+      // folds in everything not yet due, which says what may arrive rather
+      // than what did, and reads as a result the period never earned.
+      value: formatInrCompact(o.collections),
       icon: HandCoins,
       accent: MODULE_COLORS.ar,
-      // More owed to us reads as growth: an increase shows green.
-      change: compare(model, o.totalReceivables, p.totalReceivables),
+      // More collected is better, so an increase shows green.
+      change: compare(model, o.collections, p.collections),
+      footnote: "Collected in this period",
       onClick: moduleOpener("ar"),
       actionLabel: "Open Accounts Receivable dashboard",
     }),
