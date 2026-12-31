@@ -1,8 +1,8 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ user: { name: "Jagadish", employeeId: "FIN1" }, hasRole: (roles) => roles.includes("Finance") }),
@@ -27,6 +27,7 @@ vi.mock("@/pages/expense-management/api/corporateCardApi", async (importOriginal
 });
 
 import CorporateCardsPage from "../CorporateCardsPage";
+import CorporateCardDetailPage from "../CorporateCardDetailPage";
 import { corporateCardApi } from "@/pages/expense-management/api/corporateCardApi";
 
 const held = {
@@ -226,16 +227,29 @@ describe("Corporate Cards: card lists", () => {
     expect(row.textContent).toMatch(/INR 15,000\.00/); // left
     expect(row.textContent).toMatch(/Free.*Last: Ajay, returned 12 Dec 2026/);
 
-    await user.click(within(row).getByRole("button", { name: "Open pool" }));
+    // No expanding rows: a View icon opens the card on its own page.
+    expect(within(row).getByRole("button", { name: "View card details" })).toBeTruthy();
+    expect(document.querySelector("[data-card-details]")).toBeNull();
+    cleanup();
+    render(
+      <MemoryRouter initialEntries={["/expense-management/corporate-cards/c3"]}>
+        <Routes><Route path="/expense-management/corporate-cards/:cardId" element={<CorporateCardDetailPage />} /></Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByRole("heading", { name: "pool" });
+    await waitFor(() => expect(document.querySelector("[data-card-details]")).toBeTruthy());
     const details = document.querySelector("[data-card-details]");
-    expect(details.textContent).toMatch(/pool.*•••• 2222.*Bank.*sbi.*Card limit.*INR 20,000\.00.*Finance \(free\)/);
+    expect(details.textContent).toMatch(/•••• 2222.*Bank.*sbi.*Card limit.*INR 20,000\.00.*Finance \(free\)/);
     const budget = screen.getByRole("region", { name: "pool utilisation by cardholder" });
-    const users = within(budget).getAllByRole("row");
-    expect(users[1].textContent).toMatch(/Sindhu Yanala.*INR 3,500\.00.*18%/); // biggest user first, share of 20,000
-    expect(users[2].textContent).toMatch(/Ajay.*INR 1,500\.00.*8%/);
-    expect(users[3].textContent).toMatch(/Total utilised.*INR 5,000\.00.*INR 15,000\.00 available/);
+    const users = within(budget).getAllByRole("listitem");
+    expect(users[0].textContent).toMatch(/Sindhu Yanala.*INR 3,500\.00.*18%/); // biggest user first, share of 20,000
+    expect(users[1].textContent).toMatch(/Ajay.*INR 1,500\.00.*8%/);
+    expect(users[2].textContent).toMatch(/Total utilised.*INR 5,000\.00.*INR 15,000\.00 available/);
     const issues = screen.getByRole("region", { name: "pool issues" });
     expect(within(issues).getAllByRole("row")).toHaveLength(4); // header + 2 issues + total
-    expect(within(issues).getByText(/Over limit by INR 500\.00/)).toBeTruthy(); // Sindhu: 3,500 of 3,000
+    // Sindhu: 3,500 of 3,000 - the overspend shown once, with where it stands.
+    const sindhu = within(issues).getAllByRole("row").find((tr) => /Sindhu Yanala/.test(tr.textContent));
+    expect(sindhu.textContent).toMatch(/INR 500\.00To recover/);
+    expect(sindhu.textContent).not.toMatch(/Over limit by/);
   });
 });

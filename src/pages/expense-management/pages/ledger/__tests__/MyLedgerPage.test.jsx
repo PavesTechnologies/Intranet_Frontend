@@ -214,19 +214,18 @@ describe("Team Ledger (Finance)", () => {
     expect(head).toContain("CreditPaid back by employee");
     expect(head.indexOf("Debit")).toBeLessThan(head.indexOf("Credit"));
     expect(whose(container)).toEqual(["Advance paid to Asha Rao", "Reimbursed to Ravi Kumar", "Reimbursed to you", "Deducted from Asha Rao's salary"]);
-    expect(tableRows(container)[1].textContent).toContain("Processed by AP User");
+    expect(tableRows(container)[1].textContent).not.toContain("Processed by");
     // Advance opens the settlement page Finance can see; a report reference is plain text.
     expect(screen.getAllByRole("link", { name: "CA-001" })[0].getAttribute("href")).toBe("/expense-management/cash-advance/settlement/a1");
     expect(screen.queryByRole("link", { name: "ER-020" })).toBeNull();
   });
 
-  it("tags the user's own money and the payments they processed", async () => {
+  it("tags the user's own money, with no processed-by line", async () => {
     const { container } = renderTeam();
     await screen.findAllByText("Advance paid to Asha Rao");
     const rows = tableRows(container);
-    expect(rows[0].textContent).toContain("Processed by you");
+    expect(rows.some((r) => r.textContent.includes("Processed by"))).toBe(false);
     expect(rows[2].textContent).toContain("You");
-    expect(rows[1].textContent).not.toContain("Processed by you");
   });
 
   it("has no whose-entries tabs and no By employee panel", async () => {
